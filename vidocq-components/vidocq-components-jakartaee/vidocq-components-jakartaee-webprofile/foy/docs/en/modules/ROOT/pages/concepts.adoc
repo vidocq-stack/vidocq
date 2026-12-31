@@ -57,7 +57,7 @@ Annotated components are never found by a class scan: they are already known to 
 
 == Chappe ↔ Servlet bridge
 
-`foy-core` hosts `ChappeServletBridge` (package `io.vidocq.foy.internal.bridge`; `foy-chappe`'s `FoyChappeBoot` builds it), a Chappe `Handler` that:
+`foy-core` hosts `ChappeServletBridge` (package `io.vidocq.jakartaee.foy.internal.bridge`; `foy-chappe`'s `FoyChappeBoot` builds it), a Chappe `Handler` that:
 
 . exposes the Chappe `Request` as `HttpServletRequestImpl`;
 . runs the `Filter` -> `Servlet` chain on a Foy virtual thread (`foy-request-<n>`), while Chappe's connection thread waits for the response head;

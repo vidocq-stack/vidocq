@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -32,7 +32,7 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
         </dependency>
         <dependency>
@@ -42,12 +42,12 @@
         </dependency>
         <!-- JSON-B implementation of the responses bound to a class. -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>

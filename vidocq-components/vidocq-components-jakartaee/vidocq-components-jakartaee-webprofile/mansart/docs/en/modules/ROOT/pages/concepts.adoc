@@ -52,7 +52,7 @@ A bounded cache of physical `java.sql.Connection`. Avoids the `connect`/`disconn
 
 == SQL dialect
 
-`Dialect` (`io.vidocq.mansart.data.dialect`) — SPI that isolates SQL differences across databases: pagination (`LIMIT/OFFSET` vs `FETCH FIRST`), upsert (`ON CONFLICT` vs `MERGE`), identifier return (`RETURNING` vs `getGeneratedKeys`), types (`UUID`, `JSONB`, `BOOLEAN`).
+`Dialect` (`io.vidocq.jakartaee.mansart.data.dialect`) — SPI that isolates SQL differences across databases: pagination (`LIMIT/OFFSET` vs `FETCH FIRST`), upsert (`ON CONFLICT` vs `MERGE`), identifier return (`RETURNING` vs `getGeneratedKeys`), types (`UUID`, `JSONB`, `BOOLEAN`).
 
 Discovered via `ServiceLoader` (`provides DialectFactory with H2DialectFactory`). Shipped dialects: `H2`, `PostgreSQL`. Others on the backlog (MariaDB, SQL Server).
 

@@ -13,7 +13,7 @@
     <artifactId>vidocq-runtime-cervantes-jwt-example</artifactId>
     <name>Vidocq :: Examples :: JWT (Cervantes)</name>
     <description>JWT-secured REST example — validates the cervantes CDI modules on the strict
-        module path without `opens … to io.vidocq.vauban.core`</description>
+        module path without `opens … to io.vidocq.jakartaee.vauban.core`</description>
 
     <properties>
         <!-- No main class: the runtime's own main boots this module, under every Vidocq goal. -->
@@ -32,7 +32,7 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
         <!-- JWT security: pulls cervantes (api/core/cdi-vauban/jaxrs) transitively. -->
@@ -42,11 +42,11 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
         </dependency>
 
@@ -62,7 +62,7 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-indexer</artifactId>
         </dependency>
     </dependencies>
@@ -75,7 +75,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -94,7 +94,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -131,10 +131,10 @@
             </plugin>
             <!-- Brique D: weave the Cassini adapter into a SEALED copy of the impl-agnostic
                  cervantes-jaxrs wrapper (package closed, adapters via `provides`). No includeArtifacts:
-                 the seal auto-skips cassini's own infra modules (requires io.vidocq.cassini.*). The
+                 the seal auto-skips cassini's own infra modules (requires io.vidocq.jakartaee.cassini.*). The
                  jlink staging then prefers the sealed copy. -->
             <plugin>
-                <groupId>io.vidocq.cassini</groupId>
+                <groupId>io.vidocq.jakartaee.cassini</groupId>
                 <artifactId>cassini-maven-plugin</artifactId>
                 <version>${cassini.version}</version>
                 <executions>

@@ -22,7 +22,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -101,20 +101,20 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-cdi-vauban</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-jaxrs</artifactId>
             <version>${knock.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-mp-health-api</artifactId>
         </dependency>
         <dependency>
@@ -183,7 +183,7 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testExcludes>
-                                <exclude>io/vidocq/knock/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/knock/tck/arquillian/**</exclude>
                             </testExcludes>
                         </configuration>
                     </plugin>
@@ -192,7 +192,7 @@
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
                             <excludes>
-                                <exclude>io/vidocq/knock/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/knock/tck/arquillian/**</exclude>
                             </excludes>
                         </configuration>
                     </plugin>
@@ -280,37 +280,37 @@
                     cassini-testing. See Vidocq/cassini#36.
                 -->
                 <dependency>
-                    <groupId>io.vidocq.cassini</groupId>
+                    <groupId>io.vidocq.jakartaee.cassini</groupId>
                     <artifactId>cassini-testing</artifactId>
                     <version>${cassini.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.cassini</groupId>
+                    <groupId>io.vidocq.jakartaee.cassini</groupId>
                     <artifactId>cassini-core</artifactId>
                     <version>${cassini.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.cassini</groupId>
+                    <groupId>io.vidocq.jakartaee.cassini</groupId>
                     <artifactId>cassini-chappe</artifactId>
                     <version>${cassini.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.chappe</groupId>
+                    <groupId>io.vidocq.transport.chappe</groupId>
                     <artifactId>chappe-api</artifactId>
                     <version>${chappe.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.chappe</groupId>
+                    <groupId>io.vidocq.transport.chappe</groupId>
                     <artifactId>chappe-core</artifactId>
                     <version>${chappe.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.chappe</groupId>
+                    <groupId>io.vidocq.transport.chappe</groupId>
                     <artifactId>chappe-http</artifactId>
                     <version>${chappe.version}</version>
                     <scope>test</scope>
@@ -329,7 +329,7 @@
                 </dependency>
                 <!-- champollion: Jakarta JSON-P implementation used by knock-core at runtime -->
                 <dependency>
-                    <groupId>io.vidocq.champollion</groupId>
+                    <groupId>io.vidocq.jakartaee.champollion</groupId>
                     <artifactId>champollion-jsonp</artifactId>
                     <version>0.6.0-SNAPSHOT</version>
                     <scope>test</scope>

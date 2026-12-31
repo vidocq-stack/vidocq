@@ -124,7 +124,7 @@ because this standalone runner has `pom` packaging; this command never invokes t
    Each writes its reports in its own directory (`Client2` runs in both and would be overwritten otherwise).
 4. **No persistence.xml here.** In standalone mode the TCK builds its own deployment jar and `persistence.xml`
    from the template in `persistence-tck-common` (units `JPATCK` and `JPATCK2`). The provider is only named, through
-   `-Djakarta.persistence.provider` (`tck.provider`, `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`).
+   `-Djakarta.persistence.provider` (`tck.provider`, `io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider`).
    Those units are configured by `jakarta.persistence.jdbc.*`: the runner puts `noether-jpa-pool-mansart` on the
    class path next to `noether-jpa-core`, so their connections are pooled (decision D7).
 5. **System properties**: every one the TCK reads is set. A missing one is a `NullPointerException` in the TCK setup
@@ -139,5 +139,5 @@ because this standalone runner has `pom` packaging; this command never invokes t
   only `ee.jakarta.tck.*` classes and warns about any other.
 - The `pom` packaging is fine here: the failsafe executions are bound explicitly.
 - `jpa.provider.implementation.specific.properties` must never be empty (same `Properties` reason); it is
-  `io.vidocq.noether.tck=true` by default.
+  `io.vidocq.jakartaee.noether.tck=true` by default.
 - Before milestone P1 three kinds of tests pass without any provider; they are not progress (see `../TCK.md`).

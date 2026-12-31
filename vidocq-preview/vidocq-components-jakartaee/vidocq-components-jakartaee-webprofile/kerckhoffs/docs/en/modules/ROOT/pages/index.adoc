@@ -26,9 +26,9 @@ NOTE: "Kerckhoffs" names the component. Besides Jakarta Security 4.0 it carries,
 [cols="1,3"]
 |===
 | Specification | Jakarta Security 4.0 (Jakarta EE 11)
-| Group id | `io.vidocq.kerckhoffs`
+| Group id | `io.vidocq.jakartaee.kerckhoffs`
 | Version | {project-version}
-| Java modules | `io.vidocq.kerckhoffs.core`, `io.vidocq.kerckhoffs.cdi`, `io.vidocq.kerckhoffs.authentication`, `io.vidocq.kerckhoffs.authorization`, `io.vidocq.kerckhoffs.foy`
+| Java modules | `io.vidocq.jakartaee.kerckhoffs.core`, `io.vidocq.jakartaee.kerckhoffs.cdi`, `io.vidocq.jakartaee.kerckhoffs.authentication`, `io.vidocq.jakartaee.kerckhoffs.authorization`, `io.vidocq.jakartaee.kerckhoffs.foy`
 | Depends on | The Jakarta Security API at `compile`; Authentication, Authorization, Servlet, CDI and EL APIs `provided`
 | Under Vidocq | `vidocq-runtime-kerckhoffs-security-extension` (`vidocq extension add security-kerckhoffs`)
 | Status | Preview: milestones K0 to K3 (identity stores, HTTP authentication mechanisms, `@RememberMe`, Jakarta Authorization); not certified

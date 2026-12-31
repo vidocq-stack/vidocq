@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,15 +16,15 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-trace</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-metric</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-log</artifactId>
         </dependency>
 
@@ -34,7 +34,7 @@
             Champollion ships with the exporter.
         -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-protobuf-codegen</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

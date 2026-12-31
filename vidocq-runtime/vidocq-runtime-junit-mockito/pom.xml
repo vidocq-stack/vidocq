@@ -42,7 +42,7 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <scope>provided</scope>
         </dependency>

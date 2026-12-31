@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
-  <entity class="io.vidocq.noether.jpa.core.session.AssociationTablesTest$XmlOwner" name="XmlOwner" access="FIELD">
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.AssociationTablesTest$XmlOwner" name="XmlOwner" access="FIELD">
     <attributes>
       <id name="id"/>
-      <one-to-many name="children" target-entity="io.vidocq.noether.jpa.core.session.AssociationTablesTest$XmlTarget">
+      <one-to-many name="children" target-entity="io.vidocq.jakartaee.noether.jpa.core.session.AssociationTablesTest$XmlTarget">
         <join-column name="xml_parent"/>
       </one-to-many>
-      <one-to-one name="target" target-entity="io.vidocq.noether.jpa.core.session.AssociationTablesTest$XmlTarget">
+      <one-to-one name="target" target-entity="io.vidocq.jakartaee.noether.jpa.core.session.AssociationTablesTest$XmlTarget">
         <join-table name="xml_to_one">
           <join-column name="owner_key"/>
           <inverse-join-column name="target_key"/>
@@ -14,10 +14,10 @@
       </one-to-one>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.AssociationTablesTest$XmlTarget" name="XmlTarget" access="FIELD">
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.AssociationTablesTest$XmlTarget" name="XmlTarget" access="FIELD">
     <attributes>
       <id name="id"/>
-      <one-to-one name="owner" mapped-by="target" target-entity="io.vidocq.noether.jpa.core.session.AssociationTablesTest$XmlOwner"/>
+      <one-to-one name="owner" mapped-by="target" target-entity="io.vidocq.jakartaee.noether.jpa.core.session.AssociationTablesTest$XmlOwner"/>
     </attributes>
   </entity>
 </entity-mappings>

@@ -22,11 +22,11 @@
  * Vauban APT, which generates {@code it.beanb._VaubanComponents} (declared via {@code provides}
  * below) for its own managed beans. The produced type {@code Foo} lives in {@code it.liba},
  * a module that opens nothing: today its client proxy falls to runtime generation and demands
- * {@code opens it.liba to io.vidocq.vauban.core}. Stage 1 (#42) makes that proxy build-time.
+ * {@code opens it.liba to io.vidocq.jakartaee.vauban.core}. Stage 1 (#42) makes that proxy build-time.
  */
 module it.beanb {
-    requires io.vidocq.vauban.core;
-    requires io.vidocq.vauban.classloader;   // the launcher, exercised by the layer IT
+    requires io.vidocq.jakartaee.vauban.core;
+    requires io.vidocq.jakartaee.vauban.classloader;   // the launcher, exercised by the layer IT
     requires it.liba;
 
     requires jakarta.cdi;
@@ -34,6 +34,6 @@ module it.beanb {
 
     exports it.beanb;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with it.beanb._VaubanComponents;
 }

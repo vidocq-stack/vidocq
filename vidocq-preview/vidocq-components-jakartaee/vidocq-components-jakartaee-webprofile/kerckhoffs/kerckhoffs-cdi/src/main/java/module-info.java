@@ -18,16 +18,16 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** CDI integration of Jakarta Security 4.0: the identity store handler and the stores declared by annotation. */
-module io.vidocq.kerckhoffs.cdi {
-    requires io.vidocq.kerckhoffs.core;
+module io.vidocq.jakartaee.kerckhoffs.cdi {
+    requires io.vidocq.jakartaee.kerckhoffs.core;
     requires static jakarta.cdi;
     requires static jakarta.inject;
     requires static jakarta.interceptor;
     requires static jakarta.annotation;
 
     // The container instantiates the creators and the start check of this package.
-    exports io.vidocq.kerckhoffs.cdi;
+    exports io.vidocq.jakartaee.kerckhoffs.cdi;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.kerckhoffs.cdi.KerckhoffsExtension;
+            with io.vidocq.jakartaee.kerckhoffs.cdi.KerckhoffsExtension;
 }

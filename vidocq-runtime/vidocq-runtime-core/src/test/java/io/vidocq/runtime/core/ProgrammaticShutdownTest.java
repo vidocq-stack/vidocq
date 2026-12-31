@@ -22,7 +22,7 @@ package io.vidocq.runtime.core;
 import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -192,7 +192,7 @@ class ProgrammaticShutdownTest {
      */
     @Test
     void aStopLogsNoFailureOfAnObserverItDiscovered() {
-        try (LogRecords records = new LogRecords("io.vidocq.vauban")) {
+        try (LogRecords records = new LogRecords("io.vidocq.jakartaee.vauban")) {
             started(new Counting());
 
             assertTimeoutPreemptively(LIMIT, Vidocq::shutdownAndWait);

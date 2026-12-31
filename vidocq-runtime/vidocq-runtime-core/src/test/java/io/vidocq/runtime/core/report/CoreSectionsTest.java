@@ -107,11 +107,11 @@ class CoreSectionsTest {
     void pinnedModulesAreRowsWithTheirReason() {
         var modules = List.of(new LayerModule("acme.app", "/p/target/classes", "directory"));
         var pinned = new LinkedHashMap<String, String>();
-        pinned.put("flow.server", "Vidocq-Parent-Layer of io.vidocq.foy.core");
+        pinned.put("flow.server", "Vidocq-Parent-Layer of io.vidocq.jakartaee.foy.core");
         Section section = CoreSections.layer("vidocq.app.path", List.of(), modules, 0, pinned, null, PATHS);
 
         assertTrue(section.lines().contains(new Row("parent layer",
-                "flow.server (Vidocq-Parent-Layer of io.vidocq.foy.core)")), section.lines().toString());
+                "flow.server (Vidocq-Parent-Layer of io.vidocq.jakartaee.foy.core)")), section.lines().toString());
     }
 
     @Test
@@ -181,7 +181,7 @@ class CoreSectionsTest {
     @Test
     void theExtensionsAreNamedInTheSummaryAndDetailedOnePerLine() {
         Section extensions = CoreSections.extensions(List.of(
-                new Extension("chappe-engine", 100, "io.vidocq.chappe", "boot layer", List.of("vidocq.chappe.*"),
+                new Extension("chappe-engine", 100, "io.vidocq.transport.chappe", "boot layer", List.of("vidocq.chappe.*"),
                         3_400_000, false),
                 new Extension("rest-cassini", 500, "class path", null, List.of(), -1, true),
                 new Extension("chappe-bootstrap", 10000, "com.acme.app", "application layer", List.of(), -1, false)));
@@ -189,7 +189,7 @@ class CoreSectionsTest {
         assertEquals("chappe-engine, rest-cassini, chappe-bootstrap", extensions.summary());
         assertNull(extensions.headline());
         assertEquals(List.of(
-                new Cells(List.of("100", "chappe-engine", "onStart 3 ms", "io.vidocq.chappe (boot layer)  vidocq.chappe.*")),
+                new Cells(List.of("100", "chappe-engine", "onStart 3 ms", "io.vidocq.transport.chappe (boot layer)  vidocq.chappe.*")),
                 new Cells(List.of("500", "rest-cassini", "onStart failed", "class path")),
                 new Cells(List.of("10000", "chappe-bootstrap", "not started", "com.acme.app (application layer)"))),
                 extensions.lines(), "the layers differ: each is named");
@@ -200,7 +200,7 @@ class CoreSectionsTest {
         Section extensions = CoreSections.extensions(List.of(
                 new Extension("chappe-engine", 100, "io.vidocq.runtime.extensions.essentials.chappe", "boot layer",
                         List.of(), 0, false),
-                new Extension("rest-cassini", 500, "io.vidocq.runtime.extensions.jakartaee.core.cassini", "boot layer",
+                new Extension("rest-cassini", 500, "io.vidocq.runtime.extensions.jakartaee.cassini", "boot layer",
                         List.of(), 1_000_000, false),
                 new Extension("chappe-bootstrap", 10000, "io.vidocq.runtime.extensions.essentials.chappe", "boot layer",
                         List.of("vidocq.chappe.*", "vidocq.http.*"), 7_000_000, false)));
@@ -212,7 +212,7 @@ class CoreSectionsTest {
         // the namespaces follow the module: the module column is not padded to line them up
         assertEquals(List.of("extensions",
                 "  100    chappe-engine     onStart 0 ms  io.vidocq.runtime.extensions.essentials.chappe",
-                "  500    rest-cassini      onStart 1 ms  io.vidocq.runtime.extensions.jakartaee.core.cassini",
+                "  500    rest-cassini      onStart 1 ms  io.vidocq.runtime.extensions.jakartaee.cassini",
                 "  10000  chappe-bootstrap  onStart 7 ms  io.vidocq.runtime.extensions.essentials.chappe  vidocq.chappe.*,"
                         + " vidocq.http.*"),
                 lines.subList(lines.indexOf("extensions"), lines.indexOf("anomalies     none")));
@@ -242,7 +242,7 @@ class CoreSectionsTest {
         assertEquals("8 extensions frozen at build", CoreSections.cdiExtensions(true, eight, List.of(), false));
         assertEquals("1 extension frozen at build, 2 run at start: ConfigCdiExtension, Outer$Check",
                 CoreSections.cdiExtensions(true, List.of("a.A"),
-                        List.of("io.vidocq.ravel.cdi.ConfigCdiExtension", "io.acme.Outer$Check"), false));
+                        List.of("io.vidocq.microprofile.ravel.cdi.ConfigCdiExtension", "io.acme.Outer$Check"), false));
         assertEquals("8 extensions run at start", CoreSections.cdiExtensions(false, List.of(), eight, false));
         assertEquals("1 extension run at start (the record of the build is not this deployment's)",
                 CoreSections.cdiExtensions(false, List.of(), List.of("a.A"), true));

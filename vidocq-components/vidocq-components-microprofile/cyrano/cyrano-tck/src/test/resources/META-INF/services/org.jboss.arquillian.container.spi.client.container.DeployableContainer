@@ -1,2 +1,2 @@
-io.vidocq.cyrano.tck.arquillian.CyranoDeployableContainer
+io.vidocq.microprofile.cyrano.tck.arquillian.CyranoDeployableContainer
 

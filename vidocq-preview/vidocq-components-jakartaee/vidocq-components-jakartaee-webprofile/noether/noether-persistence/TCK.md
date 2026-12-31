@@ -2744,7 +2744,7 @@ Bean Validation neutrality (2026-10-08, final P4 state): NEUTRAL, 2135 tests, 60
 
 From 2026-10-08 the TCK units, configured by `jakarta.persistence.jdbc.*`, get their connections from a
 `mansart-pool` pool (decision D7). Run that day: 220 / 2135, the same split, no exhausted database connections. The
-TCK writes little before P4; if the pool ever changes results, `io.vidocq.mansart.jpa.pool=false` in the runner's
+TCK writes little before P4; if the pool ever changes results, `io.vidocq.jakartaee.mansart.jpa.pool=false` in the runner's
 provider properties tells the pool from the provider. The runner installs `mansart-jpa-core` with `-am`, which builds
 `mansart-pool` too.
 

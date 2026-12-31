@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.chappe</groupId>
+        <groupId>io.vidocq.transport.chappe</groupId>
         <artifactId>chappe-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -36,52 +36,52 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-http</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-websocket</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-grpc</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-files</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-grpc-client</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-cli</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-static-index-maven-plugin</artifactId>
             <version>${project.version}</version>
             <type>maven-plugin</type>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-tests</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-conformance</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

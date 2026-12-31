@@ -77,7 +77,7 @@ the layer's class loader applies the same transformation as it defines each clas
 tier detects it and stands down.
 
 **Without any weaving tier**, declare the entry constructor yourself
-(`io.vidocq.vauban.api.ProxyLink`, a Vauban extension comparable to Weld's relaxed
+(`io.vidocq.jakartaee.vauban.api.ProxyLink`, a Vauban extension comparable to Weld's relaxed
 construction):
 
 [source,java]
@@ -175,10 +175,10 @@ launcher, refuses deployment and names the way out:
 ----
 No client proxy can be generated for com.acme.lib.FraudScreen, produced by
 com.acme.app.Integrations with the normal scope @ApplicationScoped: Vauban cannot define a class
-in package com.acme.lib (not opened to io.vidocq.vauban.core), and a proxy in the producer's
+in package com.acme.lib (not opened to io.vidocq.jakartaee.vauban.core), and a proxy in the producer's
 package needs a fully public type (PACKAGE_PRIVATE_VIRTUALS). Declare the producer @Singleton or
 @Dependent, which need no client proxy, or produce an interface type, or open com.acme.lib to
-io.vidocq.vauban.core.
+io.vidocq.jakartaee.vauban.core.
 ----
 
 A class of the JDK that only its own package could proxy, such as `java.util.Random` and its
@@ -201,7 +201,7 @@ surprise at run time:
 [WARNING] Shipped an in-package client proxy for 1 produced type(s) that cannot be proxied
 from the producer's package: [com.acme.lib.FraudScreen]. The Vauban class loader defines them
 inside the produced type's own package, which requires the application to start through
-io.vidocq.vauban.classloader.Launch or Vidocq.run, and that package to be exported. Started
+io.vidocq.jakartaee.vauban.classloader.Launch or Vidocq.run, and that package to be exported. Started
 without a Vauban layer, the container falls back to opening the package at runtime and says
 so at boot.
 ----
@@ -266,16 +266,16 @@ An application started by Vidocq needs nothing here: the runtime reads the `META
 ----
 module com.acme.app {
     requires jakarta.cdi;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider with
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with
             com.acme.app._VaubanComponents,
             com.acme.app.registry._VaubanComponents;   // <1>
 }
 ----
-<1> A package whose beans all have private constructors. It had no provider before, so a module written for an earlier Vauban does not name it. Without this line the bean fails at its first use, not at the start: `Cannot reflectively access com.acme.app.registry.Registry on the module path`, unless the package is opened to `io.vidocq.vauban.core`.
+<1> A package whose beans all have private constructors. It had no provider before, so a module written for an earlier Vauban does not name it. Without this line the bean fails at its first use, not at the start: `Cannot reflectively access com.acme.app.registry.Registry on the module path`, unless the package is opened to `io.vidocq.jakartaee.vauban.core`.
 
-The compiler prints one note for each provider it generates with the line to add: `On the module path, add to module-info: provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.app.registry._VaubanComponents;`. `-Avauban.providesHint=false` silences it.
+The compiler prints one note for each provider it generates with the line to add: `On the module path, add to module-info: provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with com.acme.app.registry._VaubanComponents;`. `-Avauban.providesHint=false` silences it.
 
 [#qualifiers]
 == Qualifiers
@@ -391,7 +391,7 @@ public class OrderMails {
 * **It needs a transaction provider that tells Vauban of the completion**, through xref:reference.adoc#transaction-notifier[`TransactionNotifier`]. Without one, every observer is notified by `fire()`. xref:{page-component-version}@mansart::modules/mansart-transactions.adoc#transactional-observers[Mansart Transactions] provides it, so a Vidocq application with the `transactions-mansart` extension has nothing to add.
 * **Without a transaction in progress**, transactional observers are notified by `fire()` with the others, by priority, and an exception one throws reaches the caller of `fire()`.
 * **In a transaction already marked rollback-only**, they are too, except `AFTER_SUCCESS`, which is not notified.
-* **An exception a transactional observer throws in its phase is logged**, at `WARNING` on `io.vidocq.vauban.core.event.DeferredObservers`, and changes nothing else: the other observers are notified and the transaction keeps its outcome, as CDI 4.1 §9.5 requires. To roll the transaction back, call `setRollbackOnly()` in `BEFORE_COMPLETION`.
+* **An exception a transactional observer throws in its phase is logged**, at `WARNING` on `io.vidocq.jakartaee.vauban.core.event.DeferredObservers`, and changes nothing else: the other observers are notified and the transaction keeps its outcome, as CDI 4.1 §9.5 requires. To roll the transaction back, call `setRollbackOnly()` in `BEFORE_COMPLETION`.
 * **When an `IN_PROGRESS` observer throws**, `fire()` throws and no transactional observer of that event is notified.
 * **Order**: events in the order they were fired, then by `@Priority` within one event and phase. `AFTER_COMPLETION` and the observers of the outcome share one order.
 * **The observer receives the object that was fired**, not a copy: it sees what the code changed in it since. Fire an immutable object, a record for instance.
@@ -425,7 +425,7 @@ What Vauban does next (vauban#97):
   does not run at start (xref:concepts.adoc#writing-a-frozen-extension[Writing an extension the build can freeze]).
 * **At shutdown**, `close()` goes on to the end, so the contexts are always destroyed.
 
-In the other cases one line is logged at `WARNING` on `io.vidocq.vauban.core.container.VaubanContainer`, with the stack
+In the other cases one line is logged at `WARNING` on `io.vidocq.jakartaee.vauban.core.container.VaubanContainer`, with the stack
 trace. It names the event and the observer (`declaring.Class.method`) and says that the remaining observers of the
 event were not notified. Up to now the exception was discarded without a trace, and the application started
 half-initialized.

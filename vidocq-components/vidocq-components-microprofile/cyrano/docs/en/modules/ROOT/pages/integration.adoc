@@ -167,7 +167,7 @@ They all compile with `cyrano-processor`, which writes the class of each client.
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.cyrano</groupId>
+                <groupId>io.vidocq.microprofile.cyrano</groupId>
                 <artifactId>cyrano-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -185,7 +185,7 @@ They all compile with `cyrano-processor`, which writes the class of each client.
 ----
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -196,14 +196,14 @@ They all compile with `cyrano-processor`, which writes the class of each client.
     </dependency>
     <!-- MicroProfile Config, which reads the keys -->
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-core</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
     </dependency>
     <!-- JSON-B, which reads and writes the bodies -->
     <dependency>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-jsonb</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -244,7 +244,7 @@ Tomcat has neither CDI, nor MicroProfile Config, nor JSON-B: the WAR brings Weld
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -255,14 +255,14 @@ Tomcat has neither CDI, nor MicroProfile Config, nor JSON-B: the WAR brings Weld
     </dependency>
     <!-- MicroProfile Config, which reads the keys -->
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-core</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
     </dependency>
     <!-- JSON-B, which reads and writes the bodies -->
     <dependency>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-jsonb</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -345,7 +345,7 @@ Take Cyrano, the JSON-B of Quarkus, and none of the `quarkus-rest-client` extens
         <artifactId>quarkus-jsonb</artifactId>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -362,7 +362,7 @@ The sample also needs `quarkus-undertow`, for its servlet. In `application.prope
 [source,properties]
 ----
 # Quarkus reads the annotations of the jars it indexes: without this, @Inject @RestClient does not build.
-quarkus.index-dependency.mp-rest-client-api.group-id=io.vidocq.cyrano
+quarkus.index-dependency.mp-rest-client-api.group-id=io.vidocq.microprofile.cyrano
 quarkus.index-dependency.mp-rest-client-api.artifact-id=cyrano-mp-rest-client-api
 ----
 

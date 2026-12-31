@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.foy</groupId>
+        <groupId>io.vidocq.jakartaee.foy</groupId>
         <artifactId>foy-it-other-containers</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -31,19 +31,19 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-it-session-scenarios</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-chappe</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <scope>test</scope>
         </dependency>

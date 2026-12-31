@@ -74,23 +74,23 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

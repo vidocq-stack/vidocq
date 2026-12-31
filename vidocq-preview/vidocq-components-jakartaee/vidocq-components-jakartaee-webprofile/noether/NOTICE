@@ -27,6 +27,6 @@ Third-party material bundled with noether-jpa-core:
   Copyright (c) 2023, 2024 Oracle and/or its affiliates. All rights reserved.
   Licensed under EPL-2.0 OR BSD-3-Clause (Eclipse Distribution License 1.0).
   The original copyright and licence header is retained in
-  noether-persistence/noether-jpa-core/src/main/resources/io/vidocq/noether/jpa/core/model/xml/orm_3_2.xsd.
+  noether-persistence/noether-jpa-core/src/main/resources/io/vidocq/jakartaee/noether/jpa/core/model/xml/orm_3_2.xsd.
   This material retains its upstream licence; the project's triple licence
   does not replace it.

@@ -1,7 +1,7 @@
 = Arquillian adapter
 :description: Published Arquillian adapter that precompiles Jakarta Pages WARs and runs them on modular Foy — test tooling.
 
-`io.vidocq.ibarra:ibarra-arquillian` is an Arquillian `DeployableContainer`. For each
+`io.vidocq.jakartaee.ibarra:ibarra-arquillian` is an Arquillian `DeployableContainer`. For each
 deployed WAR it precompiles the pages on the build machine, then launches Foy and
 Chappe in a separate process on the module path. The xref:modules/official-tck-runner.adoc[Official TCK runner]
 uses it to run the Jakarta Pages 4.0 TCK; other projects (such as Bodoni for the
@@ -10,7 +10,7 @@ Jakarta Standard Tag Library TCK) take the same adapter and configure it.
 [source,xml,subs="attributes+"]
 ----
 <dependency>
-    <groupId>io.vidocq.ibarra</groupId>
+    <groupId>io.vidocq.jakartaee.ibarra</groupId>
     <artifactId>ibarra-arquillian</artifactId>
     <version>{project-version}</version>
     <scope>test</scope>
@@ -39,7 +39,7 @@ path.
 What the adapter deploys stays strictly modular. The deployed application is the named
 module `tck.application`; the server is the named module `tck.host`, started with
 `--limit-modules`. The server contains no compiler: it refuses to start when
-`java.compiler`, `io.vidocq.ibarra.compiler` or `io.vidocq.peano.compiler` is in its
+`java.compiler`, `io.vidocq.jakartaee.ibarra.compiler` or `io.vidocq.jakartaee.peano.compiler` is in its
 boot layer, and it always runs with `-Dpeano.reflection=deny`.
 
 [#test-tooling-dependencies]
@@ -54,11 +54,11 @@ the module that takes them; this is that page.
 | Artifact | Version | Use
 | `org.jboss.arquillian.container:arquillian-container-spi` | 1.8.0.Final | `DeployableContainer` SPI (Apache-2.0)
 | `org.jboss.shrinkwrap:shrinkwrap-impl-base` | 1.2.6 | WAR model of the deployed archives (Apache-2.0)
-| `io.vidocq.ibarra:ibarra-compiler` | `{project-version}` | Build-side precompilation of the WAR pages
-| `io.vidocq.foy:foy-core` | managed by `ibarra-parent` | `web.xml` parser on the build side, and the server
-| `io.vidocq.ibarra:ibarra-core`, `ibarra-foy` | `{project-version}` | Server modules: page runtime and Foy binding
-| `io.vidocq.peano:peano-core` | managed by `ibarra-parent` | Server module: Expression Language
-| `io.vidocq.chappe:chappe-core` | managed by `ibarra-parent` | Server module: HTTP transport
+| `io.vidocq.jakartaee.ibarra:ibarra-compiler` | `{project-version}` | Build-side precompilation of the WAR pages
+| `io.vidocq.jakartaee.foy:foy-core` | managed by `ibarra-parent` | `web.xml` parser on the build side, and the server
+| `io.vidocq.jakartaee.ibarra:ibarra-core`, `ibarra-foy` | `{project-version}` | Server modules: page runtime and Foy binding
+| `io.vidocq.jakartaee.peano:peano-core` | managed by `ibarra-parent` | Server module: Expression Language
+| `io.vidocq.transport.chappe:chappe-core` | managed by `ibarra-parent` | Server module: HTTP transport
 |===
 
 The adapter's own tests also use `arquillian-container-impl-base` 1.8.0.Final, at `test`
@@ -80,7 +80,7 @@ command line.
 <arquillian xmlns="http://jboss.org/schema/arquillian">
     <container qualifier="ibarra" default="true">
         <configuration>
-            <property name="applicationLibraries">io.vidocq.bodoni.core,com.h2database</property>
+            <property name="applicationLibraries">io.vidocq.jakartaee.bodoni.core,com.h2database</property>
             <property name="jdkModules">java.sql,java.naming</property>
             <property name="applicationOpens">com.example.resources</property>
         </configuration>
@@ -100,7 +100,7 @@ automatic module (a JDBC driver, for example) is runtime-only: the precompiler n
 sees it, and application code reaches it by name at run time.
 | At `setup`: not a module name (`applicationLibraries: 'x' is not a module name`);
 listed twice (`… is listed twice`); build tooling, that is `java.compiler`,
-`io.vidocq.ibarra.compiler` or `io.vidocq.peano.compiler`
+`io.vidocq.jakartaee.ibarra.compiler` or `io.vidocq.jakartaee.peano.compiler`
 (`applicationLibraries: x is build tooling, which the server must never contain`);
 a host module, already in the server boot layer
 (`applicationLibraries: x is a host module, already in the server boot layer`);
@@ -109,7 +109,7 @@ absent from the test class path
 
 | `jdkModules`
 | JDK modules added to the server's boot layer: appended to `--limit-modules` (after
-`tck.host,io.vidocq.chappe.core`) and to `--add-modules` (after `io.vidocq.chappe.core`).
+`tck.host,io.vidocq.transport.chappe.core`) and to `--add-modules` (after `io.vidocq.transport.chappe.core`).
 `--limit-modules` also brings each module's `requires` closure.
 | At `setup`: not a JDK module (`jdkModules: 'x' is not a JDK module`); a module that
 is, or requires, build tooling (`jdkModules: 'jdk.compiler' (it requires java.compiler)
@@ -190,7 +190,7 @@ TCK resource bundles:
 
 [source,xml]
 ----
-<property name="applicationLibraries">io.vidocq.bodoni.core,io.vidocq.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
+<property name="applicationLibraries">io.vidocq.jakartaee.bodoni.core,io.vidocq.jakartaee.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
 <property name="jdkModules">java.sql,java.naming,jdk.localedata</property>
 <property name="applicationOpens">com.sun.ts.tests.jstl.common.resources</property>
 ----
@@ -229,7 +229,7 @@ var report = new PagePrecompiler().precompileDeployment(
 // report.pages() includes routable valid/error pages; report.failures() is immutable.
 ----
 
-These APIs belong to the build-only `io.vidocq.ibarra.compiler` package.
+These APIs belong to the build-only `io.vidocq.jakartaee.ibarra.compiler` package.
 Global property keys, booleans, encoding and buffer capacity are validated before
 individual page recovery, even for an application with no pages. Invalid global
 settings leave previous generated output ownership intact.
@@ -240,7 +240,7 @@ Root web.xml servlets, filters and listeners whose bytecode is in WEB-INF/classe
 receive build-generated Foy `WebComponent` providers. The Class-File API emits
 direct class literals and no-arg constructor calls, without initializing component
 classes during discovery. The named application module explicitly requires
-`io.vidocq.foy.api` and declares the providers through `provides`; packages retain
+`io.vidocq.jakartaee.foy.api` and declares the providers through `provides`; packages retain
 no exports or opens. Existing page provider registrations are preserved.
 
 Components must be public concrete classes with public no-arg constructors.

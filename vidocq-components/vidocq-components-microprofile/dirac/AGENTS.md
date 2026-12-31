@@ -29,18 +29,18 @@
   OpenMetrics and JSON formatters (`OpenMetricsFormatter`, `JsonMetricsFormatter`), and the REST endpoint
   `MetricsResource` with `ContentNegotiationFilter`, and the official TCK passes 127/127 (M8, `TCK.md`).
 - Actual placeholders to complete before creating parallel classes:
-  - `dirac-api/src/main/java/io/vidocq/dirac/api/DiracException.java`
+  - `dirac-api/src/main/java/io/vidocq/microprofile/dirac/api/DiracException.java`
   (Note: `MetricsEndpoint.java` replaced by `MetricsResource.java` in M7.)
 - Any implementation description below (`CounterImpl`, `TimerImpl`, etc.) remains the
   **target** as long as the corresponding concrete file doesn't yet exist in `src/main/java`.
 - Target Java modules:
-  - `io.vidocq.dirac.api` (`dirac-api`)
-  - `io.vidocq.dirac.core` (`dirac-core`)
-  - `io.vidocq.dirac.cdi.vauban` (`dirac-cdi-vauban`)
-  - `io.vidocq.dirac.rest` (`dirac-rest`, optional)
-  - `io.vidocq.dirac.bench` (`dirac-bench`)
-  - `io.vidocq.dirac.examples` (`dirac-examples`)
-  - `io.vidocq.dirac.tck` (`dirac-tck`, in-reactor behind the `tck` Maven profile)
+  - `io.vidocq.microprofile.dirac.api` (`dirac-api`)
+  - `io.vidocq.microprofile.dirac.core` (`dirac-core`)
+  - `io.vidocq.microprofile.dirac.cdi.vauban` (`dirac-cdi-vauban`)
+  - `io.vidocq.microprofile.dirac.rest` (`dirac-rest`, optional)
+  - `io.vidocq.microprofile.dirac.bench` (`dirac-bench`)
+  - `io.vidocq.microprofile.dirac.examples` (`dirac-examples`)
+  - `io.vidocq.microprofile.dirac.tck` (`dirac-tck`, in-reactor behind the `tck` Maven profile)
 
 ## MicroProfile Metrics 5.1.1 Metric Types
 
@@ -62,14 +62,14 @@ MicroProfile Metrics 5.x simplified the spec compared to 4.x:
 ## Target Module Architecture
 
 ```
-dirac-api            io.vidocq.dirac.api
-  exports io.vidocq.dirac.api
+dirac-api            io.vidocq.microprofile.dirac.api
+  exports io.vidocq.microprofile.dirac.api
   requires microprofile.metrics.api
   → SPI: MetricRegistryProducer, DiracContext, HistogramSnapshot, TimerSnapshot
 
-dirac-core           io.vidocq.dirac.core
-  exports io.vidocq.dirac.core (for cdi-vauban only — qualified export)
-  requires io.vidocq.dirac.api
+dirac-core           io.vidocq.microprofile.dirac.core
+  exports io.vidocq.microprofile.dirac.core (for cdi-vauban only — qualified export)
+  requires io.vidocq.microprofile.dirac.api
   requires microprofile.metrics.api
   → Implementations: CounterImpl (LongAdder), GaugeImpl (MethodHandle),
                       HistogramImpl (HDR reservoir), TimerImpl (nanoTime + HistogramImpl),
@@ -77,32 +77,32 @@ dirac-core           io.vidocq.dirac.core
                       OpenMetricsFormatter (Prometheus text format),
                       BaseMetricsRegistrar (JVM metrics: GC, threads, heap, uptime)
 
-dirac-cdi-vauban     io.vidocq.dirac.cdi.vauban
-  requires io.vidocq.dirac.api
-  requires io.vidocq.dirac.core
+dirac-cdi-vauban     io.vidocq.microprofile.dirac.cdi.vauban
+  requires io.vidocq.microprofile.dirac.api
+  requires io.vidocq.microprofile.dirac.core
   requires jakarta.enterprise.cdi
   requires jakarta.interceptor
-  requires io.vidocq.vauban.api
+  requires io.vidocq.jakartaee.vauban.api
   → Implementations: CountedInterceptor (@Interceptor @Counted),
                       TimedInterceptor (@Interceptor @Timed),
                       DiracExtension (BCE CDI 4.1, resolves @Gauge at startup),
                       MetricRegistryProducerBean (@ApplicationScoped, 3 scopes),
                       DiracAutoDiscovery (ServiceLoader)
 
-dirac-rest           io.vidocq.dirac.rest
-  requires io.vidocq.dirac.api
-  requires io.vidocq.dirac.core
+dirac-rest           io.vidocq.microprofile.dirac.rest
+  requires io.vidocq.microprofile.dirac.api
+  requires io.vidocq.microprofile.dirac.core
   requires jakarta.ws.rs
   → Implementations: MetricsResource (GET /metrics, GET /metrics/{scope},
                       GET /metrics/{scope}/{name}), ContentNegotiationFilter
 
-dirac-bench          io.vidocq.dirac.bench
+dirac-bench          io.vidocq.microprofile.dirac.bench
   → JMH benchmarks vs Micrometer, SmallRye Metrics
 
 dirac-tck            (in-reactor, gated by the `tck` Maven profile)
   → JUnit 4 + Arquillian (Local protocol) + embedded Vauban, official MP Metrics 5.1.1 TCK runner
 
-dirac-examples       io.vidocq.dirac.examples
+dirac-examples       io.vidocq.microprofile.dirac.examples
   → Standalone and vidocq-mps examples
 ```
 
@@ -111,8 +111,8 @@ dirac-examples       io.vidocq.dirac.examples
   `dirac-cdi-vauban` contains `DiracExtension` (validation/resolution of `@Gauge`), `MetricRegistryProducerBean`,
   `CountedInterceptor`, `GaugeRegistrationBean`, and `TimedInterceptor`; `dirac-rest` still contains the placeholder
   `MetricsEndpoint`.
-- The packages actually present on the production side are `io.vidocq.dirac.api`,
-  `io.vidocq.dirac.internal`, `io.vidocq.dirac.cdi.internal`, and `io.vidocq.dirac.rest`.
+- The packages actually present on the production side are `io.vidocq.microprofile.dirac.api`,
+  `io.vidocq.microprofile.dirac.internal`, `io.vidocq.microprofile.dirac.cdi.internal`, and `io.vidocq.microprofile.dirac.rest`.
 
 ## Boundaries Not to Break
 
@@ -142,7 +142,7 @@ dirac-examples       io.vidocq.dirac.examples
 
 - Every module with a descriptor keeps `module-info.java` under `src/main/java/`, and its tests run on the
   module path. A test that registers bean classes directly with the container gets `--add-reads`/`--add-opens`
-  to `io.vidocq.vauban.core` from surefire, test-only. (The `src/main/module-info/` and `target/javamodules/`
+  to `io.vidocq.jakartaee.vauban.core` from surefire, test-only. (The `src/main/module-info/` and `target/javamodules/`
   workarounds were removed in 2026-10.)
 - `dirac-rest`, `dirac-bench`, and `dirac-examples` don't yet have a `module-info.java` in
   the current state; their `pom.xml` neutralize inherited parent `compilerArgs` via
@@ -310,7 +310,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

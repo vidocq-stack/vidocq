@@ -32,9 +32,9 @@
  * {@code AttachBack} only ever runs as an unnamed-module child process
  * ({@code java -cp vauban-weaver.jar}), where {@code jdk.attach} is a default root module.
  */
-module io.vidocq.vauban.weaver {
+module io.vidocq.jakartaee.vauban.weaver {
     requires static jdk.attach;
     requires java.instrument;
 
-    exports io.vidocq.vauban.weaver;
+    exports io.vidocq.jakartaee.vauban.weaver;
 }

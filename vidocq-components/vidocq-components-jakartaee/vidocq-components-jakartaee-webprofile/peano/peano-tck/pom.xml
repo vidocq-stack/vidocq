@@ -28,7 +28,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.peano</groupId>
+        <groupId>io.vidocq.jakartaee.peano</groupId>
         <artifactId>peano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -51,7 +51,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-core</artifactId>
         </dependency>
         <dependency>
@@ -120,8 +120,8 @@
                             </includes>
                             <systemPropertyVariables>
                                 <!-- The upstream non-modular harness cannot use module services. -->
-                                <jakarta.el.ExpressionFactory>io.vidocq.peano.core.internal.PeanoExpressionFactory</jakarta.el.ExpressionFactory>
-                                <variable.mapper>io.vidocq.peano.tck.StandardVariableMapper</variable.mapper>
+                                <jakarta.el.ExpressionFactory>io.vidocq.jakartaee.peano.core.internal.PeanoExpressionFactory</jakarta.el.ExpressionFactory>
+                                <variable.mapper>io.vidocq.jakartaee.peano.tck.StandardVariableMapper</variable.mapper>
                                 <jimage.dir>${project.build.directory}/jimage</jimage.dir>
                                 <sigTestClasspath>${project.build.directory}/signature-api/jakarta.el-api.jar${path.separator}${project.build.directory}/jimage/java.base${path.separator}${project.build.directory}/jimage/java.desktop</sigTestClasspath>
                             </systemPropertyVariables>

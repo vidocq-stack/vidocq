@@ -16,7 +16,7 @@ on the CDI API, the Common Annotations API, `vauban-naming` and the JDK's `java.
 [source,xml,subs="attributes+"]
 ----
 <dependency>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-resources</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -25,9 +25,9 @@ on the CDI API, the Common Annotations API, `vauban-naming` and the JDK's `java.
 [source,java]
 ----
 module com.acme.orders {
-    requires io.vidocq.vauban.resources; // also reads io.vidocq.vauban.naming, jakarta.cdi, jakarta.annotation
-    requires io.vidocq.vauban.core;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.orders._VaubanComponents;
+    requires io.vidocq.jakartaee.vauban.resources; // also reads io.vidocq.jakartaee.vauban.naming, jakarta.cdi, jakarta.annotation
+    requires io.vidocq.jakartaee.vauban.core;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with com.acme.orders._VaubanComponents;
 }
 ----
 

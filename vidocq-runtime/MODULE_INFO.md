@@ -76,7 +76,7 @@ requires        = some.module, another.module
 # opens: comma-separated packages the consumer must open (unqualified)
 opens           = com.acme.templates
 # opens.to.<module>: a qualified `opens <pkg> to <module>` (rare)
-opens.to.io.vidocq.vauban.core = com.acme.app.beans
+opens.to.io.vidocq.jakartaee.vauban.core = com.acme.app.beans
 # reason.<name>: a short why, surfaced in the diagnostic (name = a module or a package)
 reason.com.acme.templates = the template engine reads its files there
 ```
@@ -131,7 +131,7 @@ JAX-RS resource dispatch (Cassini) uses APT-generated adapters with direct typed
 ## `modularize` moved to the Vauban plugin
 
 **The `vidocq:modularize` goal no longer exists.** It is now `vauban:modularize`, in
-`io.vidocq.vauban:vauban-maven-plugin`. Vauban owns the class loader and the module machinery,
+`io.vidocq.jakartaee.vauban:vauban-maven-plugin`. Vauban owns the class loader and the module machinery,
 so the goal that writes module descriptors belongs there.
 
 Nothing about what it does has changed — same derivation, same `uses` scanning, same split-package
@@ -152,7 +152,7 @@ directory move.
 -    </executions>
 -</plugin>
 +<plugin>
-+    <groupId>io.vidocq.vauban</groupId>
++    <groupId>io.vidocq.jakartaee.vauban</groupId>
 +    <artifactId>vauban-maven-plugin</artifactId>
 +    <executions>
 +        <execution>

@@ -44,7 +44,7 @@ module io.opentelemetry.context {
     exports io.opentelemetry.context.internal.shaded to io.opentelemetry.exporter.internal.otlp;
     // Humboldt's own package (src/main/java): extends the qualified exports above to OpenTelemetry modules of a
     // child module layer, which no descriptor export reaches. Called by humboldt-otel-interop only.
-    exports io.vidocq.humboldt.otel.context.layer to io.vidocq.humboldt.otel.interop;
+    exports io.vidocq.microprofile.humboldt.otel.context.layer to io.vidocq.microprofile.humboldt.otel.interop;
 
     uses io.opentelemetry.context.ContextStorageProvider;
 }

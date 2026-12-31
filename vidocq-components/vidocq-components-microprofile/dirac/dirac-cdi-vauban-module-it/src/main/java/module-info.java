@@ -26,11 +26,11 @@
  * <p>The Vauban APT generates {@code MetricsService$$Intercepted} (build time) plus the in-module
  * {@code _VaubanComponents} provider declared below; the Vauban container instantiates, field-injects
  * and runs the interception chain through that provider, so this module opens nothing to
- * {@code io.vidocq.vauban.core}. It depends on {@code vauban-core} for real (it boots a container).</p>
+ * {@code io.vidocq.jakartaee.vauban.core}. It depends on {@code vauban-core} for real (it boots a container).</p>
  */
-module io.vidocq.dirac.cdi.moduleit {
-    requires io.vidocq.dirac.cdi.vauban;
-    requires io.vidocq.vauban.core;
+module io.vidocq.microprofile.dirac.cdi.moduleit {
+    requires io.vidocq.microprofile.dirac.cdi.vauban;
+    requires io.vidocq.jakartaee.vauban.core;
     requires microprofile.metrics.api;
 
     requires jakarta.cdi;
@@ -38,8 +38,8 @@ module io.vidocq.dirac.cdi.moduleit {
     requires jakarta.interceptor;
     requires jakarta.annotation;
 
-    exports io.vidocq.dirac.cdi.moduleit;
+    exports io.vidocq.microprofile.dirac.cdi.moduleit;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.dirac.cdi.moduleit._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.dirac.cdi.moduleit._VaubanComponents;
 }

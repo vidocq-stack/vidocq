@@ -17,7 +17,7 @@ JDK's `java.naming` module and `vauban-api` only.
 [source,xml,subs="attributes+"]
 ----
 <dependency>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-naming</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -26,9 +26,9 @@ JDK's `java.naming` module and `vauban-api` only.
 [source,java]
 ----
 module com.acme.orders {
-    requires io.vidocq.vauban.naming;   // also reads java.naming and jakarta.cdi
-    requires io.vidocq.vauban.core;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.orders._VaubanComponents;
+    requires io.vidocq.jakartaee.vauban.naming;   // also reads java.naming and jakarta.cdi
+    requires io.vidocq.jakartaee.vauban.core;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with com.acme.orders._VaubanComponents;
 }
 ----
 
@@ -61,7 +61,7 @@ DataSource orders = (DataSource) new InitialContext().lookup("java:comp/env/jdbc
 The module's naming service ships in the jar's build-time index (`META-INF/vauban-beans.list`). A container that
 reads the indexes picks it up: Vidocq does, and so does `VaubanContainer.builder().scanClasspath()`.
 `SeContainerInitializer` reads the `beans.xml` archives instead, and `vauban-naming` is not one: a lookup then ends with
-`NoInitialContextException: The running CDI container has no io.vidocq.vauban.naming.NamingService bean`.
+`NoInitialContextException: The running CDI container has no io.vidocq.jakartaee.vauban.naming.NamingService bean`.
 
 TIP: Under Vidocq, add the runtime's naming extension instead: it installs the factory at startup, clears it at
 shutdown, and declares names from the runtime's configuration

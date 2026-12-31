@@ -30,9 +30,9 @@
  * may subclass: its table is keyed on the class. Nothing is
  * exported: Peano discovers the provider through the service declaration.
  */
-module io.vidocq.bodoni.peano {
+module io.vidocq.jakartaee.bodoni.peano {
     requires jakarta.servlet.jsp.jstl;
-    requires io.vidocq.peano.api;
+    requires io.vidocq.jakartaee.peano.api;
 
-    provides io.vidocq.peano.spi.AccessorProvider with io.vidocq.bodoni.peano.internal.BodoniAccessorProvider;
+    provides io.vidocq.jakartaee.peano.spi.AccessorProvider with io.vidocq.jakartaee.bodoni.peano.internal.BodoniAccessorProvider;
 }

@@ -18,13 +18,13 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module acme.delivery {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.cassini.api;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
+    requires io.vidocq.jakartaee.cassini.api;
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
     requires org.eclipse.microprofile.config;
 
     // What the processors generate: Cassini's adapter and routes, Vauban's components. No package is open.
-    provides io.vidocq.cassini.spi.gen.ResourceAdapter with acme.delivery.SecuredResource$$CassiniAdapter;
-    provides io.vidocq.cassini.spi.gen.RouteProvider with acme.delivery.SecuredResource$$CassiniRoutes;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with acme.delivery._VaubanComponents;
+    provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter with acme.delivery.SecuredResource$$CassiniAdapter;
+    provides io.vidocq.jakartaee.cassini.spi.gen.RouteProvider with acme.delivery.SecuredResource$$CassiniRoutes;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with acme.delivery._VaubanComponents;
 }

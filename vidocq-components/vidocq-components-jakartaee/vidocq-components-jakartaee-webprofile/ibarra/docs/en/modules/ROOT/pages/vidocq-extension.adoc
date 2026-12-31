@@ -10,7 +10,7 @@ What `vidocq-runtime-ibarra-pages-extension` does beyond its xref:configuration.
 `vidocq:generate`, which runs in every build of a Vidocq application, compiles the `.jsp` and `.jspx` files of `src/main/resources/META-INF/resources` and `src/main/resources/WEB-INF` into the application's module. No page is translated or compiled while the application runs, and the running application holds no Java compiler.
 
 * A page with an error fails the build, and the message says where: `Cannot compile the JSP pages of module com.acme.my.shop: /index.jsp:1:12: Unclosed EL expression`.
-* A module that does not require `io.vidocq.ibarra.api` gets no compiled page. The build warns, `1 JSP page(s) are not compiled, and Foy serves no JSP engine for them: add the Ibarra extension and 'requires io.vidocq.ibarra.api;' ...`, and the pages answer `404`.
+* A module that does not require `io.vidocq.jakartaee.ibarra.api` gets no compiled page. The build warns, `1 JSP page(s) are not compiled, and Foy serves no JSP engine for them: add the Ibarra extension and 'requires io.vidocq.jakartaee.ibarra.api;' ...`, and the pages answer `404`.
 * An application made of pages only, with no servlet, filter or listener of its own, is served.
 
 `target/ibarra-web` is the working copy of the pages the build makes; it is not packaged.
@@ -34,9 +34,9 @@ public class Cart {
 Two conditions:
 
 * *Declare the Expression Language extension in your own `pom.xml`*: `vidocq extension add el-peano`. The Pages extension brings it at run time, but its annotation processor, which generates how to read each `@Named` bean, is added only for an extension your `pom.xml` names. Without it, the page answers `500` and the log says `PropertyNotFoundException: The class 'com.acme.my.pages.Cart_ClientProxy' does not have a readable property 'total'`.
-* *Read the CDI modules*, in `module-info.java`: `requires io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`.
+* *Read the CDI modules*, in `module-info.java`: `requires io.vidocq.jakartaee.vauban.api`, `jakarta.cdi` and `jakarta.inject`.
 
-An object that a servlet puts in the request is not a CDI bean: annotate its class, a record for instance, with `@ELAccessible` of `io.vidocq.peano.annotation`, or the page cannot read it.
+An object that a servlet puts in the request is not a CDI bean: annotate its class, a record for instance, with `@ELAccessible` of `io.vidocq.jakartaee.peano.annotation`, or the page cannot read it.
 
 What else to know:
 
@@ -61,7 +61,7 @@ pages         Jakarta Pages (Ibarra) | 0 ms
   paths       /WEB-INF/views/order.jsp, /index.jsp
 ----
 
-When no page was compiled, the report has an anomaly, `ibarra-no-pages`, with the three things to check: the pages under `src/main/resources/META-INF/resources/`, the `requires io.vidocq.ibarra.api`, and a build with `vidocq:generate`.
+When no page was compiled, the report has an anomaly, `ibarra-no-pages`, with the three things to check: the pages under `src/main/resources/META-INF/resources/`, the `requires io.vidocq.jakartaee.ibarra.api`, and a build with `vidocq:generate`.
 
 There is no panel of its own in the dev console.
 

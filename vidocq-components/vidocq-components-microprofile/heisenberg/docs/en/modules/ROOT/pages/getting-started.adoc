@@ -112,13 +112,13 @@ A single, complete `pom.xml`:
     <dependencies>
         <!-- brings the Fault Tolerance annotations -->
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-cdi-vauban</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- the CDI container -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -129,7 +129,7 @@ A single, complete `pom.xml`:
         </dependency>
         <!-- MicroProfile Config: without it, only the values of the annotations count -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <version>{project-version}</version>
             <scope>runtime</scope>
@@ -145,12 +145,12 @@ A single, complete `pom.xml`:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.heisenberg</groupId>
+                            <groupId>io.vidocq.microprofile.heisenberg</groupId>
                             <artifactId>heisenberg-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
@@ -189,7 +189,7 @@ The `StockClient` class <<with-vidocq,above>>, in `src/main/java/com/example/sto
 ----
 package com.example.stock;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 public class Main {
 

@@ -24,29 +24,29 @@
  * <p>This module is optional: standalone Java SE deployments can use
  * {@code ravel-core} directly through {@code ConfigProvider.getConfig()}.</p>
  */
-module io.vidocq.ravel.cdi.vauban {
-    requires transitive io.vidocq.ravel.core;
+module io.vidocq.microprofile.ravel.cdi.vauban {
+    requires transitive io.vidocq.microprofile.ravel.core;
 
     requires static jakarta.cdi;
     requires static jakarta.inject;
     requires static jakarta.annotation;
     // Compile-only (optional at runtime): supplies the VaubanComponentProvider service type.
-    requires static io.vidocq.vauban.api;
+    requires static io.vidocq.jakartaee.vauban.api;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.ravel.cdi.ConfigCdiExtension;
+            with io.vidocq.microprofile.ravel.cdi.ConfigCdiExtension;
 
     provides jakarta.enterprise.inject.spi.Extension
-            with io.vidocq.ravel.cdi.ConfigPropertiesExclusionExtension;
+            with io.vidocq.microprofile.ravel.cdi.ConfigPropertiesExclusionExtension;
 
     // In-module instantiation and producer invocation of this package's beans (the @Produces Config
-    // in RavelConfigProducer), generated as _VaubanComponents co-located in io.vidocq.ravel.cdi — so
-    // the container needs no `opens … to io.vidocq.vauban.core`. APT-generated, inert under Weld.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.ravel.cdi._VaubanComponents;
+    // in RavelConfigProducer), generated as _VaubanComponents co-located in io.vidocq.microprofile.ravel.cdi — so
+    // the container needs no `opens … to io.vidocq.jakartaee.vauban.core`. APT-generated, inert under Weld.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.ravel.cdi._VaubanComponents;
 
     // @ConfigProperties factories generated at build in the application's packages (Ravel's processor).
-    uses io.vidocq.ravel.spi.GeneratedConfigProperties;
-    exports io.vidocq.ravel.cdi;
-    exports io.vidocq.ravel.cdi.internal;
+    uses io.vidocq.microprofile.ravel.spi.GeneratedConfigProperties;
+    exports io.vidocq.microprofile.ravel.cdi;
+    exports io.vidocq.microprofile.ravel.cdi.internal;
 }

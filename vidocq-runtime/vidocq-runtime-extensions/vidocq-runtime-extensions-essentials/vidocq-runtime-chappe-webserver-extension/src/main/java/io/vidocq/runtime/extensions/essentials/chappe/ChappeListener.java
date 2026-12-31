@@ -28,7 +28,7 @@ import java.util.Objects;
 /**
  * Description of a Chappe listener (a host:port pair, with or without TLS).
  * <p>
- * Chappe allocates one {@link io.vidocq.chappe.api.Server} instance per listener.
+ * Chappe allocates one {@link io.vidocq.transport.chappe.api.Server} instance per listener.
  * Contributing extensions identify the listener by its {@link #name()}.
  * </p>
  *

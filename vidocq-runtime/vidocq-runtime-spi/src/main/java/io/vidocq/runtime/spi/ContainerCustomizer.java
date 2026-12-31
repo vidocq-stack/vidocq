@@ -63,9 +63,9 @@ public interface ContainerCustomizer {
      * The builder of the container that Vidocq starts, for an extension that must reach the container itself, an engine
      * adapter for instance.
      *
-     * <p>Vidocq starts Vauban: {@code engine(io.vidocq.vauban.core.container.VaubanContainerBuilder.class)} answers its
+     * <p>Vidocq starts Vauban: {@code engine(io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder.class)} answers its
      * builder. That type is not part of this SPI, and its compatibility is the container's: a module that asks for it
-     * requires {@code io.vidocq.vauban.core} itself.</p>
+     * requires {@code io.vidocq.jakartaee.vauban.core} itself.</p>
      *
      * @param type the type of the builder asked for
      * @param <E>  that type

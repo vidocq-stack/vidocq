@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.chappe</groupId>
+        <groupId>io.vidocq.transport.chappe</groupId>
         <artifactId>chappe-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -17,11 +17,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-grpc</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-http</artifactId>
         </dependency>
 
@@ -47,7 +47,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.logging</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.chappe.grpc.client=java.logging</arg>
+                                <arg>io.vidocq.transport.chappe.grpc.client=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -58,7 +58,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.chappe.grpc.client=java.logging</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.transport.chappe.grpc.client=java.logging</argLine>
                 </configuration>
             </plugin>
         </plugins>

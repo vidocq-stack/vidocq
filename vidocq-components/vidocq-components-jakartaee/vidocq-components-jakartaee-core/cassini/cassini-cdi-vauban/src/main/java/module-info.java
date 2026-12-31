@@ -17,23 +17,23 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.cassini.cdi.vauban {
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.cassini.cdi;
+module io.vidocq.jakartaee.cassini.cdi.vauban {
+    requires io.vidocq.jakartaee.cassini.api;
+    requires io.vidocq.jakartaee.cassini.cdi;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.ws.rs;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
 
-    exports io.vidocq.cassini.cdi.vauban;
+    exports io.vidocq.jakartaee.cassini.cdi.vauban;
 
-    provides io.vidocq.cassini.spi.bean.BeanProvider.Factory
-            with io.vidocq.cassini.cdi.vauban.VaubanBeanProviderFactory;
+    provides io.vidocq.jakartaee.cassini.spi.bean.BeanProvider.Factory
+            with io.vidocq.jakartaee.cassini.cdi.vauban.VaubanBeanProviderFactory;
 
     // The descriptor of the request scope filter, which Cassini reads at startup instead of its annotations.
-    provides io.vidocq.cassini.spi.gen.ProviderDescriptor
-            with io.vidocq.cassini.cdi.vauban.VaubanRequestScopeFilter$$CassiniProvider;
+    provides io.vidocq.jakartaee.cassini.spi.gen.ProviderDescriptor
+            with io.vidocq.jakartaee.cassini.cdi.vauban.VaubanRequestScopeFilter$$CassiniProvider;
 
     // The default scopes of @Path/@Provider classes (JAX-RS 4.0 §11.2.5) come from
-    // io.vidocq.cassini.cdi, whose CassiniScopeExtension every CDI container runs (cassini#53).
+    // io.vidocq.jakartaee.cassini.cdi, whose CassiniScopeExtension every CDI container runs (cassini#53).
 }

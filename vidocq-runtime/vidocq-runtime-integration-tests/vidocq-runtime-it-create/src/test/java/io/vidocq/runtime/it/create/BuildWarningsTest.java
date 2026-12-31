@@ -34,7 +34,7 @@ class BuildWarningsTest {
     @Test
     void anIntegrityWarningAboutTheOuterRepositoryIsNotTheCreatedProjects() {
         String output = "[INFO] building\n" + INTEGRITY + OUTER
-                + "io/vidocq/vauban/vauban-core/0.4.0-SNAPSHOT/vauban-core-0.4.0-SNAPSHOT.pom\n[INFO] done\n";
+                + "io/vidocq/jakartaee/vauban/vauban-core/0.4.0-SNAPSHOT/vauban-core-0.4.0-SNAPSHOT.pom\n[INFO] done\n";
 
         assertEquals(List.of(), BuildWarnings.warningsOf(output, OUTER));
     }

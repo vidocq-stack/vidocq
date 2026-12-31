@@ -23,12 +23,12 @@ import io.vidocq.runtime.config.keys.KeyCatalog;
 import io.vidocq.runtime.config.keys.KeyDescription;
 import io.vidocq.runtime.config.keys.KeyDescriptions;
 import io.vidocq.runtime.config.keys.ValueProblem;
-import io.vidocq.vauban.core.bean.model.InjectionPointInfo;
-import io.vidocq.vauban.core.bean.model.QualifierInstance;
-import io.vidocq.vauban.core.container.ManagedBean;
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.indexer.model.AnnotationValue;
-import io.vidocq.vauban.indexer.model.TypeInfo;
+import io.vidocq.jakartaee.vauban.core.bean.model.InjectionPointInfo;
+import io.vidocq.jakartaee.vauban.core.bean.model.QualifierInstance;
+import io.vidocq.jakartaee.vauban.core.container.ManagedBean;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.indexer.model.AnnotationValue;
+import io.vidocq.jakartaee.vauban.indexer.model.TypeInfo;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
 

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$SharedClassParent"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$SharedClassParent"
       access="FIELD" metadata-complete="true">
-    <id-class class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"/>
+    <id-class class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"/>
     <attributes><id name="serial"/><id name="region"/></attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeTarget"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeTarget"
       name="NamedClassCompositeTarget" access="FIELD" metadata-complete="true">
     <attributes>
       <embedded-id name="id"/>
@@ -16,7 +16,7 @@
       </many-to-one>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeOwner"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeOwner"
       name="NamedClassCompositeOwner" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"/>
@@ -26,7 +26,7 @@
       </element-collection>
     </attributes>
   </entity>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeValue"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeValue"
       access="FIELD" metadata-complete="true">
     <attributes>
       <basic name="label"/>
@@ -37,11 +37,11 @@
       </many-to-one>
     </attributes>
   </embeddable>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeKey"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$NamedClassCompositeKey"
       access="FIELD" metadata-complete="true">
     <attributes><basic name="code"/><embedded name="parentKey"/></attributes>
   </embeddable>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"
       access="FIELD" metadata-complete="true">
     <attributes><basic name="region"/><basic name="serial"/></attributes>
   </embeddable>

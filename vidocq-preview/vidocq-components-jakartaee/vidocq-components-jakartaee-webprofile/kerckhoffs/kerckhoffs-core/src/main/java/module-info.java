@@ -26,7 +26,7 @@
  * the Maven level: the container supplies them, and Kerckhoffs never depends on an
  * implementation of them.
  */
-module io.vidocq.kerckhoffs.core {
+module io.vidocq.jakartaee.kerckhoffs.core {
     // Module jakarta.security (artifact jakarta.security.enterprise-api): it requires
     // transitive jakarta.security.auth.message, jakarta.servlet and jakarta.json, and
     // requires jakarta.cdi and jakarta.el.
@@ -35,13 +35,13 @@ module io.vidocq.kerckhoffs.core {
     requires jakarta.el;
 
     // The implementations the CDI integration instantiates; nothing else reaches them.
-    exports io.vidocq.kerckhoffs.core.internal.identitystore to io.vidocq.kerckhoffs.cdi;
+    exports io.vidocq.jakartaee.kerckhoffs.core.internal.identitystore to io.vidocq.jakartaee.kerckhoffs.cdi;
     // The module that places a mechanism in service, and the context it acts through: used by the Jakarta
     // Authentication profile that drives them.
-    exports io.vidocq.kerckhoffs.core.internal.mechanism to io.vidocq.kerckhoffs.authentication, io.vidocq.kerckhoffs.cdi,
-            io.vidocq.kerckhoffs.foy;
+    exports io.vidocq.jakartaee.kerckhoffs.core.internal.mechanism to io.vidocq.jakartaee.kerckhoffs.authentication, io.vidocq.jakartaee.kerckhoffs.cdi,
+            io.vidocq.jakartaee.kerckhoffs.foy;
     // The evaluation of the *Expression attributes, asked by the CDI integration (interceptors and creators).
-    exports io.vidocq.kerckhoffs.core.internal.expression to io.vidocq.kerckhoffs.cdi, io.vidocq.kerckhoffs.foy;
+    exports io.vidocq.jakartaee.kerckhoffs.core.internal.expression to io.vidocq.jakartaee.kerckhoffs.cdi, io.vidocq.jakartaee.kerckhoffs.foy;
     // The security context, instantiated by the extension of the web container that knows how to find the request.
-    exports io.vidocq.kerckhoffs.core.internal.context to io.vidocq.kerckhoffs.foy;
+    exports io.vidocq.jakartaee.kerckhoffs.core.internal.context to io.vidocq.jakartaee.kerckhoffs.foy;
 }

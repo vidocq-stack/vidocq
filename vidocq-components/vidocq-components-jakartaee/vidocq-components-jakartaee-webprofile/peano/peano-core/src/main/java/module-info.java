@@ -27,12 +27,12 @@
  */
 // The qualified target is built later in the Maven reactor and is absent during core compilation.
 @SuppressWarnings("module")
-module io.vidocq.peano.core {
+module io.vidocq.jakartaee.peano.core {
     requires transitive jakarta.el;
-    requires io.vidocq.peano.api;
-    exports io.vidocq.peano.core.internal.syntax to io.vidocq.peano.compiler;
-    uses io.vidocq.peano.spi.AccessorProvider;
-    uses io.vidocq.peano.spi.ProxyUnwrapper;
-    uses io.vidocq.peano.spi.TypeConversionProvider;
-    provides jakarta.el.ExpressionFactory with io.vidocq.peano.core.internal.PeanoExpressionFactory;
+    requires io.vidocq.jakartaee.peano.api;
+    exports io.vidocq.jakartaee.peano.core.internal.syntax to io.vidocq.jakartaee.peano.compiler;
+    uses io.vidocq.jakartaee.peano.spi.AccessorProvider;
+    uses io.vidocq.jakartaee.peano.spi.ProxyUnwrapper;
+    uses io.vidocq.jakartaee.peano.spi.TypeConversionProvider;
+    provides jakarta.el.ExpressionFactory with io.vidocq.jakartaee.peano.core.internal.PeanoExpressionFactory;
 }

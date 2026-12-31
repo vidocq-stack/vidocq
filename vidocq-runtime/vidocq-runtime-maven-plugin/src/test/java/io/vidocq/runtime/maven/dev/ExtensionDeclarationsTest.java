@@ -36,9 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ExtensionDeclarationsTest {
 
     static final Path CORE = resources("vidocq-runtime-core");
-    static final Path FOY = resources("vidocq-runtime-extensions", "vidocq-runtime-extensions-jakartaee-web",
+    static final Path FOY = resources("vidocq-runtime-extensions", "vidocq-runtime-extensions-jakartaee",
             "vidocq-runtime-foy-servlet-extension");
-    static final Path CASSINI = resources("vidocq-runtime-extensions", "vidocq-runtime-extensions-jakartaee-core",
+    static final Path CASSINI = resources("vidocq-runtime-extensions", "vidocq-runtime-extensions-jakartaee",
             "vidocq-runtime-cassini-rest-extension");
 
     private final List<String> warnings = new ArrayList<>();

@@ -92,7 +92,7 @@ public interface HealthCheck {
 - ✅ Smoke test `KnockTckSmokeTest` : 3/3 PASS
 
 **Java Modules note:** upstream `microprofile-health-api:4.0.1` has no `module-info.class`.
-Knock ships a modular fork `io.vidocq.knock:knock-mp-health-api` documented
+Knock ships a modular fork `io.vidocq.microprofile.knock:knock-mp-health-api` documented
 in `docs/adr/ADR-001-java-modules-workaround-microprofile-health.md` — summary:
 `module-info.java` adds the explicit `microprofile.health.api` module, the OSGi `@Version`
 annotations were removed from `package-info.java` to avoid an automatic module, and the
@@ -171,13 +171,13 @@ correct aggregation; JSON serialization compliant with §3.1.
 | Content-Type `application/json` | `@Produces(MediaType.APPLICATION_JSON)` on the resource | ✅ |
 | `@Inject HealthCheckRegistry` in the resource | Constructor injection (public ctor, also used by direct tests) | ✅ |
 | TDD tests `KnockHealthResourceTest` | 7/7 PASS (empty 200, 503 down, probe isolation, exception → DOWN, content-type) | ✅ |
-| Exported runtime SPI `io.vidocq.knock.runtime.{HealthCheckRegistries, KnockHealthService, HealthReport}` | Java Modules boundary: `internal.*` remains non-exported; adapters go through this SPI | ✅ |
+| Exported runtime SPI `io.vidocq.microprofile.knock.runtime.{HealthCheckRegistries, KnockHealthService, HealthReport}` | Java Modules boundary: `internal.*` remains non-exported; adapters go through this SPI | ✅ |
 
 **M3 decisions:**
 - `KnockHealthService(registry).report(probeType)` facade returning a `HealthReport(httpStatus, json)` — single entry point for HTTP transports. Encapsulates `KnockAggregator` + `KnockJsonSerializer`.
 - Boundary respected: no internal Cassini class import; `Response.type(MediaType.APPLICATION_JSON_TYPE)` (instance, not string) to avoid `RuntimeDelegate.HeaderDelegate.fromString` during tests.
 - Tests without HTTP container: a minimal test `TestRuntimeDelegate` (zero third-party lib, zero internal Cassini class) installed via `RuntimeDelegate.setInstance(...)`.
-- Collateral M2 refactor: `KnockCdiHealthCheckRegistry` no longer depends on `io.vidocq.knock.internal.KnockHealthCheckRegistry` — it goes through the exported `HealthCheckRegistries.newRegistry()` factory.
+- Collateral M2 refactor: `KnockCdiHealthCheckRegistry` no longer depends on `io.vidocq.microprofile.knock.internal.KnockHealthCheckRegistry` — it goes through the exported `HealthCheckRegistries.newRegistry()` factory.
 
 **Deliverable:** `GET /health/live` returns 200 `{ "status": "UP", "checks": [...] }` when
 all liveness checks pass; 503 otherwise. Endpoints unit-tested (7/7 PASS).
@@ -232,7 +232,7 @@ health check system of every Vidocq deployment.
 | `docs/integration-cassini.md` documentation | Dependencies, Java Modules, JAX-RS resource example with dedicated health check | ✅ |
 | `docs/integration-vidocq-runtime.md` documentation | Health check configuration in Vidocq, default `/health` access | ✅ |
 | ADR-002 integration strategy | Rationale, deployment order, risks (see `docs/adr/ADR-002-vidocq-runtime-integration-strategy.md`) | ✅ |
-| ServiceLoader `VaubanComponentProvider` (`META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider`) | `_VaubanComponents` exposes `HealthCheckRegistrar` + `KnockCdiHealthCheckRegistry` — zero-reflection wiring | ✅ |
+| ServiceLoader `VaubanComponentProvider` (`META-INF/services/io.vidocq.jakartaee.vauban.api.VaubanComponentProvider`) | `_VaubanComponents` exposes `HealthCheckRegistrar` + `KnockCdiHealthCheckRegistry` — zero-reflection wiring | ✅ |
 | `module-info.java` `provides ... with` | Java Modules counterpart for service files (see `knock-cdi-vauban` and `knock-core`) | ✅ |
 | `vidocq`: integrate Knock as the health check system | Wrapper module `vidocq-runtime-knock-health-extension` (Maven/Java Modules, no Java code) added in `vidocq-runtime-core-extensions/`. Activates Knock via a single dependency, zero-config integration (BCE + Cassini JAX-RS scanning). | ✅ |
 

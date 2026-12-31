@@ -94,14 +94,14 @@ Never install into `~/.m2` from a branch build: `-Dmaven.repo.local=<scratch>/m2
 
 ## Conventions
 
-- **Maven groupId**: `io.vidocq.kerckhoffs`; the monorepo's single version (root POM), parent
+- **Maven groupId**: `io.vidocq.jakartaee.kerckhoffs`; the monorepo's single version (root POM), parent
   `io.vidocq:vidocq-parent`. Foy, Vauban, Peano and Champollion are taken at `${project.version}`.
-- **Java modules** (artifacts `kerckhoffs-<name>`, see PLAN.md §4): `io.vidocq.kerckhoffs.core`,
+- **Java modules** (artifacts `kerckhoffs-<name>`, see PLAN.md §4): `io.vidocq.jakartaee.kerckhoffs.core`,
   `…cdi` (the build compatible extension `KerckhoffsExtension`, interceptors, start check),
   `…authentication` (`ServletContainerProfile`), `…authorization` (`ConstraintPolicyFactory`,
   `ConstraintPolicy`), `…foy` (the adapter to Foy's hooks). `kerckhoffs-it-other-containers` does
   not exist yet (K6).
-- **Packages**: `io.vidocq.kerckhoffs.core.internal.*` = implementation, exported only qualified
+- **Packages**: `io.vidocq.jakartaee.kerckhoffs.core.internal.*` = implementation, exported only qualified
   (`to` the Kerckhoffs modules that use it); each other module exports its single package.
 - Licence header from `etc/license-header.txt` on every `.java` file.
 - Commits: see "Ecosystem rules" above.

@@ -105,15 +105,15 @@ vidocq dev
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-mansart-data-extension</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
 </dependency>
 <dependency>
@@ -146,9 +146,9 @@ In a project that has the BOM, the runtime and its plugin (xref:{page-component-
 [source,java]
 ----
 module com.acme.shop {
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
 }
 ----
 
@@ -254,7 +254,7 @@ They compile with `mansart-data-processor`, which writes the implementation of `
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -271,27 +271,27 @@ With Weld:
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-dialect-h2</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-transactions-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-transactions-jdbc</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-pool-core</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -321,8 +321,8 @@ Mansart needs a `DataSource` bean. This one is its own pool, closed with the con
 ----
 package com.acme.shop;
 
-import io.vidocq.mansart.pool.PoolConfig;
-import io.vidocq.mansart.pool.core.MansartDataSource;
+import io.vidocq.jakartaee.mansart.pool.PoolConfig;
+import io.vidocq.jakartaee.mansart.pool.core.MansartDataSource;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Disposes;
 import jakarta.enterprise.inject.Produces;
@@ -393,7 +393,7 @@ The settings: xref:configuration.adoc#standalone[Standalone], and the xref:confi
 [#vauban-processor-path]
 === Vauban: the annotation processor path
 
-The same application runs on Vauban, the CDI container of Vidocq. Replace `weld-se-core` with `io.vidocq.vauban:vauban-core`, and give the compiler three more processors:
+The same application runs on Vauban, the CDI container of Vidocq. Replace `weld-se-core` with `io.vidocq.jakartaee.vauban:vauban-core`, and give the compiler three more processors:
 
 [source,xml,subs=attributes+]
 ----
@@ -404,22 +404,22 @@ The same application runs on Vauban, the CDI container of Vidocq. Replace `weld-
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-processor</artifactId>
                 <version>{project-version}</version>
             </path>
             <path>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-processor</artifactId>
                 <version>{project-version}</version>
             </path>
             <path>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-cdi</artifactId>
                 <version>{project-version}</version>
             </path>
             <path>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-transactions-cdi</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -428,12 +428,12 @@ The same application runs on Vauban, the CDI container of Vidocq. Replace `weld-
 </plugin>
 ----
 
-Vauban resolves the injections during the compilation. It runs the CDI extensions of Mansart there, and finds them on the processor path only: once a project declares `annotationProcessorPaths`, the compiler looks for processors nowhere else. Forget them and the build fails with `[Vauban] Unsatisfied dependency: ... of type ClassType[name=io.vidocq.mansart.data.core.RepositoryRuntime]`.
+Vauban resolves the injections during the compilation. It runs the CDI extensions of Mansart there, and finds them on the processor path only: once a project declares `annotationProcessorPaths`, the compiler looks for processors nowhere else. Forget them and the build fails with `[Vauban] Unsatisfied dependency: ... of type ClassType[name=io.vidocq.jakartaee.mansart.data.core.RepositoryRuntime]`.
 
 Two notes:
 
 * if a bean of another library stops the build in the same way, `-Avauban.validation=false` leaves the check to the start of the container;
-* in a Java module, no `requires io.vidocq.mansart.data.cdi` is needed: the module is found as a service.
+* in a Java module, no `requires io.vidocq.jakartaee.mansart.data.cdi` is needed: the module is found as a service.
 
 [#tomcat]
 == Tomcat, or another Servlet container
@@ -448,27 +448,27 @@ Tomcat has neither CDI nor transactions: the WAR brings Weld and the whole of Ma
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-dialect-h2</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-transactions-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-transactions-jdbc</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-pool-core</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -557,12 +557,12 @@ Liberty has CDI, a connection pool and transactions. Keep them, and bring the re
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-dialect-h2</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -697,12 +697,12 @@ Quarkus has Agroal for the pool and Narayana for the transactions, and they work
     <artifactId>quarkus-jdbc-h2</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-core</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-dialect-h2</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -718,8 +718,8 @@ Quarkus has Agroal for the pool and Narayana for the transactions, and they work
 ----
 package com.acme.shop;
 
-import io.vidocq.mansart.data.core.MansartData;
-import io.vidocq.mansart.data.core.RepositoryRuntime;
+import io.vidocq.jakartaee.mansart.data.core.MansartData;
+import io.vidocq.jakartaee.mansart.data.core.RepositoryRuntime;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Singleton;
@@ -737,7 +737,7 @@ public class Repositories {
 }
 ----
 
-Without that class the build fails: `Unsatisfied dependency for type io.vidocq.mansart.data.core.RepositoryRuntime`. The data source is configured as usual, in `application.properties`:
+Without that class the build fails: `Unsatisfied dependency for type io.vidocq.jakartaee.mansart.data.core.RepositoryRuntime`. The data source is configured as usual, in `application.properties`:
 
 [source,properties]
 ----

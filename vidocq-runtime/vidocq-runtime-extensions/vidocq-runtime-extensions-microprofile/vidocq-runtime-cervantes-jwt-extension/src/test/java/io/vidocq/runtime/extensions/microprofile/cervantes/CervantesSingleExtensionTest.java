@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.cervantes;
 
-import io.vidocq.cervantes.cdi.CervantesClaimExtension;
+import io.vidocq.microprofile.cervantes.cdi.CervantesClaimExtension;
 
 import org.junit.jupiter.api.Test;
 

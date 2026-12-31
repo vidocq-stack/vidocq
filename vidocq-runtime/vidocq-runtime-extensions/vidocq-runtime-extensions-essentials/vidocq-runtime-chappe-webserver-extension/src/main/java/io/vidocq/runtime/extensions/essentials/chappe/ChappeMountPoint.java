@@ -19,14 +19,14 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.ForwardingRequest;
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.websocket.WebSocketHandler;
-import io.vidocq.chappe.websocket.WebSocketOrigins;
-import io.vidocq.chappe.websocket.WebSocketRoutes;
+import io.vidocq.transport.chappe.api.ForwardingRequest;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.Router;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
+import io.vidocq.transport.chappe.websocket.WebSocketOrigins;
+import io.vidocq.transport.chappe.websocket.WebSocketRoutes;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.ChainableHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 
@@ -51,7 +51,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * {@code vidocq-rest-chappe-extension}, ...) call
  * {@link #mount(String, String, Handler)} during their {@code onStart} phase.
  * {@link ChappeServerBootstrap} then assembles the {@link Router} and starts a
- * {@link io.vidocq.chappe.api.Server Server} by listener.
+ * {@link io.vidocq.transport.chappe.api.Server Server} by listener.
  * </p>
  *
  * <p>Thread-safety: all contributions must be made during the phase

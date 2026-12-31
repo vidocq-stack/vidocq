@@ -82,13 +82,13 @@ The complete `pom.xml`:
     <dependencies>
         <!-- what your code uses -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- the server, found when the program runs; it brings chappe-http -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>{project-version}</version>
             <scope>runtime</scope>
@@ -124,9 +124,9 @@ The complete `pom.xml`:
 ----
 package com.example.hello;
 
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.Server;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.Router;
+import io.vidocq.transport.chappe.api.Server;
 
 public class Main {
 
@@ -171,7 +171,7 @@ User 42
 
 Stop the server with kbd:[Ctrl+C].
 
-NOTE: To run it as a Java module, add a `module-info.java` with `requires io.vidocq.chappe.api;`, and put the jars of `chappe-api`, `chappe-core` and `chappe-http` on the module path. The server is found there too, with nothing more to declare.
+NOTE: To run it as a Java module, add a `module-info.java` with `requires io.vidocq.transport.chappe.api;`, and put the jars of `chappe-api`, `chappe-core` and `chappe-http` on the module path. The server is found there too, with nothing more to declare.
 
 [#first-typed-handler]
 === A handler that reads a body
@@ -191,7 +191,7 @@ A handler receives the request and returns the response. To read a JSON body, an
 .delete("/users/{id}", _ -> Response.of(StatusCode.NO_CONTENT))
 ----
 
-with two imports, `io.vidocq.chappe.api.StatusCode` and `java.nio.charset.StandardCharsets`.
+with two imports, `io.vidocq.transport.chappe.api.StatusCode` and `java.nio.charset.StandardCharsets`.
 
 [source,console]
 ----
@@ -202,7 +202,7 @@ $ curl -X POST http://localhost:8080/users -d '{"name":"Ada"}'
 [#serving-a-static-directory]
 === Serving a folder
 
-`StaticFileHandler` is a handler too, in its own module: add the dependency `io.vidocq.chappe:chappe-files` next to `chappe-api` (and `requires io.vidocq.chappe.files;` in a `module-info.java`). Mount it on a prefix of the same router, with the imports `io.vidocq.chappe.files.StaticFileHandler` and `java.nio.file.Path`:
+`StaticFileHandler` is a handler too, in its own module: add the dependency `io.vidocq.transport.chappe:chappe-files` next to `chappe-api` (and `requires io.vidocq.transport.chappe.files;` in a `module-info.java`). Mount it on a prefix of the same router, with the imports `io.vidocq.transport.chappe.files.StaticFileHandler` and `java.nio.file.Path`:
 
 [source,java]
 ----

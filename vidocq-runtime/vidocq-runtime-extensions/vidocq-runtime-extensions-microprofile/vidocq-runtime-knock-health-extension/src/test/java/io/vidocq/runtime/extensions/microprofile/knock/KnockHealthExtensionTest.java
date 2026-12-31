@@ -19,13 +19,13 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock;
 
-import io.vidocq.knock.runtime.HealthCheckRegistries;
-import io.vidocq.knock.spi.CheckResult;
-import io.vidocq.knock.spi.HealthCheckRegistry;
-import io.vidocq.knock.spi.ProbeType;
+import io.vidocq.microprofile.knock.runtime.HealthCheckRegistries;
+import io.vidocq.microprofile.knock.spi.CheckResult;
+import io.vidocq.microprofile.knock.spi.HealthCheckRegistry;
+import io.vidocq.microprofile.knock.spi.ProbeType;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;

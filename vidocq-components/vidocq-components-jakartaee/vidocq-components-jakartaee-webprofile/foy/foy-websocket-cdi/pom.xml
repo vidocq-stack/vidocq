@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.foy</groupId>
+        <groupId>io.vidocq.jakartaee.foy</groupId>
         <artifactId>foy-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,7 +16,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-api</artifactId>
         </dependency>
         <!-- Compile scope, as in foy-websocket: the extension names the API, and a processor path brings it so. -->
@@ -37,33 +37,33 @@
         <!-- Test only: the tests compile applications in-process with the processors of Vauban and of Foy, then serve
              them on Vauban and Chappe. -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-websocket</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-processor</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-cdi-vauban</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-chappe</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-processor</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <scope>test</scope>
         </dependency>

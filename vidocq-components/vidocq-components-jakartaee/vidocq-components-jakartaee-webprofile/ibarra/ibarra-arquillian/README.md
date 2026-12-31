@@ -1,6 +1,6 @@
 # Ibarra Arquillian adapter
 
-`io.vidocq.ibarra:ibarra-arquillian` is an Arquillian `DeployableContainer` that
+`io.vidocq.jakartaee.ibarra:ibarra-arquillian` is an Arquillian `DeployableContainer` that
 precompiles each deployed Jakarta Pages WAR on the build machine, then runs it on
 modular Foy and Chappe in a separate process. The official Pages 4.0 TCK runner
 ([`ibarra-tck`](../ibarra-tck/README.md)) uses it with no configuration. It is published so that
@@ -11,7 +11,7 @@ application, and no Vidocq runtime extension brings it.
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.ibarra</groupId>
+    <groupId>io.vidocq.jakartaee.ibarra</groupId>
     <artifactId>ibarra-arquillian</artifactId>
     <version>${ibarra.version}</version>
     <scope>test</scope>
@@ -58,7 +58,7 @@ same application descriptor, same server command line.
 ```xml
 <container qualifier="ibarra" default="true">
     <configuration>
-        <property name="applicationLibraries">io.vidocq.bodoni.core,io.vidocq.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
+        <property name="applicationLibraries">io.vidocq.jakartaee.bodoni.core,io.vidocq.jakartaee.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
         <property name="jdkModules">java.sql,java.naming,jdk.localedata</property>
         <property name="applicationOpens">com.sun.ts.tests.jstl.common.resources</property>
     </configuration>
@@ -67,7 +67,7 @@ same application descriptor, same server command line.
 
 | Property | Meaning | Refused |
 |---|---|---|
-| `applicationLibraries` | Module names found on the test class path and deployed in the application layer. An explicit module is `requires`d by `tck.application` and put on the build-side module path, so its TLDs are discovered. An automatic module (a JDBC driver) is runtime-only and never given to the precompiler. | At `setup`: not a module name, listed twice, build tooling (`java.compiler`, `io.vidocq.ibarra.compiler`, `io.vidocq.peano.compiler`), a host module, or absent from the test class path. |
+| `applicationLibraries` | Module names found on the test class path and deployed in the application layer. An explicit module is `requires`d by `tck.application` and put on the build-side module path, so its TLDs are discovered. An automatic module (a JDBC driver) is runtime-only and never given to the precompiler. | At `setup`: not a module name, listed twice, build tooling (`java.compiler`, `io.vidocq.jakartaee.ibarra.compiler`, `io.vidocq.jakartaee.peano.compiler`), a host module, or absent from the test class path. |
 | `jdkModules` | JDK modules appended to the server's `--limit-modules` and `--add-modules`. | At `setup`: not a JDK module, or a module that is or requires build tooling (`java.compiler`, `jdk.compiler`). |
 | `applicationOpens` | Packages of the deployed application that `tck.application` opens to every module (unqualified `opens`). The `opens` survives the collection-table descriptor rewrite. | At `setup`: not a package name. At deployment: a package absent from the application fails that deployment; the adapter stays usable. |
 
@@ -111,7 +111,7 @@ Servlets, filters and listeners explicitly declared in root web.xml are adapted
 when their bytecode is in WEB-INF/classes. The build-side Class-File API emits
 Foy `WebComponent` providers with direct class literals and constructor calls;
 the application descriptor registers them with `provides` and explicitly requires
-`io.vidocq.foy.api`. Providers share the application module, so component packages
+`io.vidocq.jakartaee.foy.api`. Providers share the application module, so component packages
 stay private. Metadata discovery does not initialize component classes. Components
 must be public concrete classes with public no-arg constructors; missing classes,
 invalid constructors and generated-name collisions abort deployment before launch.

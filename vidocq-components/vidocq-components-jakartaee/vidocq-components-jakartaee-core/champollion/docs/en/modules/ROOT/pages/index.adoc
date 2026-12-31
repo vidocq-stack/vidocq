@@ -30,7 +30,7 @@ The metaphor is direct: **decoding arbitrary JSON and translating it into typed 
 | 25 (LTS)
 
 | Java modules
-| `io.vidocq.champollion.api`, `io.vidocq.champollion.jsonp`, `io.vidocq.champollion.jsonb`, `io.vidocq.champollion.codegen.apt`
+| `io.vidocq.jakartaee.champollion.api`, `io.vidocq.jakartaee.champollion.jsonp`, `io.vidocq.jakartaee.champollion.jsonb`, `io.vidocq.jakartaee.champollion.codegen.apt`
 
 | Runtime dependencies
 | None outside Jakarta specs — no transitive baggage

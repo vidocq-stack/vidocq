@@ -19,9 +19,9 @@
  */
 package io.vidocq.it.grimm.weld;
 
-import io.vidocq.grimm.cdi.ScannedTypes;
-import io.vidocq.grimm.cdi.ScannedTypesCreator;
-import io.vidocq.grimm.spi.gen.OpenApiContribution;
+import io.vidocq.microprofile.grimm.cdi.ScannedTypes;
+import io.vidocq.microprofile.grimm.cdi.ScannedTypesCreator;
+import io.vidocq.microprofile.grimm.spi.gen.OpenApiContribution;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import java.io.IOException;
 import java.net.URL;

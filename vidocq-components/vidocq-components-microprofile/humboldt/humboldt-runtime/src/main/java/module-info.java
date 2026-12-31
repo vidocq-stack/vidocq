@@ -20,7 +20,7 @@
 /**
  * Humboldt Runtime — autoconfig.
  *
- * <p>{@link io.vidocq.humboldt.runtime.HumboldtAutoConfigure#configure()} reads the
+ * <p>{@link io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure#configure()} reads the
  * {@code OTEL_*} environment variables (and a subset of
  * {@code MP_TELEMETRY_*}) and assembles:</p>
  * <ul>
@@ -31,21 +31,21 @@
  *   <li>{@code Resource} derived from {@code OTEL_SERVICE_NAME} + {@code OTEL_RESOURCE_ATTRIBUTES}
  * </ul>
  *
- * <p>The {@link io.vidocq.humboldt.runtime.AutoConfiguredHumboldt} handle exposes
+ * <p>The {@link io.vidocq.microprofile.humboldt.runtime.AutoConfiguredHumboldt} handle exposes
  * all providers and allows an orderly shutdown.</p>
  */
-module io.vidocq.humboldt.runtime {
+module io.vidocq.microprofile.humboldt.runtime {
 
-    requires transitive io.vidocq.humboldt.api;
-    requires transitive io.vidocq.humboldt.sdk.common;
-    requires transitive io.vidocq.humboldt.sdk.trace;
-    requires transitive io.vidocq.humboldt.sdk.metric;
-    requires transitive io.vidocq.humboldt.sdk.log;
-    requires transitive io.vidocq.humboldt.propagator.w3c;
-    requires transitive io.vidocq.humboldt.exporter.otlp.http;
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.common;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.trace;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.metric;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.log;
+    requires transitive io.vidocq.microprofile.humboldt.propagator.w3c;
+    requires transitive io.vidocq.microprofile.humboldt.exporter.otlp.http;
     // OTLP over gRPC, when the application brings humboldt-exporter-otlp-grpc (the Vidocq Telemetry extension does):
     // without it, otel.exporter.otlp.protocol=grpc fails the start with a message that names the artifact.
-    requires static io.vidocq.humboldt.exporter.otlp.grpc;
+    requires static io.vidocq.microprofile.humboldt.exporter.otlp.grpc;
     requires transitive io.opentelemetry.api;
     requires java.logging;
     // JvmMetricsBinder uses java.lang.management.* (MemoryMXBean, ThreadMXBean, etc.)
@@ -53,5 +53,5 @@ module io.vidocq.humboldt.runtime {
     requires java.management;
     requires jdk.management;
 
-    exports io.vidocq.humboldt.runtime;
+    exports io.vidocq.microprofile.humboldt.runtime;
 }

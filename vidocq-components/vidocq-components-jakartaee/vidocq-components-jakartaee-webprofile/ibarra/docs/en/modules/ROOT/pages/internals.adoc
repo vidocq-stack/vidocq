@@ -51,11 +51,11 @@ access in their EL (xref:modules/arquillian-adapter.adoc[Arquillian adapter]).
 |===
 | Artefact | Java module | Role
 
-| `ibarra-core` | `io.vidocq.ibarra.core` | I1 runtime: factory, context, scopes, writers, dispatch and application EL context; tags planned
-| `ibarra-api` | `io.vidocq.ibarra.api` | Immutable page policy, descriptor and constructor-based index SPI
-| `ibarra-compiler` | `io.vidocq.ibarra.compiler` | Parser/model, initial Java generator and build-time compiler; I3 in progress
+| `ibarra-core` | `io.vidocq.jakartaee.ibarra.core` | I1 runtime: factory, context, scopes, writers, dispatch and application EL context; tags planned
+| `ibarra-api` | `io.vidocq.jakartaee.ibarra.api` | Immutable page policy, descriptor and constructor-based index SPI
+| `ibarra-compiler` | `io.vidocq.jakartaee.ibarra.compiler` | Parser/model, initial Java generator and build-time compiler; I3 in progress
 | `ibarra-maven-plugin` | — | Build-only `precompile` goal — initial I4 implemented
-| `ibarra-foy` | `io.vidocq.ibarra.foy` | Initial I5 Foy binding; routing and application lifecycle
+| `ibarra-foy` | `io.vidocq.jakartaee.ibarra.foy` | Initial I5 Foy binding; routing and application lifecycle
 | `ibarra-tck` | — | Official TCK runner, `-Ptck` profile only
 |===
 

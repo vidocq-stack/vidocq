@@ -18,13 +18,13 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /**
- * The SQL of Noether JPA (decision D4): a sealed AST ({@code io.vidocq.noether.jpa.dialect.sql}) built by the provider,
- * and the dialect SPI that renders it ({@code io.vidocq.noether.jpa.dialect}), implemented by one module per database.
+ * The SQL of Noether JPA (decision D4): a sealed AST ({@code io.vidocq.jakartaee.noether.jpa.dialect.sql}) built by the provider,
+ * and the dialect SPI that renders it ({@code io.vidocq.jakartaee.noether.jpa.dialect}), implemented by one module per database.
  */
-module io.vidocq.noether.jpa.dialect.spi {
+module io.vidocq.jakartaee.noether.jpa.dialect.spi {
     // the SPI speaks JDBC: SQLException in isDuplicateKey
     requires transitive java.sql;
 
-    exports io.vidocq.noether.jpa.dialect;
-    exports io.vidocq.noether.jpa.dialect.sql;
+    exports io.vidocq.jakartaee.noether.jpa.dialect;
+    exports io.vidocq.jakartaee.noether.jpa.dialect.sql;
 }

@@ -19,13 +19,13 @@
  */
 package host;
 
-import io.vidocq.chappe.api.Server;
-import io.vidocq.foy.internal.boot.DeployOptions;
-import io.vidocq.foy.internal.boot.DescriptorMerger;
-import io.vidocq.foy.internal.boot.WebAppDeployer;
-import io.vidocq.foy.internal.boot.WebAppModel;
-import io.vidocq.foy.internal.container.VidocqServletContext.ResourceProvider;
-import io.vidocq.foy.internal.webxml.WebXmlParser;
+import io.vidocq.transport.chappe.api.Server;
+import io.vidocq.jakartaee.foy.internal.boot.DeployOptions;
+import io.vidocq.jakartaee.foy.internal.boot.DescriptorMerger;
+import io.vidocq.jakartaee.foy.internal.boot.WebAppDeployer;
+import io.vidocq.jakartaee.foy.internal.boot.WebAppModel;
+import io.vidocq.jakartaee.foy.internal.container.VidocqServletContext.ResourceProvider;
+import io.vidocq.jakartaee.foy.internal.webxml.WebXmlParser;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -54,7 +54,7 @@ public final class Main {
     }
 
     public static void main(String[] args) throws Exception {
-        for (String forbidden : List.of("java.compiler", "io.vidocq.ibarra.compiler", "io.vidocq.peano.compiler")) {
+        for (String forbidden : List.of("java.compiler", "io.vidocq.jakartaee.ibarra.compiler", "io.vidocq.jakartaee.peano.compiler")) {
             if (ModuleLayer.boot().findModule(forbidden).isPresent()) {
                 throw new IllegalStateException("Build tooling present in runtime: " + forbidden);
             }

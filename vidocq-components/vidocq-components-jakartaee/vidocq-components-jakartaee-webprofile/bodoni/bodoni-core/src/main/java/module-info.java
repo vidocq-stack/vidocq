@@ -46,7 +46,7 @@
  * supplies them. Bodoni never depends on an EL, Pages or Servlet
  * implementation (see PLAN.md).
  */
-module io.vidocq.bodoni.core {
+module io.vidocq.jakartaee.bodoni.core {
     requires transitive jakarta.servlet.jsp.jstl;
 
     // Exported handler signatures expose org.xml.sax and javax.xml.transform types; Bodoni
@@ -68,11 +68,11 @@ module io.vidocq.bodoni.core {
     uses java.sql.Driver;
 
     // The fn: functions are called directly by generated pages.
-    exports io.vidocq.bodoni.core.functions;
+    exports io.vidocq.jakartaee.bodoni.core.functions;
 
     // Tag handlers are instantiated by name by Pages containers and by new in precompiled pages.
-    exports io.vidocq.bodoni.core.tags.core;
-    exports io.vidocq.bodoni.core.tags.fmt;
-    exports io.vidocq.bodoni.core.tags.xml;
-    exports io.vidocq.bodoni.core.tags.sql;
+    exports io.vidocq.jakartaee.bodoni.core.tags.core;
+    exports io.vidocq.jakartaee.bodoni.core.tags.fmt;
+    exports io.vidocq.jakartaee.bodoni.core.tags.xml;
+    exports io.vidocq.jakartaee.bodoni.core.tags.sql;
 }

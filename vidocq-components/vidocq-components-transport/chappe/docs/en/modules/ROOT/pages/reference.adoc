@@ -10,53 +10,53 @@ The Maven artifacts, the exported Java modules, the major public API, and the ex
 |===
 | Artifact | Role
 
-| `io.vidocq.chappe:chappe-api:{project-version}`
-| Public API, the HTTP contract: `Server`, `Router`, `Routes`, `Handler`, `Filter`, `Request`, `Response`, `Takeover`, `ConnectionUpgrade`, `Body`, `StatusCode`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, `ServerProvider`, and the settings (`io.vidocq.chappe.api.settings`). It names no protocol: WebSocket, gRPC and static files are the modules below.
+| `io.vidocq.transport.chappe:chappe-api:{project-version}`
+| Public API, the HTTP contract: `Server`, `Router`, `Routes`, `Handler`, `Filter`, `Request`, `Response`, `Takeover`, `ConnectionUpgrade`, `Body`, `StatusCode`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, `ServerProvider`, and the settings (`io.vidocq.transport.chappe.api.settings`). It names no protocol: WebSocket, gRPC and static files are the modules below.
 
-| `io.vidocq.chappe:chappe-websocket:{project-version}` [.tag-new]#NEW#
+| `io.vidocq.transport.chappe:chappe-websocket:{project-version}` [.tag-new]#NEW#
 | WebSocket (RFC 6455) routes and sessions: `WebSocketRoutes`, `WebSocketHandler`, `WebSocket`, `CloseCodes`, `WebSocketOrigins`, `WebSocketUpgrade`. See xref:modules/chappe-websocket.adoc[WebSocket].
 
-| `io.vidocq.chappe:chappe-grpc:{project-version}` [.tag-new]#NEW#
+| `io.vidocq.transport.chappe:chappe-grpc:{project-version}` [.tag-new]#NEW#
 | gRPC and gRPC-Web routes and calls: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus`. See xref:modules/chappe-grpc.adoc[gRPC server].
 
-| `io.vidocq.chappe:chappe-files:{project-version}` [.tag-new]#NEW#
+| `io.vidocq.transport.chappe:chappe-files:{project-version}` [.tag-new]#NEW#
 | Static file handler: `StaticFileHandler` (directories, class path, `ETag`, conditional requests, precompressed files). See xref:modules/chappe-files.adoc[Static files].
 
-| `io.vidocq.chappe:chappe-http:{project-version}`
+| `io.vidocq.transport.chappe:chappe-http:{project-version}`
 | HTTP/1.1 + HTTP/2 layer, TLS, `ByteBufferPool`, HPACK.
 
-| `io.vidocq.chappe:chappe-core:{project-version}`
+| `io.vidocq.transport.chappe:chappe-core:{project-version}`
 | Server engine (virtual threads, protocol detection, lifecycle, `ChappeServerProvider`).
 
-| `io.vidocq.chappe:chappe-grpc-client:{project-version}`
+| `io.vidocq.transport.chappe:chappe-grpc-client:{project-version}`
 | gRPC unary client over HTTP/2, cleartext with prior knowledge or TLS with ALPN `h2`: `GrpcClient`, `GrpcRequest`, `GrpcResponse`; and the gRPC-Web client over the JDK's `HttpClient`, `GrpcWebClient` and `GrpcWebResponse`. See xref:modules/chappe-grpc-client.adoc[gRPC client].
 
-| `io.vidocq.chappe:chappe-cli:{project-version}`
+| `io.vidocq.transport.chappe:chappe-cli:{project-version}`
 | Standalone `chappe serve` launcher (fat jar + scripts).
 
-| `io.vidocq.chappe:chappe-tests:{project-version}`
+| `io.vidocq.transport.chappe:chappe-tests:{project-version}`
 | End-to-end integration tests: TLS, HTTP/2, gRPC and gRPC-Web, WebSocket, static files, timeouts, filters. Not published.
 
-| `io.vidocq.chappe:chappe-conformance:{project-version}`
+| `io.vidocq.transport.chappe:chappe-conformance:{project-version}`
 | HTTP conformance tests against RFC 9110/9112 (HTTP/1.1), RFC 9113 (HTTP/2) and RFC 6455 (WebSocket). Not published.
 
-| `io.vidocq.chappe:chappe-test-support:{project-version}`
+| `io.vidocq.transport.chappe:chappe-test-support:{project-version}`
 | HTTP/2 test fixtures shared by the tests of Chappe's modules. Test scope, not published.
 
-| `io.vidocq.chappe:chappe-bench:{project-version}`
+| `io.vidocq.transport.chappe:chappe-bench:{project-version}`
 | Comparative benchmarks (Jetty, Helidon, JDK HttpServer). Not published.
 
-| `io.vidocq.chappe:chappe-static-index-maven-plugin:{project-version}`
+| `io.vidocq.transport.chappe:chappe-static-index-maven-plugin:{project-version}`
 | Maven plugin: O(1) index + `.gz` sidecars at build (option `<compress>gzip</compress>`).
 
-| `io.vidocq.chappe:chappe-examples:{project-version}`
+| `io.vidocq.transport.chappe:chappe-examples:{project-version}`
 | Usage samples. Not published.
 |===
 
 [[grpc-web-client]]
 == gRPC-Web client
 
-`io.vidocq.chappe.grpc.client.GrpcWebClient` (`chappe-grpc-client`; it was `io.vidocq.chappe.api.client.GrpcWebClient` up to 0.5.0) calls a gRPC-Web endpoint over the JDK's `HttpClient`, unary or server streaming, in binary mode (`application/grpc-web`) or text mode (`application/grpc-web-text`). It reads the whole response body before it returns, within two bounds of its builder:
+`io.vidocq.transport.chappe.grpc.client.GrpcWebClient` (`chappe-grpc-client`; it was `io.vidocq.transport.chappe.api.client.GrpcWebClient` up to 0.5.0) calls a gRPC-Web endpoint over the JDK's `HttpClient`, unary or server streaming, in binary mode (`application/grpc-web`) or text mode (`application/grpc-web-text`). It reads the whole response body before it returns, within two bounds of its builder:
 
 * `maxResponseSize(int)` (default 4 MiB, `DEFAULT_MAX_RESPONSE_SIZE`): the largest body, decoded from Base64 in text mode. Past it the call stops reading, cancels the exchange and returns `RESOURCE_EXHAUSTED`.
 * `bodyTimeout(Duration)` (default 30 s, `DEFAULT_BODY_TIMEOUT`) [.tag-new]#NEW#: the longest time the whole body may take to arrive, counted from the response headers. It bounds the body as a whole, not each read, so a server that sends a byte now and then is cut all the same. Past it the call stops reading, cancels the exchange and returns `DEADLINE_EXCEEDED`. A server-streaming call must end within it: raise it for long streams. `Duration.ZERO` or a negative value removes the bound; a duration too long to count in nanoseconds is taken as about 292 years. `timeout(Duration)` (default 30 s) bounds only the wait for the response headers, so a call may last up to `timeout` + `bodyTimeout`, 60 s by default. Until this bound, a server that trickled its body held the call for as long as it liked (BUG-20261216-14).
@@ -70,62 +70,62 @@ In text mode the body may be a run of Base64 segments, each with its own padding
 |===
 | Module | Exports / declarations
 
-| `io.vidocq.chappe.api`
-| `exports io.vidocq.chappe.api;` +
-`exports io.vidocq.chappe.api.settings;` +
-`exports io.vidocq.chappe.api.internal to io.vidocq.chappe.core, io.vidocq.chappe.http, io.vidocq.chappe.websocket, io.vidocq.chappe.grpc;` +
-`uses io.vidocq.chappe.api.ServerProvider;`
+| `io.vidocq.transport.chappe.api`
+| `exports io.vidocq.transport.chappe.api;` +
+`exports io.vidocq.transport.chappe.api.settings;` +
+`exports io.vidocq.transport.chappe.api.internal to io.vidocq.transport.chappe.core, io.vidocq.transport.chappe.http, io.vidocq.transport.chappe.websocket, io.vidocq.transport.chappe.grpc;` +
+`uses io.vidocq.transport.chappe.api.ServerProvider;`
 
-| `io.vidocq.chappe.http`
-| `requires io.vidocq.chappe.api;` +
-`exports io.vidocq.chappe.http to io.vidocq.chappe.core, io.vidocq.chappe.grpc, io.vidocq.chappe.websocket;` [.tag-new]#NEW# +
-`exports io.vidocq.chappe.http.h2 to io.vidocq.chappe.core, io.vidocq.chappe.grpc, io.vidocq.chappe.grpc.client;` [.tag-new]#NEW# +
-`exports io.vidocq.chappe.http.internal to io.vidocq.chappe.core, io.vidocq.chappe.grpc, io.vidocq.chappe.grpc.client, io.vidocq.chappe.websocket;` +
-`exports io.vidocq.chappe.http.takeover to io.vidocq.chappe.grpc, io.vidocq.chappe.websocket;`
+| `io.vidocq.transport.chappe.http`
+| `requires io.vidocq.transport.chappe.api;` +
+`exports io.vidocq.transport.chappe.http to io.vidocq.transport.chappe.core, io.vidocq.transport.chappe.grpc, io.vidocq.transport.chappe.websocket;` [.tag-new]#NEW# +
+`exports io.vidocq.transport.chappe.http.h2 to io.vidocq.transport.chappe.core, io.vidocq.transport.chappe.grpc, io.vidocq.transport.chappe.grpc.client;` [.tag-new]#NEW# +
+`exports io.vidocq.transport.chappe.http.internal to io.vidocq.transport.chappe.core, io.vidocq.transport.chappe.grpc, io.vidocq.transport.chappe.grpc.client, io.vidocq.transport.chappe.websocket;` +
+`exports io.vidocq.transport.chappe.http.takeover to io.vidocq.transport.chappe.grpc, io.vidocq.transport.chappe.websocket;`
 
-| `io.vidocq.chappe.core`
-| `requires io.vidocq.chappe.api;` +
-`requires io.vidocq.chappe.http;` +
-`exports io.vidocq.chappe.core;` +
-`provides io.vidocq.chappe.api.ServerProvider with io.vidocq.chappe.core.ChappeServerProvider;`
+| `io.vidocq.transport.chappe.core`
+| `requires io.vidocq.transport.chappe.api;` +
+`requires io.vidocq.transport.chappe.http;` +
+`exports io.vidocq.transport.chappe.core;` +
+`provides io.vidocq.transport.chappe.api.ServerProvider with io.vidocq.transport.chappe.core.ChappeServerProvider;`
 
-| `io.vidocq.chappe.websocket` [.tag-new]#NEW#
-| `requires transitive io.vidocq.chappe.api;` +
-`requires io.vidocq.chappe.http;` +
-`exports io.vidocq.chappe.websocket;`
+| `io.vidocq.transport.chappe.websocket` [.tag-new]#NEW#
+| `requires transitive io.vidocq.transport.chappe.api;` +
+`requires io.vidocq.transport.chappe.http;` +
+`exports io.vidocq.transport.chappe.websocket;`
 
-| `io.vidocq.chappe.grpc` [.tag-new]#NEW#
-| `requires transitive io.vidocq.chappe.api;` +
-`requires io.vidocq.chappe.http;` +
-`exports io.vidocq.chappe.grpc;`
+| `io.vidocq.transport.chappe.grpc` [.tag-new]#NEW#
+| `requires transitive io.vidocq.transport.chappe.api;` +
+`requires io.vidocq.transport.chappe.http;` +
+`exports io.vidocq.transport.chappe.grpc;`
 
-| `io.vidocq.chappe.files` [.tag-new]#NEW#
-| `requires transitive io.vidocq.chappe.api;` +
-`exports io.vidocq.chappe.files;`
+| `io.vidocq.transport.chappe.files` [.tag-new]#NEW#
+| `requires transitive io.vidocq.transport.chappe.api;` +
+`exports io.vidocq.transport.chappe.files;`
 
-| `io.vidocq.chappe.grpc.client`
-| `requires transitive io.vidocq.chappe.grpc;` +
-`requires io.vidocq.chappe.http;` +
+| `io.vidocq.transport.chappe.grpc.client`
+| `requires transitive io.vidocq.transport.chappe.grpc;` +
+`requires io.vidocq.transport.chappe.http;` +
 `requires transitive java.net.http;` +
-`exports io.vidocq.chappe.grpc.client;`
+`exports io.vidocq.transport.chappe.grpc.client;`
 
-| `io.vidocq.chappe.cli`
-| `requires io.vidocq.chappe.api;` +
-`requires io.vidocq.chappe.core;` +
-`requires io.vidocq.chappe.files;` +
+| `io.vidocq.transport.chappe.cli`
+| `requires io.vidocq.transport.chappe.api;` +
+`requires io.vidocq.transport.chappe.core;` +
+`requires io.vidocq.transport.chappe.files;` +
 `requires java.net.http;`
 |===
 
-The internal packages, `io.vidocq.chappe.websocket.internal` and `io.vidocq.chappe.grpc.internal`, are not exported. `chappe-http`, the transport, has no public API [.tag-new]#NEW#: none of its packages is exported to every module, `io.vidocq.chappe.http` and `io.vidocq.chappe.http.h2` go to the Chappe modules that read them (the server, the gRPC protocol and the gRPC client, which frames HTTP/2 itself), and `io.vidocq.chappe.http.takeover`, through which the protocol modules take a connection or a stream over, to the two protocol modules alone. An application depends on `chappe-api` and on the protocol modules it uses, and builds a server with `Server.builder()`; the classes of the transport (`HttpConnection`, `HttpRequestImpl`, `Http2Connection`, `Http2Stream`, `SslHandler`, the HPACK codec) can change in any release, and the compatibility report of the build compares none of them. `chappe-api` no longer `requires java.net.http` [.tag-new]#NEW#: a module that used the JDK's HTTP client through it requires `java.net.http` itself.
+The internal packages, `io.vidocq.transport.chappe.websocket.internal` and `io.vidocq.transport.chappe.grpc.internal`, are not exported. `chappe-http`, the transport, has no public API [.tag-new]#NEW#: none of its packages is exported to every module, `io.vidocq.transport.chappe.http` and `io.vidocq.transport.chappe.http.h2` go to the Chappe modules that read them (the server, the gRPC protocol and the gRPC client, which frames HTTP/2 itself), and `io.vidocq.transport.chappe.http.takeover`, through which the protocol modules take a connection or a stream over, to the two protocol modules alone. An application depends on `chappe-api` and on the protocol modules it uses, and builds a server with `Server.builder()`; the classes of the transport (`HttpConnection`, `HttpRequestImpl`, `Http2Connection`, `Http2Stream`, `SslHandler`, the HPACK codec) can change in any release, and the compatibility report of the build compares none of them. `chappe-api` no longer `requires java.net.http` [.tag-new]#NEW#: a module that used the JDK's HTTP client through it requires `java.net.http` itself.
 
 No Chappe module `opens` anything, and none exposes its internals through reflection: every dependency goes through the `exports` listed above.
 
 [[hpack-request]]
-`io.vidocq.chappe.http.h2.HpackEncoder.encodeRequest(method, scheme, authority, path, headers)` encodes a request header block, which `chappe-grpc-client` writes with: the four request pseudo-header fields in the order of RFC 9113 §8.3.1, then the fields under the rules of `encode(status, headers)` (lower-case names, no connection-specific field, `te` only as `trailers`, values trimmed). An invalid field, an empty or invalid pseudo-header value, or a method that is not a token throws `IllegalArgumentException` before the dynamic table is touched.
+`io.vidocq.transport.chappe.http.h2.HpackEncoder.encodeRequest(method, scheme, authority, path, headers)` encodes a request header block, which `chappe-grpc-client` writes with: the four request pseudo-header fields in the order of RFC 9113 §8.3.1, then the fields under the rules of `encode(status, headers)` (lower-case names, no connection-specific field, `te` only as `trailers`, values trimmed). An invalid field, an empty or invalid pseudo-header value, or a method that is not a token throws `IllegalArgumentException` before the dynamic table is touched.
 
-== Major public API (`io.vidocq.chappe.api`)
+== Major public API (`io.vidocq.transport.chappe.api`)
 
-The WebSocket types below (`WebSocketRoutes`, `WebSocketOrigins`, `WebSocketUpgrade`, `WebSocket`, `CloseCodes`) are in `io.vidocq.chappe.websocket` (`chappe-websocket`), `StaticFileHandler` in `io.vidocq.chappe.files` (`chappe-files`), and the gRPC types (`GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus`) in `io.vidocq.chappe.grpc` (`chappe-grpc`) [.tag-new]#NEW#: see <<java-modules>>.
+The WebSocket types below (`WebSocketRoutes`, `WebSocketOrigins`, `WebSocketUpgrade`, `WebSocket`, `CloseCodes`) are in `io.vidocq.transport.chappe.websocket` (`chappe-websocket`), `StaticFileHandler` in `io.vidocq.transport.chappe.files` (`chappe-files`), and the gRPC types (`GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus`) in `io.vidocq.transport.chappe.grpc` (`chappe-grpc`) [.tag-new]#NEW#: see <<java-modules>>.
 
 === `Server`
 
@@ -431,7 +431,7 @@ Behaviour change:: Up to 0.5.0, the router matched the path as it came: `GET /pu
 [#websocket-origins]
 ==== WebSocket routes: origin policy
 
-A browser sends the `Origin` header on a WebSocket handshake, and nothing else stops a page from another site from opening a socket to your server with the user's cookies (cross-site WebSocket hijacking). Every route of `WebSocketRoutes.webSocket(...)` (artifact `chappe-websocket`, package `io.vidocq.chappe.websocket`, like `WebSocketOrigins`) therefore checks `Origin` against a `WebSocketOrigins` policy before the handler runs. A refused origin gets `403 Forbidden`, the handler is not called, and Chappe logs a `WARNING` that names the origin.
+A browser sends the `Origin` header on a WebSocket handshake, and nothing else stops a page from another site from opening a socket to your server with the user's cookies (cross-site WebSocket hijacking). Every route of `WebSocketRoutes.webSocket(...)` (artifact `chappe-websocket`, package `io.vidocq.transport.chappe.websocket`, like `WebSocketOrigins`) therefore checks `Origin` against a `WebSocketOrigins` policy before the handler runs. A refused origin gets `403 Forbidden`, the handler is not called, and Chappe logs a `WARNING` that names the origin.
 
 * The policy is a value of each route [.tag-new]#NEW#: `WebSocketRoutes.webSocket(pattern, handler, origins)` takes it, and `webSocket(pattern, handler)` takes `sameOrigin()`. A route keeps the policy it was given wherever it is added, in a group or in a router mounted with `mount(prefix, router)`, and two routes of one router may have two policies. Up to 0.5.0, `Router.Builder.webSocketOrigins(WebSocketOrigins)` set one policy for every WebSocket route of the root builder; it is removed.
 * `WebSocketOrigins.read(ChappeSettings)` [.tag-new]#NEW# reads the policy of the settings: `websocket.allowed-origins` (`ALLOWED_ORIGINS_KEY`) as `parse` reads it, the server's own origin only when unset, and `websocket.require-same-scheme` (`REQUIRE_SAME_SCHEME_KEY`), `true` or `false` ignoring case, `true` when unset or blank, which gives `requireSameScheme()` below. A refusal names the key that configured it, and an invalid value throws `IllegalArgumentException` naming the key. In a Vidocq application, `ChappeMountPoint.webSocket(...)` gives its routes the configured policy (`vidocq.websocket.*`); a route an extension builds with `WebSocketRoutes` itself gets the policy it passes.
@@ -645,7 +645,7 @@ public final class EventsRoutes {
 The filter guards the routes of this `Routes` only; a `Routes` cannot filter the application's routes, set `notFound`, or keep the builder after `addTo` returns.
 . *A plain `Handler`, for a protocol that stays HTTP.* Server-Sent Events, long polling and file serving answer ordinary responses (`Body.ofOutputStream(...)`, `Body.ofFile(...)`): no takeover is needed. `StaticFileHandler` is one.
 . *`Takeover`, for a protocol that leaves HTTP.* A handler answers a `Takeover` when the exchange stops being an HTTP message. The public form is the generic HTTP/1.1 Upgrade: `ConnectionUpgrade(status, headers, handler)` writes a head, then gives the raw `UpgradedConnection` (`input()`, `output()`) to an `UpgradeHandler`, on HTTP/1.1 only (`505` on HTTP/2). Implement `Takeover#withHeaders(Headers)` if you build your own `Takeover` type, so that the filters that rebuild a response can keep it.
-. *The transport seam, internal.* WebSocket and gRPC need more than the generic Upgrade: WebSocket runs its own framing on the connection with the bounds of the server, and a gRPC call writes HEADERS, DATA and trailers on an HTTP/2 stream as it goes. They reach the transport through the package `io.vidocq.chappe.http.takeover` of `chappe-http`, whose interfaces the protocol's own takeover implements next to `Takeover`. That package is exported to `io.vidocq.chappe.websocket` and `io.vidocq.chappe.grpc` only: it names transport classes (`Http2Stream`, `Http2Connection`) that must stay free to change, so *it is not a public contract in 1.0* and a module of your own cannot use it. A public seam for HTTP/2 streams may come later, as an addition.
+. *The transport seam, internal.* WebSocket and gRPC need more than the generic Upgrade: WebSocket runs its own framing on the connection with the bounds of the server, and a gRPC call writes HEADERS, DATA and trailers on an HTTP/2 stream as it goes. They reach the transport through the package `io.vidocq.transport.chappe.http.takeover` of `chappe-http`, whose interfaces the protocol's own takeover implements next to `Takeover`. That package is exported to `io.vidocq.transport.chappe.websocket` and `io.vidocq.transport.chappe.grpc` only: it names transport classes (`Http2Stream`, `Http2Connection`) that must stay free to change, so *it is not a public contract in 1.0* and a module of your own cannot use it. A public seam for HTTP/2 streams may come later, as an addition.
 
 What the transport does with a `Takeover` it does not know, or cannot run on the protocol of the connection, is fixed: `505 HTTP Version Not Supported` for a connection takeover on HTTP/2 and for a stream takeover on HTTP/1.1, and `500` with a `WARNING` for a takeover no protocol runs. A module needs no registration for any of this: there is no `ServiceLoader` and no configuration, the route that matched built the takeover, and the takeover carries its code. The application `requires` the module, so a missing module is a compile error, never a run-time "protocol not installed".
 
@@ -670,7 +670,7 @@ public interface Filter {
     default Filter andThen(Filter next);
 }
 ----
-<1> Logs every request at `INFO` on the `System.Logger` named `io.vidocq.chappe.access`, in extended Apache Combined Log Format (see xref:_observability[Observability]).
+<1> Logs every request at `INFO` on the `System.Logger` named `io.vidocq.transport.chappe.access`, in extended Apache Combined Log Format (see xref:_observability[Observability]).
 <2> Variant with a custom sink (useful to redirect into an application logger).
 
 === `BuildInfo`
@@ -690,7 +690,7 @@ Loaded once at startup from `chappe-build.properties` at the jar root (generated
 
 === `StaticFileHandler`
 
-`io.vidocq.chappe.files.StaticFileHandler`, in the artifact `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.chappe.files;`); it was `io.vidocq.chappe.api.StaticFileHandler` up to 0.5.0. `StaticFileHandler.of(MountSettings)` is the handler of a mount of type `static`.
+`io.vidocq.transport.chappe.files.StaticFileHandler`, in the artifact `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.transport.chappe.files;`); it was `io.vidocq.transport.chappe.api.StaticFileHandler` up to 0.5.0. `StaticFileHandler.of(MountSettings)` is the handler of a mount of type `static`.
 
 [source,java]
 ----
@@ -798,7 +798,7 @@ public record TlsInfo(String protocol, String cipherSuite, byte[] sessionId,
 `TlsInfo` is immutable: the constructor copies `sessionId` and `peerCertificates`, `sessionId()` returns a copy, and `equals`/`hashCode` compare the session id by content. `peerCertificates()` is empty under `NONE`. Wrappers built on `ForwardingRequest` forward `tls()`, `connectionId()` and `streamId()`.
 
 [#settings]
-== Settings (`io.vidocq.chappe.api.settings`)
+== Settings (`io.vidocq.transport.chappe.api.settings`)
 
 [.tag-new]#NEW# Chappe reads its own settings: a key, a value as text, and one parser that checks them, whoever
 gives them. An application that uses Chappe alone loads them with `ChappeSettings.load()`; the Vidocq runtime gives
@@ -942,7 +942,7 @@ See xref:configuration.adoc#cli[the table of the flags]. A flag wins over an env
 The keys, with an example of the whole file: xref:configuration.adoc#cli-yaml[Configuration, the YAML file].
 
 [#cli-log-levels]
-The levels of the server's own loggers (`io.vidocq.chappe.*`) come from the JDK logging configuration, not from the YAML file: `JAVA_OPTS="--enable-preview -Djava.util.logging.config.file=/etc/chappe/logging.properties" chappe serve ...`. A `logging.level` key is accepted and ignored, like any key the CLI does not know; up to 0.4.0-RC2 the schema listed it, and the CLI read it and never applied it.
+The levels of the server's own loggers (`io.vidocq.transport.chappe.*`) come from the JDK logging configuration, not from the YAML file: `JAVA_OPTS="--enable-preview -Djava.util.logging.config.file=/etc/chappe/logging.properties" chappe serve ...`. A `logging.level` key is accepted and ignored, like any key the CLI does not know; up to 0.4.0-RC2 the schema listed it, and the CLI read it and never applied it.
 
 Documented subset: nested maps, inline lists `[a, b]` and block `- item`, string/int/bool scalars, `#` comments. No anchors, no `!!` tags, no multilines.
 
@@ -983,7 +983,7 @@ Idempotency: if the application has already set either header on the `Response`,
 
 Enabled via `--access-log` (CLI), `CHAPPE_ACCESS_LOG=true` (env), or `logging.access-log: true` (YAML). CLI overrides env, env overrides YAML.
 
-Format: extended Apache Combined Log Format, one line per request on `System.out` (captured by Docker/Portainer). Up to 0.4.0-RC2 the CLI wrote it to the `io.vidocq.chappe.access` system logger, which the JDK prints on `System.err` with a header line before each entry:
+Format: extended Apache Combined Log Format, one line per request on `System.out` (captured by Docker/Portainer). Up to 0.4.0-RC2 the CLI wrote it to the `io.vidocq.transport.chappe.access` system logger, which the JDK prints on `System.err` with a header line before each entry:
 
 [source]
 ----
@@ -1002,7 +1002,7 @@ Field resolution:
 
 A handler that throws is logged with status `500` and size `-`, and its exception goes on unchanged, a checked exception included, to the filters around it and to the server. Until 0.3.0 a checked exception came out wrapped in a `RuntimeException`.
 
-Available as a public API filter via `Filter.accessLog()` (the `io.vidocq.chappe.access` system logger, for an application that configures its logging) / `Filter.accessLog(Consumer<String>)`; the CLI launcher applies `Filter.accessLog(System.out::println)` as the outermost wrapper.
+Available as a public API filter via `Filter.accessLog()` (the `io.vidocq.transport.chappe.access` system logger, for an application that configures its logging) / `Filter.accessLog(Consumer<String>)`; the CLI launcher applies `Filter.accessLog(System.out::println)` as the outermost wrapper.
 
 == Maven plugin: pre-compression
 

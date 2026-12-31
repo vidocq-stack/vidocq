@@ -4,7 +4,7 @@
     ON THE MODULE PATH (a main module-info makes surefire use it). The wrapper's
     BuildCompatibleExtension lives in a non-exported package and is instantiated
     reflectively by vauban-core's BceProcessor — without the wrapper's
-    `opens ... to io.vidocq.vauban.core`, this boot fails exactly like the
+    `opens ... to io.vidocq.jakartaee.vauban.core`, this boot fails exactly like the
     historical cervantes case (and like every Java Modules bug, it is invisible on the
     class path where the other integration tests run).
 -->
@@ -47,7 +47,7 @@
         </dependency>
         <!-- The client called while a Jakarta REST request is served (BUG-20261205-57). -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
 
@@ -66,7 +66,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -99,7 +99,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

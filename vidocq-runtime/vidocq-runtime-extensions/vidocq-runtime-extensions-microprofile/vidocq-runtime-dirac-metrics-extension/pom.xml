@@ -35,12 +35,12 @@
             JAX-RS MetricsResource (@Path("/metrics")) + its Vauban index so it is discoverable.
         -->
         <dependency>
-            <groupId>io.vidocq.dirac</groupId>
+            <groupId>io.vidocq.microprofile.dirac</groupId>
             <artifactId>dirac-rest</artifactId>
             <version>${dirac.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.dirac</groupId>
+            <groupId>io.vidocq.microprofile.dirac</groupId>
             <artifactId>dirac-cdi-vauban</artifactId>
             <version>${dirac.version}</version>
         </dependency>
@@ -50,7 +50,7 @@
             JsonMetricsFormatter when a client requests application/json from /metrics.
         -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <version>${champollion.version}</version>
             <scope>runtime</scope>
@@ -61,7 +61,7 @@
             on the HTTP engine — it queries VaubanBeanProvider.getResourceClasses() at startup.
         -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
 
@@ -99,7 +99,7 @@
              requires it transitively for an application's @ConfigProperty. The application declares the
              implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>
@@ -112,7 +112,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -121,7 +121,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -138,7 +138,7 @@
                         runtime SPI no longer makes it readable (Vidocq/vidocq#1175), so the test reads it. @{argLine}
                         keeps the JaCoCo agent of the quality profile (vidocq-parent).
                     -->
-                    <argLine>@{argLine} --add-reads io.vidocq.runtime.extensions.microprofile.dirac=io.vidocq.vauban.core</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.runtime.extensions.microprofile.dirac=io.vidocq.jakartaee.vauban.core</argLine>
                 </configuration>
             </plugin>
         </plugins>

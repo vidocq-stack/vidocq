@@ -34,12 +34,12 @@ Vauban for component lifecycle. Chappe itself uses `ServiceLoader` (not CDI).
 ### Modules
 | Module | Description |
 |---|---|
-| `chappe-api` | Public API, no protocol in it: `Server`, `Router`, `Routes`, `Handler`, `Request`, `Response`, `Takeover`, `ConnectionUpgrade`, `Filter`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, settings (`io.vidocq.chappe.api.settings`) |
-| `chappe-http` | HTTP/1.1, HTTP/2 (with trailers), TLS `SslHandler`, `ByteBufferPool`; runs a takeover for the protocol modules (`io.vidocq.chappe.http.takeover`, exported to them only) |
+| `chappe-api` | Public API, no protocol in it: `Server`, `Router`, `Routes`, `Handler`, `Request`, `Response`, `Takeover`, `ConnectionUpgrade`, `Filter`, `MimeTypes`, `AcceptEncoding`, `RequestContext`, settings (`io.vidocq.transport.chappe.api.settings`) |
+| `chappe-http` | HTTP/1.1, HTTP/2 (with trailers), TLS `SslHandler`, `ByteBufferPool`; runs a takeover for the protocol modules (`io.vidocq.transport.chappe.http.takeover`, exported to them only) |
 | `chappe-core` | Server engine, virtual threads, protocol detection, lifecycle |
-| `chappe-websocket` | WebSocket (RFC 6455): `WebSocketRoutes`, `WebSocketHandler`, `WebSocket`, `CloseCodes`, `WebSocketOrigins`, `WebSocketUpgrade`, `WebSocketClient` (package `io.vidocq.chappe.websocket`, internals in `.internal`) |
-| `chappe-grpc` | gRPC and gRPC-Web transport: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus` (package `io.vidocq.chappe.grpc`, internals in `.internal`) |
-| `chappe-files` | `StaticFileHandler` (package `io.vidocq.chappe.files`) |
+| `chappe-websocket` | WebSocket (RFC 6455): `WebSocketRoutes`, `WebSocketHandler`, `WebSocket`, `CloseCodes`, `WebSocketOrigins`, `WebSocketUpgrade`, `WebSocketClient` (package `io.vidocq.transport.chappe.websocket`, internals in `.internal`) |
+| `chappe-grpc` | gRPC and gRPC-Web transport: `GrpcRoutes`, `GrpcHandler`, `GrpcCall`, `GrpcStatus` (package `io.vidocq.transport.chappe.grpc`, internals in `.internal`) |
+| `chappe-files` | `StaticFileHandler` (package `io.vidocq.transport.chappe.files`) |
 | `chappe-grpc-client` | gRPC unary client over HTTP/2 (`GrpcClient`) and gRPC-Web client over the JDK's `HttpClient` (`GrpcWebClient`) |
 | `chappe-cli` | Standalone `chappe serve` CLI launcher (mini-YAML, fat jar, jlink) — see `chappe-cli/README.md` |
 | `chappe-tests` | Integration tests |
@@ -142,9 +142,9 @@ The server must be validated on three axes:
 ## Code Conventions
 
 ### Naming
-- Packages: `io.vidocq.chappe.*`
-- Maven GroupId: `io.vidocq.chappe`
-- Java modules: `io.vidocq.chappe.*`
+- Packages: `io.vidocq.transport.chappe.*`
+- Maven GroupId: `io.vidocq.transport.chappe`
+- Java modules: `io.vidocq.transport.chappe.*`
 
 ### Standards
 - Zero dependencies outside the JDK — that is the project's absolute rule

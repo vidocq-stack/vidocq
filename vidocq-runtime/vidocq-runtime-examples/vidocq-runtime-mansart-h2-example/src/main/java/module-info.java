@@ -23,10 +23,10 @@
 module io.vidocq.runtime.examples.mansart {
     requires java.logging;
 
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
     // MicroProfile Config (opt-in) — provides the RavelConfigSourceProvider which
     // replaces native Vidocq ConfigSources with MP sources at boot, and
     // activates @ConfigProperty via the transitive BCE ravel-cdi-vauban.

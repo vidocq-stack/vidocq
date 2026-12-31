@@ -11,7 +11,7 @@
         <relativePath>../../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.kerckhoffs</groupId>
+    <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
     <artifactId>kerckhoffs-parent</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -149,13 +149,13 @@
                 <scope>provided</scope>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.champollion</groupId>
+                <groupId>io.vidocq.jakartaee.champollion</groupId>
                 <artifactId>champollion-jsonp</artifactId>
                 <version>${champollion.version}</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.peano</groupId>
+                <groupId>io.vidocq.jakartaee.peano</groupId>
                 <artifactId>peano-core</artifactId>
                 <version>${peano.version}</version>
                 <scope>test</scope>
@@ -170,35 +170,35 @@
             </dependency>
             <!-- Test only: the embedded CDI container of the integration tests. -->
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-core</artifactId>
                 <version>${vauban.version}</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-classloader-spi</artifactId>
                 <version>${vauban.version}</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.kerckhoffs</groupId>
+                <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
                 <artifactId>kerckhoffs-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.kerckhoffs</groupId>
+                <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
                 <artifactId>kerckhoffs-authentication</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.kerckhoffs</groupId>
+                <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
                 <artifactId>kerckhoffs-authorization</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- The Servlet container the adapter bridges to: its API only, never an implementation. -->
             <dependency>
-                <groupId>io.vidocq.foy</groupId>
+                <groupId>io.vidocq.jakartaee.foy</groupId>
                 <artifactId>foy-api</artifactId>
                 <version>${foy.version}</version>
                 <scope>provided</scope>

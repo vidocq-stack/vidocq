@@ -17,17 +17,17 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.foy.websocket {
+module io.vidocq.jakartaee.foy.websocket {
     requires jakarta.websocket;
     requires jakarta.servlet;
-    requires io.vidocq.foy.api;
-    provides jakarta.servlet.ServletContainerInitializer with io.vidocq.foy.websocket.WebSocketInitializer;
-    provides jakarta.websocket.server.ServerEndpointConfig.Configurator with io.vidocq.foy.websocket.DefaultConfigurator;
-    provides io.vidocq.foy.spi.gen.WebComponent with io.vidocq.foy.websocket.FoyUpgradeHandlerComponent,
-            io.vidocq.foy.websocket.WebSocketInitializerComponent;
-    provides jakarta.websocket.ContainerProvider with io.vidocq.foy.websocket.FoyContainerProvider;
+    requires io.vidocq.jakartaee.foy.api;
+    provides jakarta.servlet.ServletContainerInitializer with io.vidocq.jakartaee.foy.websocket.WebSocketInitializer;
+    provides jakarta.websocket.server.ServerEndpointConfig.Configurator with io.vidocq.jakartaee.foy.websocket.DefaultConfigurator;
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent with io.vidocq.jakartaee.foy.websocket.FoyUpgradeHandlerComponent,
+            io.vidocq.jakartaee.foy.websocket.WebSocketInitializerComponent;
+    provides jakarta.websocket.ContainerProvider with io.vidocq.jakartaee.foy.websocket.FoyContainerProvider;
 
     // A client without a web application: foy-core provides the first, foy-chappe the second.
-    uses io.vidocq.foy.spi.gen.ComponentInstantiator;
-    uses io.vidocq.foy.spi.websocket.WebSocketConnector;
+    uses io.vidocq.jakartaee.foy.spi.gen.ComponentInstantiator;
+    uses io.vidocq.jakartaee.foy.spi.websocket.WebSocketConnector;
 }

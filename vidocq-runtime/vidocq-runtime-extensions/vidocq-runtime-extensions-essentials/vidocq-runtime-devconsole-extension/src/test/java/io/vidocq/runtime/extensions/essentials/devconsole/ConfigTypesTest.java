@@ -21,11 +21,11 @@ package io.vidocq.runtime.extensions.essentials.devconsole;
 
 import io.vidocq.runtime.config.keys.KeyCatalog;
 import io.vidocq.runtime.config.keys.KeyDescriptions;
-import io.vidocq.vauban.core.bean.model.InjectionPointInfo;
-import io.vidocq.vauban.core.bean.model.QualifierInstance;
-import io.vidocq.vauban.indexer.model.AnnotationValue;
-import io.vidocq.vauban.indexer.model.DotName;
-import io.vidocq.vauban.indexer.model.TypeInfo;
+import io.vidocq.jakartaee.vauban.core.bean.model.InjectionPointInfo;
+import io.vidocq.jakartaee.vauban.core.bean.model.QualifierInstance;
+import io.vidocq.jakartaee.vauban.indexer.model.AnnotationValue;
+import io.vidocq.jakartaee.vauban.indexer.model.DotName;
+import io.vidocq.jakartaee.vauban.indexer.model.TypeInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -244,7 +244,7 @@ class ConfigTypesTest {
 
         assertEquals("int", types.type("greeting.count"));
         assertEquals("", ConfigTypes.NONE.type("greeting.count"));
-        assertEquals(Map.of(), ConfigTypes.injected((io.vidocq.vauban.core.container.VaubanContainer) null));
+        assertEquals(Map.of(), ConfigTypes.injected((io.vidocq.jakartaee.vauban.core.container.VaubanContainer) null));
     }
 
     private static InjectionPointInfo point(String name, TypeInfo type) {

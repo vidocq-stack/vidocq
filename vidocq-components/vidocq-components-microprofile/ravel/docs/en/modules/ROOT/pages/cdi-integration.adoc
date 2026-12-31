@@ -12,7 +12,7 @@ Add the dependency:
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.ravel</groupId>
+    <groupId>io.vidocq.microprofile.ravel</groupId>
     <artifactId>ravel-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -259,7 +259,7 @@ configuration files, the environment, the system properties of its JVM — which
 extension registers the start check instead, and Vauban writes it, with its parameters, next to the beans: a
 missing key still fails the container start, as above, without the extension running again.
 
-The extension asks Vauban whether it runs in the compiler (`io.vidocq.vauban.api.ExtensionPhase`) for one thing
+The extension asks Vauban whether it runs in the compiler (`io.vidocq.jakartaee.vauban.api.ExtensionPhase`) for one thing
 only: there, it leaves out the fallback `Config` bean it adds when the deployment has no other `Config` bean.
 
 [#generated-code]

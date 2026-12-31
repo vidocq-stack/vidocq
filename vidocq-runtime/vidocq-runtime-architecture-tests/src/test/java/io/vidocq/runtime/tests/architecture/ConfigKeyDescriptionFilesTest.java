@@ -68,15 +68,15 @@ class ConfigKeyDescriptionFilesTest {
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-devconsole-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-migration-extension",
             "vidocq-runtime-extensions/vidocq-runtime-extensions-essentials/vidocq-runtime-vdsmlt-migration-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-core/vidocq-runtime-cassini-rest-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-foy-servlet-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-foy-websocket-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-mansart-data-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-mansart-pool-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/"
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-cassini-rest-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-foy-servlet-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-foy-websocket-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-mansart-data-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-mansart-pool-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/"
                     + "vidocq-runtime-mansart-transactions-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-naming-extension",
-            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-noether-persistence-units");
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-naming-extension",
+            "vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/vidocq-runtime-noether-persistence-units");
 
     /** Keys the tests of this repository write for themselves: no module of the runtime reads them. */
     private static final String TEST_OWNED = "vidocq.test.";

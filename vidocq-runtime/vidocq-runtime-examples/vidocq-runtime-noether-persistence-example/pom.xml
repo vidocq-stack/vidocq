@@ -38,15 +38,15 @@
 
         <!-- HTTP transport + Jakarta REST -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
         </dependency>
         <dependency>
@@ -64,17 +64,17 @@
              unit takes and the transactions its @Transactional methods run in. `vidocq extension add
              noether-persistence` adds the three. The extension brings Noether's H2 and PostgreSQL dialects. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-noether-persistence-extension</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -89,7 +89,7 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-indexer</artifactId>
         </dependency>
 
@@ -117,17 +117,17 @@
                          indexer) comes from the parent; combine.children="append" keeps it. -->
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-noether-persistence-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -141,21 +141,21 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-noether-persistence-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

@@ -10,35 +10,35 @@ Heisenberg's public surface: Maven artifacts, Java modules and the MicroProfile 
 |===
 | `groupId` | `artifactId` | Role
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-api`
 | Stable public SPI: `FtMetricsRecorder` (metrics recorder) and `FaultToleranceException`; re-exports the MP FT 4.1 spec API (`requires transitive`).
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-core`
 | Pure Java 25 policy engines without CDI: `RetryEngine`, `TimeoutEngine`, `CircuitBreakerEngine`, `BulkheadEngine`, `FallbackResolver`, `PolicyComposer`.
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-cdi-vauban`
 | Single CDI interceptor (`FaultToleranceInterceptor`) and Build Compatible Extensions (`HeisenbergExtension`, `InterceptorPriorityExtension`).
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-mp-ft-api`
 | Modularised repackage of `microprofile-fault-tolerance-api` (named Java module, jlink-compatible).
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-processor`
 | Annotation processor: generates the `<Bean>$$HeisenbergPolicies` companions and reports definition errors as compile errors (xref:internals.adoc#compile-time-policies[Annotations read at compile time]). It goes on the processor path.
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-bench`
 | JMH benchmarks (vs SmallRye Fault Tolerance). Not for production.
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-examples`
 | Usage examples, standalone or integrated.
 
-| `io.vidocq.heisenberg`
+| `io.vidocq.microprofile.heisenberg`
 | `heisenberg-tck`
 | Official MP FT 4.1 TCK runner — in-reactor, gated by the `tck` Maven profile. Do not declare as an application dependency.
 |===
@@ -52,17 +52,17 @@ All versions at `{project-version}` (latest release on Maven Central: `{release-
 |===
 | Module | Contents
 
-| `io.vidocq.heisenberg.api`
-| `io.vidocq.heisenberg.api` — public SPI: `FtMetricsRecorder` (metrics SPI with its `NOOP` constant and the `RetryResult`, `CBCallResult`, `CBState` enums) and `FaultToleranceException`. `io.vidocq.heisenberg.spi.gen` — `FaultToleranceCompanion` and `Literals`, the types of the generated companions. Re-exports the spec annotations via `requires transitive microprofile.fault.tolerance.api`.
+| `io.vidocq.microprofile.heisenberg.api`
+| `io.vidocq.microprofile.heisenberg.api` — public SPI: `FtMetricsRecorder` (metrics SPI with its `NOOP` constant and the `RetryResult`, `CBCallResult`, `CBState` enums) and `FaultToleranceException`. `io.vidocq.microprofile.heisenberg.spi.gen` — `FaultToleranceCompanion` and `Literals`, the types of the generated companions. Re-exports the spec annotations via `requires transitive microprofile.fault.tolerance.api`.
 
-| `io.vidocq.heisenberg.core`
-| Internal implementations: engines, `PolicyComposer`, the `CircuitBreakerStateRegistry` / `BulkheadStateRegistry` interfaces and the immutable `*Config` records. The `io.vidocq.heisenberg.internal` package is exported only to `io.vidocq.heisenberg.cdi.vauban`.
+| `io.vidocq.microprofile.heisenberg.core`
+| Internal implementations: engines, `PolicyComposer`, the `CircuitBreakerStateRegistry` / `BulkheadStateRegistry` interfaces and the immutable `*Config` records. The `io.vidocq.microprofile.heisenberg.internal` package is exported only to `io.vidocq.microprofile.heisenberg.cdi.vauban`.
 
-| `io.vidocq.heisenberg.cdi.vauban`
-| CDI integration: `FaultToleranceInterceptor`, `HeisenbergExtension` and `InterceptorPriorityExtension` (BCEs), `StateRegistryBean`, `BulkheadStateRegistryBean`, `MetricsRecorderResolver`, `CompositeFtMetricsRecorder`. Declares `requires static io.vidocq.vauban.core` (Maven scope `provided`): it uses Vauban's `ModuleLookups` to reach fallback methods, and the container brings `vauban-core` at runtime. Declares `requires io.vidocq.vauban.api` (it was `requires static`): `vauban-api` is a runtime dependency under any container, see <<other-containers>>.
+| `io.vidocq.microprofile.heisenberg.cdi.vauban`
+| CDI integration: `FaultToleranceInterceptor`, `HeisenbergExtension` and `InterceptorPriorityExtension` (BCEs), `StateRegistryBean`, `BulkheadStateRegistryBean`, `MetricsRecorderResolver`, `CompositeFtMetricsRecorder`. Declares `requires static io.vidocq.jakartaee.vauban.core` (Maven scope `provided`): it uses Vauban's `ModuleLookups` to reach fallback methods, and the container brings `vauban-core` at runtime. Declares `requires io.vidocq.jakartaee.vauban.api` (it was `requires static`): `vauban-api` is a runtime dependency under any container, see <<other-containers>>.
 |===
 
-`io.vidocq.heisenberg.internal` is invisible to application modules (qualified export to `io.vidocq.heisenberg.cdi.vauban` only). Any application class depending on it indicates a regression to fix.
+`io.vidocq.microprofile.heisenberg.internal` is invisible to application modules (qualified export to `io.vidocq.microprofile.heisenberg.cdi.vauban` only). Any application class depending on it indicates a regression to fix.
 
 [#class-path]
 === On a class path
@@ -89,7 +89,7 @@ Heisenberg does not need Vauban. The jars run unchanged under another CDI contai
 
 Neither module is published. Three things make this work:
 
-* **`vauban-api` is a runtime dependency** of `heisenberg-cdi-vauban`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.vauban.api.ProxyLink` into each normal-scoped bean (the state registries, the metrics recorders); a container that cannot load that type cannot load the bean class, and Weld drops the bean with an INFO message (`WELD-000119`), then fails the deployment on the interceptor's unsatisfied injection points. `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban. Its Jakarta CDI dependencies are excluded, so the container's own CDI API stays the only one.
+* **`vauban-api` is a runtime dependency** of `heisenberg-cdi-vauban`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.jakartaee.vauban.api.ProxyLink` into each normal-scoped bean (the state registries, the metrics recorders); a container that cannot load that type cannot load the bean class, and Weld drops the bean with an INFO message (`WELD-000119`), then fails the deployment on the interceptor's unsatisfied injection points. `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban. Its Jakarta CDI dependencies are excluded, so the container's own CDI API stays the only one.
 * **Names come from the class the application wrote** — metric names, configuration keys and fallback methods are keyed by the bean class, and the interceptor sees the subclass the container generated: `+Foo$$Intercepted+` under Vauban, `+Foo$Proxy$_$$_WeldSubclass+` under Weld and Open Liberty, `+Foo$$OwbInterceptProxy0+` under OpenWebBeans. Heisenberg walks up past every class whose name holds `+$$+`, which javac never produces.
 * **`HeisenbergAutoDiscovery` stays out of the way** — it forwards to the first other `ConfigProviderResolver` on the path (Ravel under Weld); Open Liberty's mpConfig feature installs its own resolver, which wins.
 
@@ -159,7 +159,7 @@ xref:configuration.adoc#bulkhead-parameters[The parameters of `@Bulkhead`].
 
 xref:configuration.adoc#fallback-keys[The parameters of `@Fallback`]. `value` and `fallbackMethod` are mutually exclusive.
 
-On a strict module path, a `fallbackMethod` of any access modifier is reached with no `opens` when the bean's package has a generated `_VaubanComponents`; otherwise `opens <pkg> to io.vidocq.heisenberg.core` is enough. See xref:usage.adoc#fallback-method-module-path[Fallback methods on the module path].
+On a strict module path, a `fallbackMethod` of any access modifier is reached with no `opens` when the bean's package has a generated `_VaubanComponents`; otherwise `opens <pkg> to io.vidocq.microprofile.heisenberg.core` is enough. See xref:usage.adoc#fallback-method-module-path[Fallback methods on the module path].
 
 === `@Asynchronous`
 
@@ -202,14 +202,14 @@ The public surface of `heisenberg-api` is deliberately small — two types, plus
 |===
 | Type | Role
 
-| `io.vidocq.heisenberg.api.FtMetricsRecorder`
+| `io.vidocq.microprofile.heisenberg.api.FtMetricsRecorder`
 | Metrics recorder SPI, implementable by a third-party module. Provided implementations (in `heisenberg-cdi-vauban`): `DiracFtMetricsRecorder` (MP Metrics) and `OtelFtMetricsRecorder` (OpenTelemetry); several recorders are composed via `CompositeFtMetricsRecorder`, and the `FtMetricsRecorder.NOOP` constant is used when none is present.
 
-| `io.vidocq.heisenberg.api.FaultToleranceException`
+| `io.vidocq.microprofile.heisenberg.api.FaultToleranceException`
 | Base Heisenberg exception for configuration errors detected at container startup — distinct from the spec-defined runtime exceptions above.
 |===
 
-The shared state registries (`CircuitBreakerStateRegistry`, `BulkheadStateRegistry`), the policy engines and the policy configuration records are internal (`io.vidocq.heisenberg.internal`, exported only to the CDI module) — they are not extension points.
+The shared state registries (`CircuitBreakerStateRegistry`, `BulkheadStateRegistry`), the policy engines and the policy configuration records are internal (`io.vidocq.microprofile.heisenberg.internal`, exported only to the CDI module) — they are not extension points.
 
 == Compatibility
 
@@ -232,7 +232,7 @@ The shared state registries (`CircuitBreakerStateRegistry`, `BulkheadStateRegist
 
 == Architecture rules
 
-`io.vidocq.heisenberg:heisenberg-architecture-tests` is a **test-only** module, never released. It runs Heisenberg's architecture
+`io.vidocq.microprofile.heisenberg:heisenberg-architecture-tests` is a **test-only** module, never released. It runs Heisenberg's architecture
 rules on the classes of every shipped module: the dependencies of each module (the MicroProfile Fault Tolerance and Config APIs and the Jakarta APIs it reads, nothing else), the layers between the modules, no reflection outside the documented fallbacks of `internals.adoc`, no platform thread, no
 `ThreadLocal`. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`,
 in test scope; it brings ArchUnit (Apache-2.0), also test scope. A change that breaks a rule fails the build.

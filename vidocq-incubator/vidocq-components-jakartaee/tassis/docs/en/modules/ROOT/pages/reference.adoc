@@ -6,31 +6,31 @@ This page lists what Tassis publishes, the classes an application names, the set
 
 == Maven coordinates
 
-Not released: build from source (see xref:getting-started.adoc[Getting started]). All artifacts share the version `{project-version}` under the group `io.vidocq.tassis`.
+Not released: build from source (see xref:getting-started.adoc[Getting started]). All artifacts share the version `{project-version}` under the group `io.vidocq.jakartaee.tassis`.
 
 [cols="2,3",options="header"]
 |===
 | Artifact | Role
 
-| `io.vidocq.tassis:tassis-core:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-core:{project-version}`
 | The provider. The one dependency an application declares.
 
-| `io.vidocq.tassis:tassis-api:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-api:{project-version}`
 | Aggregator of the specification API. A dependency of `tassis-core`; it brings `jakarta.jms:jakarta.jms-api:3.1.0`.
 
-| `io.vidocq.tassis:tassis-server:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-server:{project-version}`
 | `TassisServer`, which opens a broker to the network with AMQP 1.0. Declared in addition to `tassis-core` by the application that hosts a broker for others. It brings `tassis-amqp`. See xref:usage.adoc#network[Usage].
 
-| `io.vidocq.tassis:tassis-amqp:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-amqp:{project-version}`
 | AMQP 1.0, written for Tassis, and the transport by which a `TassisConnectionFactory` reaches a broker of the network (`tassis:amqp://host`). A dependency of `tassis-server`; declared in addition to `tassis-core` by an application that only connects to a broker elsewhere. An application names no class of it.
 
-| `io.vidocq.tassis:tassis-pool:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-pool:{project-version}`
 | `TassisConnectionPool`, a connection factory that keeps its connections and lends them. Declared in addition to `tassis-core` by an application that pools. See xref:usage.adoc#pool[Usage].
 
-| `io.vidocq.tassis:tassis-cdi-vauban:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-cdi-vauban:{project-version}`
 | The injection of `JMSContext` with CDI, for an application on Vauban. Declared in addition to `tassis-core` by the applications that inject. See xref:usage.adoc#injection[Usage].
 
-| `io.vidocq.tassis:tassis-jta:{project-version}`
+| `io.vidocq.jakartaee.tassis:tassis-jta:{project-version}`
 | The enlistment of sessions in Jakarta Transactions. Declared in addition to `tassis-core` by an application that sends or receives in a transaction of a transaction manager. See xref:usage.adoc#jta[Usage].
 |===
 
@@ -40,33 +40,33 @@ Not released: build from source (see xref:getting-started.adoc[Getting started])
 |===
 | Module | Declares
 
-| `io.vidocq.tassis.api`
+| `io.vidocq.jakartaee.tassis.api`
 | `requires transitive jakarta.messaging`. No package of its own.
 
-| `io.vidocq.tassis.core`
-| `requires transitive io.vidocq.tassis.api`, `requires transitive java.transaction.xa` (a module of the JDK, for the `XAResource` of xref:usage.adoc#xa[distributed transactions]) and `exports io.vidocq.tassis.core`. No other package is exported to applications, and no package is opened. Internal packages are exported by name to the two modules of the network transport and to the module of the pool, and it `uses` the transport service one of them provides.
+| `io.vidocq.jakartaee.tassis.core`
+| `requires transitive io.vidocq.jakartaee.tassis.api`, `requires transitive java.transaction.xa` (a module of the JDK, for the `XAResource` of xref:usage.adoc#xa[distributed transactions]) and `exports io.vidocq.jakartaee.tassis.core`. No other package is exported to applications, and no package is opened. Internal packages are exported by name to the two modules of the network transport and to the module of the pool, and it `uses` the transport service one of them provides.
 
-| `io.vidocq.tassis.server`
-| `requires io.vidocq.tassis.core` and `io.vidocq.tassis.amqp`, `exports io.vidocq.tassis.server`. No package is opened.
+| `io.vidocq.jakartaee.tassis.server`
+| `requires io.vidocq.jakartaee.tassis.core` and `io.vidocq.jakartaee.tassis.amqp`, `exports io.vidocq.jakartaee.tassis.server`. No package is opened.
 
-| `io.vidocq.tassis.amqp`
-| `requires io.vidocq.tassis.core`, and provides the transport `amqp` to it. Its packages are exported to `io.vidocq.tassis.server` only.
+| `io.vidocq.jakartaee.tassis.amqp`
+| `requires io.vidocq.jakartaee.tassis.core`, and provides the transport `amqp` to it. Its packages are exported to `io.vidocq.jakartaee.tassis.server` only.
 
-| `io.vidocq.tassis.pool`
-| `requires transitive io.vidocq.tassis.core`, `exports io.vidocq.tassis.pool`. No package is opened.
+| `io.vidocq.jakartaee.tassis.pool`
+| `requires transitive io.vidocq.jakartaee.tassis.core`, `exports io.vidocq.jakartaee.tassis.pool`. No package is opened.
 
-| `io.vidocq.tassis.cdi.vauban`
-| `requires transitive io.vidocq.tassis.core`, `requires static` the CDI, injection and annotation APIs and `io.vidocq.vauban.api`, `exports io.vidocq.tassis.cdi`, and provides a `VaubanComponentProvider`. No package is opened.
+| `io.vidocq.jakartaee.tassis.cdi.vauban`
+| `requires transitive io.vidocq.jakartaee.tassis.core`, `requires static` the CDI, injection and annotation APIs and `io.vidocq.jakartaee.vauban.api`, `exports io.vidocq.jakartaee.tassis.cdi`, and provides a `VaubanComponentProvider`. No package is opened.
 
-| `io.vidocq.tassis.jta`
-| `requires transitive io.vidocq.tassis.core` and `jakarta.transaction`, `requires static` `io.vidocq.tassis.cdi.vauban`, the CDI and injection APIs and `io.vidocq.vauban.api`, `exports io.vidocq.tassis.jta`, and provides a `VaubanComponentProvider`. No package is opened.
+| `io.vidocq.jakartaee.tassis.jta`
+| `requires transitive io.vidocq.jakartaee.tassis.core` and `jakarta.transaction`, `requires static` `io.vidocq.jakartaee.tassis.cdi.vauban`, the CDI and injection APIs and `io.vidocq.jakartaee.vauban.api`, `exports io.vidocq.jakartaee.tassis.jta`, and provides a `VaubanComponentProvider`. No package is opened.
 |===
 
-An application module declares `requires io.vidocq.tassis.core;`, `requires io.vidocq.tassis.cdi.vauban;` as well when it injects `JMSContext`, and `requires io.vidocq.tassis.server;` when it opens a broker to the network, `requires io.vidocq.tassis.pool;` when it pools its connections, and `requires io.vidocq.tassis.jta;` when it takes part in Jakarta Transactions. One that only connects to a broker of the network declares `requires io.vidocq.tassis.amqp;`: nothing else would bring the module that provides the transport into the module graph.
+An application module declares `requires io.vidocq.jakartaee.tassis.core;`, `requires io.vidocq.jakartaee.tassis.cdi.vauban;` as well when it injects `JMSContext`, and `requires io.vidocq.jakartaee.tassis.server;` when it opens a broker to the network, `requires io.vidocq.jakartaee.tassis.pool;` when it pools its connections, and `requires io.vidocq.jakartaee.tassis.jta;` when it takes part in Jakarta Transactions. One that only connects to a broker of the network declares `requires io.vidocq.jakartaee.tassis.amqp;`: nothing else would bring the module that provides the transport into the module graph.
 
 == Administered objects
 
-Three of the four public classes of the package `io.vidocq.tassis.core`; the fourth is <<tassis-broker,`TassisBroker`>>. A Java SE application creates them with `new`. They are immutable.
+Three of the four public classes of the package `io.vidocq.jakartaee.tassis.core`; the fourth is <<tassis-broker,`TassisBroker`>>. A Java SE application creates them with `new`. They are immutable.
 
 === `TassisConnectionFactory`
 
@@ -166,7 +166,7 @@ Implements `Topic`.
 [#tassis-server]
 == `TassisServer`
 
-In the module `tassis-server`, package `io.vidocq.tassis.server`. See xref:usage.adoc#network[Opening a broker to the network].
+In the module `tassis-server`, package `io.vidocq.jakartaee.tassis.server`. See xref:usage.adoc#network[Opening a broker to the network].
 
 [cols="2,3",options="header"]
 |===
@@ -221,7 +221,7 @@ What the server announces to a client, and accepts from it, is not configurable 
 [#tassis-pool]
 == `TassisConnectionPool`
 
-In the module `tassis-pool`, package `io.vidocq.tassis.pool`. A `ConnectionFactory`, `QueueConnectionFactory` and `TopicConnectionFactory` that is also `AutoCloseable`. See xref:usage.adoc#pool[Pooling the connections].
+In the module `tassis-pool`, package `io.vidocq.jakartaee.tassis.pool`. A `ConnectionFactory`, `QueueConnectionFactory` and `TopicConnectionFactory` that is also `AutoCloseable`. See xref:usage.adoc#pool[Pooling the connections].
 
 [cols="2,3",options="header"]
 |===

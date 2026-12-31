@@ -20,24 +20,24 @@
 package demo;
 
 public final class Callbacks {
-    @io.vidocq.peano.annotation.ELAccessible
+    @io.vidocq.jakartaee.peano.annotation.ELAccessible
     @FunctionalInterface
     public interface Sum {
         int apply(int left, int right);
         default int twice(int value) { return apply(value,value); }
         boolean equals(Object other);
     }
-    @io.vidocq.peano.annotation.ELAccessible
+    @io.vidocq.jakartaee.peano.annotation.ELAccessible
     @FunctionalInterface
     public interface Action { void accept(String value); }
-    @io.vidocq.peano.annotation.ELAccessible
+    @io.vidocq.jakartaee.peano.annotation.ELAccessible
     @FunctionalInterface
     public interface Size { int size(String... values); }
     public interface Parent<T> { T apply(T value); }
-    @io.vidocq.peano.annotation.ELAccessible
+    @io.vidocq.jakartaee.peano.annotation.ELAccessible
     @FunctionalInterface
     public interface Text extends Parent<String> {}
-    @io.vidocq.peano.annotation.ELAccessible
+    @io.vidocq.jakartaee.peano.annotation.ELAccessible
     @FunctionalInterface
     public interface Source { long get(); }
     public interface Unselected extends Source { int additional(); }

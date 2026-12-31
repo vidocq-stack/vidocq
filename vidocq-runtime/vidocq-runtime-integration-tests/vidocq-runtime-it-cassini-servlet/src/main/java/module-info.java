@@ -19,28 +19,28 @@
  */
 module io.vidocq.runtime.it.restservlet {
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
     requires io.vidocq.runtime.extensions.microprofile.knock;
     // REST as a Servlet of the Foy deployment: with Foy, vidocq.rest.mode=auto resolves to servlet.
-    requires io.vidocq.cassini.servlet;
+    requires io.vidocq.jakartaee.cassini.servlet;
 
     // cassini-servlet creates the @ApplicationPath application by reflection, for the Servlet it registers.
-    exports io.vidocq.runtime.it.restservlet to io.vidocq.cassini.servlet;
+    exports io.vidocq.runtime.it.restservlet to io.vidocq.jakartaee.cassini.servlet;
 
     // No other exports, no opens: the processors generate in-module code that ServiceLoader finds, the REST adapter,
     // routes and @ApplicationPath descriptor (Cassini codegen bundle) and the instantiation and injection of the
     // beans (Vauban). The test boots the runtime without the application layer that `Vidocq.run` creates, so the
     // module declares the providers itself.
-    provides io.vidocq.cassini.spi.gen.ResourceAdapter
+    provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter
             with io.vidocq.runtime.it.restservlet.BasketResource$$CassiniAdapter, io.vidocq.runtime.it.restservlet.ItemsResource$$CassiniAdapter;
-    provides io.vidocq.cassini.spi.gen.ApplicationDescriptor
+    provides io.vidocq.jakartaee.cassini.spi.gen.ApplicationDescriptor
             with io.vidocq.runtime.it.restservlet.ItemsApplication$$CassiniApplication;
-    provides io.vidocq.cassini.spi.gen.RouteProvider
+    provides io.vidocq.jakartaee.cassini.spi.gen.RouteProvider
             with io.vidocq.runtime.it.restservlet.BasketResource$$CassiniRoutes, io.vidocq.runtime.it.restservlet.ItemsResource$$CassiniRoutes;
     // The servlet and the filter of the Foy deployment (foy-processor, through the Servlet codegen bundle).
-    provides io.vidocq.foy.spi.gen.WebComponent
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent
             with io.vidocq.runtime.it.restservlet.BasketServlet$$FoyComponent, io.vidocq.runtime.it.restservlet.RestPathFilter$$FoyComponent;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.restservlet._VaubanComponents;
 }

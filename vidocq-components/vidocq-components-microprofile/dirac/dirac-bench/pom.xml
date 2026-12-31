@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -32,7 +32,7 @@
             <artifactId>jakarta.enterprise.cdi-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.dirac</groupId>
+            <groupId>io.vidocq.microprofile.dirac</groupId>
             <artifactId>dirac-cdi-vauban</artifactId>
         </dependency>
         <dependency>
@@ -45,7 +45,7 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
     </dependencies>
@@ -61,8 +61,8 @@
             </plugin>
             <!--
                 dirac-bench is NOT a Java module: the JMH benchmarks deliberately reach into
-                non-exported internal packages (io.vidocq.dirac.internal.*,
-                io.vidocq.dirac.cdi.internal.*) to measure raw overhead. It is a shaded,
+                non-exported internal packages (io.vidocq.microprofile.dirac.internal.*,
+                io.vidocq.microprofile.dirac.cdi.internal.*) to measure raw overhead. It is a shaded,
                 classpath-only executable, never a published library, so it stays on the
                 classpath (no module-info.java). See CLAUDE.md "Conventions".
             -->

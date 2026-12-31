@@ -42,7 +42,7 @@ class ExtensionCacheTest {
 
     private static final ProjectExtensions.Installed CASSINI = new ProjectExtensions.Installed(
             "rest-cassini",
-            new ResolvedArtifact("io.vidocq.runtime.extensions.jakartaee.core",
+            new ResolvedArtifact("io.vidocq.runtime.extensions.jakartaee",
                     "vidocq-runtime-cassini-rest-extension", "0.4.0",
                     Path.of("/m2/cassini-0.4.0.jar")),
             true);

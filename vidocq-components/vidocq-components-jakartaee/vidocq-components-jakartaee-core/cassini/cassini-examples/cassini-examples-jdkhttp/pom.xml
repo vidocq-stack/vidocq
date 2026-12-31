@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-examples</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -19,11 +19,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-jdk-http</artifactId>
         </dependency>
         <dependency>
@@ -32,9 +32,9 @@
         </dependency>
 
         <!-- JSON-B + JSON-P runtime (required by cassini-core at runtime) -->
-        <dependency><groupId>io.vidocq.champollion</groupId><artifactId>champollion-jsonb</artifactId>
+        <dependency><groupId>io.vidocq.jakartaee.champollion</groupId><artifactId>champollion-jsonb</artifactId>
             </dependency>
-        <dependency><groupId>io.vidocq.champollion</groupId><artifactId>champollion-jsonp</artifactId>
+        <dependency><groupId>io.vidocq.jakartaee.champollion</groupId><artifactId>champollion-jsonp</artifactId>
             </dependency>
 
         <dependency>
@@ -54,12 +54,12 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-api</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -72,14 +72,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-api</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -92,7 +92,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.cassini.examples.jdkhttp=ALL-UNNAMED</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.jakartaee.cassini.examples.jdkhttp=ALL-UNNAMED</argLine>
                 </configuration>
             </plugin>
         </plugins>

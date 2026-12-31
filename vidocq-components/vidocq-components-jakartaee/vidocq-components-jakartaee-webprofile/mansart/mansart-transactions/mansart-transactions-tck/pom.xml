@@ -16,7 +16,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-transactions-tck</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>jar</packaging>
@@ -41,7 +41,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-transactions-core</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -105,7 +105,7 @@
                 <tck.target>${project.build.directory}/tck</tck.target>
                 <tck.jte>${tck.target}/ts.jte</tck.jte>
 
-                <mansart.m2.base>${settings.localRepository}/io/vidocq/mansart</mansart.m2.base>
+                <mansart.m2.base>${settings.localRepository}/io/vidocq/jakartaee/mansart</mansart.m2.base>
                 <jakarta.m2.base>${user.home}/.m2/repository/jakarta</jakarta.m2.base>
 
                 <mansart.tx.core.jar>${mansart.m2.base}/mansart-transactions-core/${project.version}/mansart-transactions-core-${project.version}.jar</mansart.tx.core.jar>

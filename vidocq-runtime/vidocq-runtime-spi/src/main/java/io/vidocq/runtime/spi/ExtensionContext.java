@@ -46,9 +46,9 @@ public interface ExtensionContext {
      * The container that Vidocq started, for an extension that must reach the container itself, to hand it to an
      * engine adapter for instance.
      *
-     * <p>Vidocq starts Vauban: {@code engine(io.vidocq.vauban.core.container.VaubanContainer.class)} answers it. That
+     * <p>Vidocq starts Vauban: {@code engine(io.vidocq.jakartaee.vauban.core.container.VaubanContainer.class)} answers it. That
      * type is not part of this SPI, and its compatibility is the container's: a module that asks for it requires
-     * {@code io.vidocq.vauban.core} itself (Vidocq/vidocq#1175). This default answers empty, for contexts that have
+     * {@code io.vidocq.jakartaee.vauban.core} itself (Vidocq/vidocq#1175). This default answers empty, for contexts that have
      * no container, such as a test double.
      *
      * @param type the type of the container asked for

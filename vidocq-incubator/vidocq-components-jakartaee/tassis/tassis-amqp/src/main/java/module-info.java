@@ -22,17 +22,17 @@
  * travels as an AMQP one, and the transport by which a Tassis client reaches a broker of the
  * network. Nothing is exported to applications; the server reads the codec.
  */
-module io.vidocq.tassis.amqp {
-    requires io.vidocq.tassis.core;
+module io.vidocq.jakartaee.tassis.amqp {
+    requires io.vidocq.jakartaee.tassis.core;
 
-    exports io.vidocq.tassis.amqp.internal.jms to io.vidocq.tassis.server;
-    exports io.vidocq.tassis.amqp.internal.messaging to io.vidocq.tassis.server;
-    exports io.vidocq.tassis.amqp.internal.security to io.vidocq.tassis.server;
-    exports io.vidocq.tassis.amqp.internal.transactions to io.vidocq.tassis.server;
-    exports io.vidocq.tassis.amqp.internal.transport to io.vidocq.tassis.server;
-    exports io.vidocq.tassis.amqp.internal.types to io.vidocq.tassis.server;
+    exports io.vidocq.jakartaee.tassis.amqp.internal.jms to io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.amqp.internal.messaging to io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.amqp.internal.security to io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.amqp.internal.transactions to io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.amqp.internal.transport to io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.amqp.internal.types to io.vidocq.jakartaee.tassis.server;
 
     // How a connection factory of tassis-core reaches a broker of the network: tassis:amqp://host
-    provides io.vidocq.tassis.core.internal.broker.Transport
-            with io.vidocq.tassis.amqp.internal.client.AmqpTransport;
+    provides io.vidocq.jakartaee.tassis.core.internal.broker.Transport
+            with io.vidocq.jakartaee.tassis.amqp.internal.client.AmqpTransport;
 }

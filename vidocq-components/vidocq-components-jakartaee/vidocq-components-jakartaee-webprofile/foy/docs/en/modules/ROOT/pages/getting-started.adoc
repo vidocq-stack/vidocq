@@ -15,12 +15,12 @@ vidocq create --name web-app --group-id com.acme --extension servlet-foy
 cd web-app
 ----
 
-The CLI writes `src/main/java/module-info.java`; the extension gives the Servlet API and `io.vidocq.foy.api` through `requires transitive`, so it needs nothing more:
+The CLI writes `src/main/java/module-info.java`; the extension gives the Servlet API and `io.vidocq.jakartaee.foy.api` through `requires transitive`, so it needs nothing more:
 
 [source,java]
 ----
 module com.acme.web.app {
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy; // vidocq:servlet-foy
+    requires io.vidocq.runtime.extensions.jakartaee.foy; // vidocq:servlet-foy
 }
 ----
 
@@ -93,20 +93,20 @@ A single, complete `pom.xml`. The three processors generate the code that finds 
     <dependencies>
         <!-- Foy on the Chappe HTTP server; brings the Jakarta Servlet API -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-chappe</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- The engine of Chappe, found through ServiceLoader -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>{project-version}</version>
             <scope>runtime</scope>
         </dependency>
         <!-- CDI, which finds the annotated servlets: Vauban and its bridge to Foy -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-cdi-vauban</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -121,17 +121,17 @@ A single, complete `pom.xml`. The three processors generate the code that finds 
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.foy</groupId>
+                            <groupId>io.vidocq.jakartaee.foy</groupId>
                             <artifactId>foy-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.foy</groupId>
+                            <groupId>io.vidocq.jakartaee.foy</groupId>
                             <artifactId>foy-cdi-vauban</artifactId>
                             <version>{project-version}</version>
                         </path>
@@ -211,11 +211,11 @@ public class Greeter {
 ----
 package com.example.hello;
 
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.foy.cdi.vauban.FoyVaubanBootstrap;
-import io.vidocq.foy.chappe.FoyChappeBoot;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.transport.chappe.api.Router;
+import io.vidocq.transport.chappe.api.Server;
+import io.vidocq.jakartaee.foy.cdi.vauban.FoyVaubanBootstrap;
+import io.vidocq.jakartaee.foy.chappe.FoyChappeBoot;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 public class Main {
 
@@ -279,7 +279,7 @@ Web fragments (`META-INF/web-fragment.xml`) and `ServletContainerInitializer`s a
 
 === Wiring with Chappe
 
-The bridge is `ChappeServletBridge` (in `foy-core`, package `io.vidocq.foy.internal.bridge`; `FoyChappeBoot` builds it), a Chappe `Handler` that:
+The bridge is `ChappeServletBridge` (in `foy-core`, package `io.vidocq.jakartaee.foy.internal.bridge`; `FoyChappeBoot` builds it), a Chappe `Handler` that:
 
 . exposes the Chappe `Request` as `HttpServletRequestImpl`;
 . exposes the Chappe `Response` as `HttpServletResponseImpl`;

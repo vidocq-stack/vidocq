@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -37,15 +37,15 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-protobuf</artifactId>
         </dependency>
         <dependency>
@@ -126,12 +126,12 @@
                             <version>${jmh.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.champollion</groupId>
+                            <groupId>io.vidocq.jakartaee.champollion</groupId>
                             <artifactId>champollion-codegen-apt</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.champollion</groupId>
+                            <groupId>io.vidocq.jakartaee.champollion</groupId>
                             <artifactId>champollion-protobuf-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -140,14 +140,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.champollion</groupId>
+                        <groupId>io.vidocq.jakartaee.champollion</groupId>
                         <artifactId>champollion-codegen-apt</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.champollion</groupId>
+                        <groupId>io.vidocq.jakartaee.champollion</groupId>
                         <artifactId>champollion-protobuf-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

@@ -34,14 +34,14 @@ module io.vidocq.runtime.extensions.microprofile.humboldt {
 
 
     requires io.vidocq.runtime.spi;
-    requires io.vidocq.humboldt.runtime;
+    requires io.vidocq.microprofile.humboldt.runtime;
     // humboldt-runtime reads the OTLP/gRPC exporter only `requires static`: requiring it here resolves it on a
     // module-path boot, so that otel.exporter.otlp.protocol=grpc works under Vidocq (Vidocq/vidocq#837).
-    requires io.vidocq.humboldt.exporter.otlp.grpc;
-    requires io.vidocq.humboldt.sdk.common;
-    requires io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.otel.interop;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.microprofile.humboldt.exporter.otlp.grpc;
+    requires io.vidocq.microprofile.humboldt.sdk.common;
+    requires io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.otel.interop;
+    requires io.vidocq.jakartaee.vauban.core;
     // The application traces through the OpenTelemetry API (Span, Tracer) and @WithSpan (BUG-20261030-09).
     requires transitive io.opentelemetry.api;
     requires transitive io.opentelemetry.instrumentation_annotations;

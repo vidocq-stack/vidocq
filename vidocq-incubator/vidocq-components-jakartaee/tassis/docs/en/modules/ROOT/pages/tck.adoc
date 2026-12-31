@@ -27,7 +27,7 @@ This page is a working record, not a certification request.
 
 The Jakarta Messaging 3.1 TCK is published in two shapes. Tassis uses the Maven artifact `jakarta.tck:jms-tck:11.0.3`: JUnit 5 tests, named "Jakarta Messaging Outside container", compiled against `jakarta.jms-api:3.1.0`. The other shape, the JavaTest distribution `jakarta-messaging-tck-3.1.0.zip`, is only used for the signature file it contains.
 
-The tests obtain their connection factories, queues and topics through a porting interface of the TCK, `TSJMSObjectsInterface`. The Tassis implementation is `io.vidocq.tassis.tck.TassisJmsObjects`: it returns `new TassisConnectionFactory()`, `new TassisQueue(name)` and `new TassisTopic(name)`. No JNDI is involved. For the factory the TCK uses for its topic tests, it returns `new TassisConnectionFactory().withClientID("cts")`.
+The tests obtain their connection factories, queues and topics through a porting interface of the TCK, `TSJMSObjectsInterface`. The Tassis implementation is `io.vidocq.jakartaee.tassis.tck.TassisJmsObjects`: it returns `new TassisConnectionFactory()`, `new TassisQueue(name)` and `new TassisTopic(name)`. No JNDI is involved. For the factory the TCK uses for its topic tests, it returns `new TassisConnectionFactory().withClientID("cts")`.
 
 == How to run it
 

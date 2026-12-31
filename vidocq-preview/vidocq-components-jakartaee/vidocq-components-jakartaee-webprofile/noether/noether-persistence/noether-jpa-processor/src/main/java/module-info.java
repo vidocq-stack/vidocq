@@ -23,9 +23,9 @@
  * opened and nothing is defined at run time (AOT). It plans them with the provider's own code, which the provider
  * exports to this module only.
  */
-module io.vidocq.noether.jpa.processor {
+module io.vidocq.jakartaee.noether.jpa.processor {
     requires java.compiler;
-    requires io.vidocq.noether.jpa.core;
+    requires io.vidocq.jakartaee.noether.jpa.core;
 
-    provides javax.annotation.processing.Processor with io.vidocq.noether.jpa.processor.NoetherJpaProcessor;
+    provides javax.annotation.processing.Processor with io.vidocq.jakartaee.noether.jpa.processor.NoetherJpaProcessor;
 }

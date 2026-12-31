@@ -37,7 +37,7 @@
             <artifactId>vidocq-runtime-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
         <dependency>
@@ -45,15 +45,15 @@
             <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-data-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
         </dependency>
         <dependency>
@@ -92,7 +92,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -102,12 +102,12 @@
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -116,7 +116,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -130,14 +130,14 @@
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

@@ -83,6 +83,6 @@ COPY --from=build /chappe/chappe-bench/target/dependency  /chappe/deps
 
 # Entrypoint par défaut : micro-benchs JMH (OptimizationsRunner).
 # Override via `docker run ... <class>` pour lancer p. ex. ServerComparison.
-ENV CHAPPE_MAIN=io.vidocq.chappe.bench.OptimizationsRunner
+ENV CHAPPE_MAIN=io.vidocq.transport.chappe.bench.OptimizationsRunner
 
 ENTRYPOINT ["sh", "-c", "java --enable-preview -cp \"/chappe/classes:/chappe/deps/*\" ${1:-$CHAPPE_MAIN}", "--"]

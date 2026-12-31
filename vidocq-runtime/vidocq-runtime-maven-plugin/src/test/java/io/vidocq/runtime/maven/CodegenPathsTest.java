@@ -43,9 +43,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class CodegenPathsTest {
 
     private static final String VERSION = "0.4.0";
-    private static final String CASSINI_GROUP = "io.vidocq.runtime.extensions.jakartaee.core";
+    private static final String CASSINI_GROUP = "io.vidocq.runtime.extensions.jakartaee";
     private static final String MICROPROFILE_GROUP = "io.vidocq.runtime.extensions.microprofile";
-    private static final String WEB_GROUP = "io.vidocq.runtime.extensions.jakartaee.web";
+    private static final String WEB_GROUP = "io.vidocq.runtime.extensions.jakartaee";
     private static final String CORE_CODEGEN = "vidocq-runtime-core-codegen";
     private static final String SERVLET_CODEGEN = "vidocq-runtime-foy-servlet-extension-codegen";
     private static final String WEBSOCKET_CODEGEN = "vidocq-runtime-foy-websocket-extension-codegen";

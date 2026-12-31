@@ -145,8 +145,8 @@ Vidocq starts it for you. Elsewhere nobody does, and then nothing is recorded, w
 [source,java]
 ----
 import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
-import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+import io.vidocq.microprofile.humboldt.runtime.AutoConfiguredHumboldt;
+import io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Initialized;
@@ -190,13 +190,13 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 <dependencies>
     <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <!-- the OpenTelemetry SDK and the sending -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-runtime</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -233,13 +233,13 @@ The project needs a `META-INF/beans.xml`. The collector receives one span, `stoc
 <dependencies>
     <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <!-- the OpenTelemetry SDK and the sending -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-runtime</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -302,19 +302,19 @@ Five seconds later at most, the collector receives `stock.reserve`. *The request
 <dependencies>
     <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <!-- the OpenTelemetry SDK and the sending -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-runtime</artifactId>
         <version>{project-version}</version>
     </dependency>
     <!-- a span for each request of a Jakarta REST resource -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-rest</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -395,7 +395,7 @@ Those versions are Jakarta EE 11, tried by hand on the Web Profile 11 distributi
 * **Keep the server's own telemetry off** — `mpTelemetry` on Open Liberty, the OpenTelemetry subsystem elsewhere. The WAR carries Humboldt's repackaged OpenTelemetry API (`humboldt-otel-api`, `humboldt-otel-context`); a server that also exposes its own `io.opentelemetry` API to applications gives you two copies and two SDKs.
 * **The MicroProfile Rest Client API is `provided`** in `humboldt-rest`: enable the server's Rest Client feature (`mpRestClient-4.0` on Open Liberty) for client spans. Without the feature, MicroProfile REST clients have no span, and the rest works.
 * **Nothing else to exclude** — the Jakarta APIs are `provided`. `humboldt-it-openliberty` builds its WAR with exactly these dependencies.
-* **OTLP over gRPC is an opt-in jar** — `humboldt-runtime` leaves `humboldt-exporter-otlp-grpc` `provided`, so the WAR carries no Chappe jar. To export with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, add `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`; it brings `chappe-grpc-client`, `chappe-http` and `chappe-api`, and nothing outside the JDK. Without it, `grpc` fails the start with a message that names the artifact.
+* **OTLP over gRPC is an opt-in jar** — `humboldt-runtime` leaves `humboldt-exporter-otlp-grpc` `provided`, so the WAR carries no Chappe jar. To export with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, add `io.vidocq.microprofile.humboldt:humboldt-exporter-otlp-grpc`; it brings `chappe-grpc-client`, `chappe-http` and `chappe-api`, and nothing outside the JDK. Without it, `grpc` fails the start with a message that names the artifact.
 ====
 
 [#quarkus]
@@ -412,19 +412,19 @@ Take Humboldt, and not `quarkus-opentelemetry`.
     </dependency>
     <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <!-- the OpenTelemetry SDK and the sending -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-runtime</artifactId>
         <version>{project-version}</version>
     </dependency>
     <!-- a span for each request of a Jakarta REST resource -->
     <dependency>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-rest</artifactId>
         <version>{project-version}</version>
     </dependency>

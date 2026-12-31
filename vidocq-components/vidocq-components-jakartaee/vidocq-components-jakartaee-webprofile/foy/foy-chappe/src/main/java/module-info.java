@@ -17,21 +17,21 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.foy.chappe {
-    requires transitive io.vidocq.foy.api;
-    requires io.vidocq.foy.core;
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.chappe.websocket;
+module io.vidocq.jakartaee.foy.chappe {
+    requires transitive io.vidocq.jakartaee.foy.api;
+    requires io.vidocq.jakartaee.foy.core;
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.transport.chappe.websocket;
     requires jakarta.servlet;
     // FoyChappeBoot.Builder.beanManager is optional: without it Foy deploys without CDI, and the CDI API stays
     // provided in the POM (BUG-20261123-56).
     requires static jakarta.cdi;
 
-    exports io.vidocq.foy.chappe;
+    exports io.vidocq.jakartaee.foy.chappe;
 
-    uses io.vidocq.foy.spi.cdi.CdiContextListeners;
+    uses io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners;
 
     // The client of foy-websocket in a JVM without a web application; an application publishes its own as an attribute.
-    provides io.vidocq.foy.spi.websocket.WebSocketConnector
-            with io.vidocq.foy.chappe.websocket.ChappeWebSocketConnector;
+    provides io.vidocq.jakartaee.foy.spi.websocket.WebSocketConnector
+            with io.vidocq.jakartaee.foy.chappe.websocket.ChappeWebSocketConnector;
 }

@@ -15,8 +15,8 @@ Sub-reactor grouping the dialect SPI and shipped implementations.
 To add a custom dialect:
 
 1. Implement `DialectFactory` + `Dialect`.
-2. Declare `provides io.vidocq.mansart.data.dialect.DialectFactory with X.MyDialectFactory` in the `module-info.java`.
-3. Add `META-INF/services/io.vidocq.mansart.data.dialect.DialectFactory` (classpath fallback).
+2. Declare `provides io.vidocq.jakartaee.mansart.data.dialect.DialectFactory with X.MyDialectFactory` in the `module-info.java`.
+3. Add `META-INF/services/io.vidocq.jakartaee.mansart.data.dialect.DialectFactory` (classpath fallback).
 
 ## H2 vs PostgreSQL differences isolated in the dialect
 

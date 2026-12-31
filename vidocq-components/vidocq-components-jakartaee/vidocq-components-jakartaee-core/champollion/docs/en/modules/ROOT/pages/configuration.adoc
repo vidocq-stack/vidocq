@@ -209,7 +209,7 @@ The last column says whether the <<bindings-explained,generated bindings>> are s
 
 [source,text]
 ----
-JsonbException: Failed to read property symbol: module com.example.json does not open package com.example.json to io.vidocq.champollion.jsonb — add `opens com.example.json;` to its module-info.java
+JsonbException: Failed to read property symbol: module com.example.json does not open package com.example.json to io.vidocq.jakartaee.champollion.jsonb — add `opens com.example.json;` to its module-info.java
 ----
 
 *When to change it.* Add the `opens`. Or put the choice on the type, which the generated code follows: `@JsonbProperty("order_id")`, `@JsonbNillable`, `@JsonbDateFormat`.
@@ -439,7 +439,7 @@ They apply wherever Champollion runs. Champollion, or the JSON-P API for `jakart
 
 | `jakarta.json.provider`
 | none
-| The JSON-P implementation, when several are there: `io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`. A property of the JSON-P API. JSON-B has none: xref:integration.adoc#which-provider[Which implementation wins].
+| The JSON-P implementation, when several are there: `io.vidocq.jakartaee.champollion.jsonp.internal.ChampollionJsonProvider`. A property of the JSON-P API. JSON-B has none: xref:integration.adoc#which-provider[Which implementation wins].
 |===
 
 [#number-limits]

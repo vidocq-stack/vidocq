@@ -19,15 +19,15 @@
  */
 /**
  * The connection pool of the Noether units configured by {@code jakarta.persistence.jdbc.*} in Java SE (decision
- * D7): a {@code mansart-pool} pool. Nothing is exported: {@code io.vidocq.noether.jpa.core} finds the factory with
+ * D7): a {@code mansart-pool} pool. Nothing is exported: {@code io.vidocq.jakartaee.noether.jpa.core} finds the factory with
  * {@link java.util.ServiceLoader}, so an application only puts this module on its module path (service binding
  * resolves it) or its jar on the class path ({@code META-INF/services}).
  */
-module io.vidocq.noether.jpa.pool.mansart {
-    requires io.vidocq.noether.jpa.core;
-    requires io.vidocq.mansart.pool.core;
+module io.vidocq.jakartaee.noether.jpa.pool.mansart {
+    requires io.vidocq.jakartaee.noether.jpa.core;
+    requires io.vidocq.jakartaee.mansart.pool.core;
     requires java.sql;
 
-    provides io.vidocq.noether.jpa.core.spi.ConnectionPoolFactory
-        with io.vidocq.noether.jpa.pool.mansart.MansartConnectionPoolFactory;
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ConnectionPoolFactory
+        with io.vidocq.jakartaee.noether.jpa.pool.mansart.MansartConnectionPoolFactory;
 }

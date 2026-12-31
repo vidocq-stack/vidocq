@@ -24,19 +24,19 @@
  * Telemetry 2.2 TCK).
  *
  * <p>The user only writes {@code @WithSpan}. The
- * {@link io.vidocq.humboldt.cdi.HumboldtBuildCompatibleExtension} (CDI 4.x
+ * {@link io.vidocq.microprofile.humboldt.cdi.HumboldtBuildCompatibleExtension} (CDI 4.x
  * BuildCompatibleExtension) automatically adds the internal marker
- * {@link io.vidocq.humboldt.cdi.SpanBinding} at build time, which activates
- * {@link io.vidocq.humboldt.cdi.WithSpanInterceptor}.</p>
+ * {@link io.vidocq.microprofile.humboldt.cdi.SpanBinding} at build time, which activates
+ * {@link io.vidocq.microprofile.humboldt.cdi.WithSpanInterceptor}.</p>
  *
  * <p>Compatible with CDI 4.1 Lite (Vauban) and CDI 4.1 Full (Weld) — the
  * BuildCompatibleExtension is the standard CDI 4.x mechanism shared between
  * Lite and Full.</p>
  */
-module io.vidocq.humboldt.cdi {
+module io.vidocq.microprofile.humboldt.cdi {
 
-    requires transitive io.vidocq.humboldt.api;
-    requires transitive io.vidocq.humboldt.sdk.trace;
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.trace;
     requires transitive io.opentelemetry.api;
     requires io.opentelemetry.context;
     // OpenTelemetry instrumentation-annotations: automatic module
@@ -46,20 +46,20 @@ module io.vidocq.humboldt.cdi {
     requires transitive jakarta.interceptor;
     requires java.logging;
     // Required at runtime under any CDI container, not only Vauban: the build weaves a
-    // `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
+    // `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
     // classes cannot be loaded without this module. It also supplies the VaubanComponentProvider
     // service type.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
 
-    exports io.vidocq.humboldt.cdi;
+    exports io.vidocq.microprofile.humboldt.cdi;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.humboldt.cdi.HumboldtBuildCompatibleExtension;
+            with io.vidocq.microprofile.humboldt.cdi.HumboldtBuildCompatibleExtension;
 
     // In-module instantiation and producer invocation of this package's beans (the @Produces in
     // HumboldtTelemetryProducers and the WithSpanInterceptor), generated as _VaubanComponents
-    // co-located in io.vidocq.humboldt.cdi — so the container needs no `opens … to
-    // io.vidocq.vauban.core`. APT-generated, inert under Weld.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.humboldt.cdi._VaubanComponents;
+    // co-located in io.vidocq.microprofile.humboldt.cdi — so the container needs no `opens … to
+    // io.vidocq.jakartaee.vauban.core`. APT-generated, inert under Weld.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.humboldt.cdi._VaubanComponents;
 }

@@ -20,7 +20,7 @@
 package com.acme.inprocess;
 
 import io.vidocq.runtime.junit.VidocqTest;
-import io.vidocq.vauban.api.InstanceOverrides;
+import io.vidocq.jakartaee.vauban.api.InstanceOverrides;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.inject.Inject;

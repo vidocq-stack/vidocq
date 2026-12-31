@@ -110,9 +110,9 @@ class ExtensionEditorTest {
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom);
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>"), pom);
         assertEquals(List.of("9.9.9", "3.15.0"), versions(pom), "the BOM's and the compiler plugin's:\n" + pom);
-        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"));
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.cassini;"));
         assertTrue(reporter.lines.contains(
-                "success: Added rest-cassini (io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-cassini-rest-extension)"),
+                "success: Added rest-cassini (io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-cassini-rest-extension)"),
                 reporter.lines.toString());
         assertTrue(reporter.lines.contains(
                 "success: Wired vidocq-runtime-cassini-rest-extension-codegen (annotationProcessorPaths)"),
@@ -134,7 +134,7 @@ class ExtensionEditorTest {
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom);
         assertFalse(pom.contains("codegen"), pom);
         assertFalse(pom.contains("annotationProcessorPaths"), pom);
-        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"));
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.cassini;"));
         assertFalse(reporter.lines.stream().anyMatch(l -> l.contains("Wired")), reporter.lines.toString());
     }
 
@@ -144,7 +144,7 @@ class ExtensionEditorTest {
         writePom("""
                   <dependencies>
                     <dependency>
-                      <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                      <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                       <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
                     </dependency>
                   </dependencies>
@@ -156,7 +156,7 @@ class ExtensionEditorTest {
                         <configuration>
                           <annotationProcessorPaths combine.children="append">
                             <path>
-                              <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                              <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                               <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             </path>
                           </annotationProcessorPaths>
@@ -220,7 +220,7 @@ class ExtensionEditorTest {
         assertEquals(pom, pom());
         assertEquals(moduleInfo, Files.readString(moduleInfo()));
         assertTrue(reporter.lines.contains("success: Removed rest-cassini"
-                + " (io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-cassini-rest-extension)"));
+                + " (io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-cassini-rest-extension)"));
         assertTrue(reporter.lines.contains(
                 "success: Unwired vidocq-runtime-cassini-rest-extension-codegen (annotationProcessorPaths)"));
     }
@@ -235,7 +235,7 @@ class ExtensionEditorTest {
 
         assertEquals(new ExtensionEditor.Outcome(true, true, true), outcome);
         assertTrue(pom().contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom());
-        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"),
+        assertTrue(Files.readString(moduleInfo()).contains("requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini"),
                 Files.readString(moduleInfo()));
         assertTrue(reporter.lines.contains("note: cassini-rest is rest-cassini"), reporter.lines.toString());
     }
@@ -443,7 +443,7 @@ class ExtensionEditorTest {
 
         String source = Files.readString(moduleInfo());
         assertFalse(source.contains("opens "), source);
-        assertTrue(source.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"), source);
+        assertTrue(source.contains("requires io.vidocq.runtime.extensions.jakartaee.cassini;"), source);
         assertFalse(reporter.lines.stream().anyMatch(l -> l.contains("opens ")), reporter.lines.toString());
     }
 
@@ -856,7 +856,7 @@ class ExtensionEditorTest {
         writeChild(MANAGING_PARENT.replace("  <build>\n", BOM_IMPORT), """
                   <dependencies>
                     <dependency>
-                      <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                      <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                       <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
                     </dependency>
                   </dependencies>

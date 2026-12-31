@@ -22,13 +22,13 @@
  * and stable public SPI. The content will be expanded over the milestones (M1+).
  *
  * <p><strong>Java Modules note — jlink compatibility</strong>: the MP Rest Client spec is
- * imported via {@code io.vidocq.cyrano.mp.rest.client.api}, an explicit repackage
+ * imported via {@code io.vidocq.microprofile.cyrano.mp.rest.client.api}, an explicit repackage
  * module that avoids the use of an automatic module in the graph.</p>
  */
-module io.vidocq.cyrano.api {
-    requires transitive io.vidocq.cyrano.mp.rest.client.api;
+module io.vidocq.microprofile.cyrano.api {
+    requires transitive io.vidocq.microprofile.cyrano.mp.rest.client.api;
     requires transitive jakarta.ws.rs;
 
-    exports io.vidocq.cyrano.spi;
-    exports io.vidocq.cyrano.spi.gen;
+    exports io.vidocq.microprofile.cyrano.spi;
+    exports io.vidocq.microprofile.cyrano.spi.gen;
 }

@@ -20,23 +20,23 @@
 /**
  * Jakarta Messaging 3.1 provider.
  */
-module io.vidocq.tassis.core {
-    requires transitive io.vidocq.tassis.api;
+module io.vidocq.jakartaee.tassis.core {
+    requires transitive io.vidocq.jakartaee.tassis.api;
     // XAResource, Xid and XAException are what the connection factory gives a transaction manager
     // (chapter 11): part of the API, so readable by whoever reads this module. A module of the JDK.
     requires transitive java.transaction.xa;
 
-    exports io.vidocq.tassis.core;
+    exports io.vidocq.jakartaee.tassis.core;
 
     // The network transport reaches the broker and the message model, and nobody else does.
-    exports io.vidocq.tassis.core.internal.broker to io.vidocq.tassis.amqp, io.vidocq.tassis.server;
-    exports io.vidocq.tassis.core.internal.message to io.vidocq.tassis.amqp, io.vidocq.tassis.server;
-    exports io.vidocq.tassis.core.internal.selector to io.vidocq.tassis.amqp, io.vidocq.tassis.server;
-    exports io.vidocq.tassis.core.internal.settings to io.vidocq.tassis.amqp;
+    exports io.vidocq.jakartaee.tassis.core.internal.broker to io.vidocq.jakartaee.tassis.amqp, io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.core.internal.message to io.vidocq.jakartaee.tassis.amqp, io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.core.internal.selector to io.vidocq.jakartaee.tassis.amqp, io.vidocq.jakartaee.tassis.server;
+    exports io.vidocq.jakartaee.tassis.core.internal.settings to io.vidocq.jakartaee.tassis.amqp;
 
     // A pool lends connections it opens itself, and reaches no other internal package.
-    exports io.vidocq.tassis.core.internal.pool to io.vidocq.tassis.pool;
+    exports io.vidocq.jakartaee.tassis.core.internal.pool to io.vidocq.jakartaee.tassis.pool;
 
     // A broker of the network is reached by a transport another Tassis module provides.
-    uses io.vidocq.tassis.core.internal.broker.Transport;
+    uses io.vidocq.jakartaee.tassis.core.internal.broker.Transport;
 }

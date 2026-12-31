@@ -69,11 +69,11 @@ class ImageLaunchTest {
     @DisplayName("every staged module is rooted, resource-only ones too, but java.base and the launched module"
             + " (BUG-20261114-05)")
     void everyStagedModuleIsRooted() {
-        var roots = List.of("java.sql", "io.vidocq.foy.core", "flow.push", "java.base", "com.acme.shop",
+        var roots = List.of("java.sql", "io.vidocq.jakartaee.foy.core", "flow.push", "java.base", "com.acme.shop",
                 "io.vidocq.runtime.core", "vaadin.lumo.theme");
-        assertEquals("--add-modules=flow.push,io.vidocq.foy.core,io.vidocq.runtime.core,java.sql,vaadin.lumo.theme",
+        assertEquals("--add-modules=flow.push,io.vidocq.jakartaee.foy.core,io.vidocq.runtime.core,java.sql,vaadin.lumo.theme",
                 ImageLaunch.of("com.acme.shop", "com.acme.shop.App", roots).vmOptions().getFirst());
-        assertEquals("--add-modules=com.acme.shop,flow.push,io.vidocq.foy.core,java.sql,vaadin.lumo.theme",
+        assertEquals("--add-modules=com.acme.shop,flow.push,io.vidocq.jakartaee.foy.core,java.sql,vaadin.lumo.theme",
                 ImageLaunch.of("com.acme.shop", null, roots).vmOptions().getFirst());
     }
 
@@ -99,9 +99,9 @@ class ImageLaunchTest {
     void jlinkBakesTheOptionsIntoTheImage() {
         assertEquals(List.of("--launcher", "shop=com.acme.shop/com.acme.shop.App",
                         // One argument: jlink refuses a separate value that starts with "--".
-                        "--add-options=--add-modules=flow.push,io.vidocq.foy.core " + NO_LAYER_OPTIONS),
+                        "--add-options=--add-modules=flow.push,io.vidocq.jakartaee.foy.core " + NO_LAYER_OPTIONS),
                 VidocqJlinkMojo.launcherArgs("shop", ImageLaunch.of("com.acme.shop", "com.acme.shop.App",
-                        List.of("io.vidocq.foy.core", "flow.push")), null));
+                        List.of("io.vidocq.jakartaee.foy.core", "flow.push")), null));
     }
 
     @Test

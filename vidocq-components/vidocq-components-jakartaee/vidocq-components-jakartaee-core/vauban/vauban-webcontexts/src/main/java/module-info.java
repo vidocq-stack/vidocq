@@ -20,14 +20,14 @@
 /**
  * The CDI session context, independent of the transport that carries the session.
  */
-module io.vidocq.vauban.webcontexts {
+module io.vidocq.jakartaee.vauban.webcontexts {
     requires transitive jakarta.cdi;
     // Passivation.importingBeanManager(): session values written by one container are read into another
     // (Vidocq dev swap, foy#114).
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
 
-    exports io.vidocq.vauban.webcontexts;
+    exports io.vidocq.jakartaee.vauban.webcontexts;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.vauban.webcontexts.WebContextsExtension;
+            with io.vidocq.jakartaee.vauban.webcontexts.WebContextsExtension;
 }

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.chappe</groupId>
+        <groupId>io.vidocq.transport.chappe</groupId>
         <artifactId>chappe-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -17,15 +17,15 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-files</artifactId>
         </dependency>
 
@@ -44,7 +44,7 @@
                 <configuration>
                     <archive>
                         <manifest>
-                            <mainClass>io.vidocq.chappe.cli.Main</mainClass>
+                            <mainClass>io.vidocq.transport.chappe.cli.Main</mainClass>
                         </manifest>
                     </archive>
                 </configuration>
@@ -67,7 +67,7 @@
                             <transformers>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
-                                    <mainClass>io.vidocq.chappe.cli.Main</mainClass>
+                                    <mainClass>io.vidocq.transport.chappe.cli.Main</mainClass>
                                 </transformer>
                             </transformers>
                             <filters>

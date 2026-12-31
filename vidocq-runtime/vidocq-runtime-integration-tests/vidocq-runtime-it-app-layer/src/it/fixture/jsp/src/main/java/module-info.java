@@ -19,8 +19,8 @@
  */
 module acme.jsp {
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
+    requires io.vidocq.runtime.extensions.jakartaee.ibarra;
     // vidocq:generate compiles the pages into this module, which reads what they use.
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;
+    requires io.vidocq.jakartaee.ibarra.api;
+    requires io.vidocq.jakartaee.peano.api;
 }

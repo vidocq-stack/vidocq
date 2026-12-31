@@ -22,7 +22,7 @@ The OpenAPI format describes an HTTP service through a structured JSON or YAML t
 | Reuse catalogue: `schemas`, `parameters`, `responses`, `requestBodies`, `headers`, `securitySchemes`, `links`, `callbacks`, `examples`.
 |===
 
-The MP OpenAPI 4.2 spec's Java model mirrors that structure: the `OpenAPI` interface → `Info`, `Paths`, `Components`. Grimm provides concrete implementations in `io.vidocq.grimm.internal.model`, produced by its own `OASFactoryResolver`.
+The MP OpenAPI 4.2 spec's Java model mirrors that structure: the `OpenAPI` interface → `Info`, `Paths`, `Components`. Grimm provides concrete implementations in `io.vidocq.microprofile.grimm.internal.model`, produced by its own `OASFactoryResolver`.
 
 [#three-sources]
 == Three sources, one merge

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -36,27 +36,27 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-api</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-processor</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-cdi-vauban</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-it-weld</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

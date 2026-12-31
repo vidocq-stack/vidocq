@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,11 +16,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-context</artifactId>
         </dependency>
 
@@ -39,7 +39,7 @@
                 <configuration>
                     <!-- W3CPropagatorsTest reads what the baggage parser logs; the module itself needs no logging.
                          @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.humboldt.propagator.w3c=java.logging</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.microprofile.humboldt.propagator.w3c=java.logging</argLine>
                 </configuration>
             </plugin>
         </plugins>

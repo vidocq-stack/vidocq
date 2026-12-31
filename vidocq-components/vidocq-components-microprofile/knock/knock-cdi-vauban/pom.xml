@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -23,7 +23,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-core</artifactId>
         </dependency>
         <dependency>
@@ -48,14 +48,14 @@
         </dependency>
         <!-- CDI container for integration tests -->
         <!-- Runtime dependency, under any CDI container: the Vauban build weaves a
-             `protected <init>(io.vidocq.vauban.api.ProxyLink)` entry constructor into every
+             `protected <init>(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into every
              normal-scoped bean, so the bean class cannot be loaded without this jar — Weld, for one,
              then skips the bean silently (WELD-000119). API types only, no code runs outside Vauban
              (vidocq-workspace#15, knock-it-weld). The Jakarta CDI APIs it declares are excluded: like
              every Jakarta API here they come from the container (`provided`), and a CDI 4.0 server
              (Open Liberty, MicroProfile 7) must not find CDI 4.1 API jars in the application. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <exclusions>
                 <exclusion>
@@ -69,17 +69,17 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -105,7 +105,7 @@
                     <!-- Vauban APT processes this module's own beans at compile time. -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -114,7 +114,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
@@ -130,8 +130,8 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.knock.cdi.vauban=io.vidocq.vauban.core
-                    --add-opens io.vidocq.knock.cdi.vauban/io.vidocq.knock.cdi.internal=io.vidocq.vauban.core
+                        --add-reads io.vidocq.microprofile.knock.cdi.vauban=io.vidocq.jakartaee.vauban.core
+                    --add-opens io.vidocq.microprofile.knock.cdi.vauban/io.vidocq.microprofile.knock.cdi.internal=io.vidocq.jakartaee.vauban.core
                     </argLine>
                 </configuration>
             </plugin>

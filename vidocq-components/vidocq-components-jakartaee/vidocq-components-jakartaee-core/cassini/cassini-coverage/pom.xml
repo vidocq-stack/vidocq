@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -36,81 +36,81 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-processor</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-maven-plugin</artifactId>
             <version>${project.version}</version>
             <type>maven-plugin</type>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi-vauban</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-jdk-http</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-servlet</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-client</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-testing</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-it-weld</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-examples-chappe</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-examples-jdkhttp</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-examples-vauban</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

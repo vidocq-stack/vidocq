@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.websocket.WebSocket;
-import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.websocket.WebSocket;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -284,7 +284,7 @@ class ChappeServerEndToEndTest {
     @Test
     void theRefusalNamesTheKeyWhenItIsAbsent() throws Exception {
         mountEchoSocket();
-        try (LogRecords logs = new LogRecords("io.vidocq.chappe")) {
+        try (LogRecords logs = new LogRecords("io.vidocq.transport.chappe")) {
             start(ANY_PORT);
 
             assertEquals(403, handshakeStatus("http://evil.example"));
@@ -295,7 +295,7 @@ class ChappeServerEndToEndTest {
     @Test
     void theRefusalNamesTheKeyWhenItDoesNotListTheOrigin() throws Exception {
         mountEchoSocket();
-        try (LogRecords logs = new LogRecords("io.vidocq.chappe")) {
+        try (LogRecords logs = new LogRecords("io.vidocq.transport.chappe")) {
             start(Map.of(
                     "vidocq.chappe.listener.default.port", "0",
                     "vidocq.websocket.allowed-origins", "http://good.example"));
@@ -330,7 +330,7 @@ class ChappeServerEndToEndTest {
     @Test
     void nativeRoutesCompareTheSchemeOfTheServerOriginByDefault() throws Exception {
         mountEchoSocket();
-        try (LogRecords logs = new LogRecords("io.vidocq.chappe")) {
+        try (LogRecords logs = new LogRecords("io.vidocq.transport.chappe")) {
             start(ANY_PORT);
             int port = port(ChappeListener.DEFAULT);
 

@@ -17,12 +17,12 @@ Add the API module and the core implementation.
 
 ```xml
 <dependency>
-  <groupId>io.vidocq.cyrano</groupId>
+  <groupId>io.vidocq.microprofile.cyrano</groupId>
   <artifactId>cyrano-api</artifactId>
   <version>${cyrano.version}</version>
 </dependency>
 <dependency>
-  <groupId>io.vidocq.cyrano</groupId>
+  <groupId>io.vidocq.microprofile.cyrano</groupId>
   <artifactId>cyrano-core</artifactId>
   <version>${cyrano.version}</version>
 </dependency>
@@ -32,7 +32,7 @@ CDI option (Vauban):
 
 ```xml
 <dependency>
-  <groupId>io.vidocq.cyrano</groupId>
+  <groupId>io.vidocq.microprofile.cyrano</groupId>
   <artifactId>cyrano-cdi-vauban</artifactId>
   <version>${cyrano.version}</version>
 </dependency>

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -44,11 +44,11 @@
     <dependencies>
         <!-- Vauban -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-indexer</artifactId>
         </dependency>
 
@@ -155,7 +155,7 @@
             <dependencies>
                 <!-- The language model TCK runs LangModelVerifier in the annotation processor too -->
                 <dependency>
-                    <groupId>io.vidocq.vauban</groupId>
+                    <groupId>io.vidocq.jakartaee.vauban</groupId>
                     <artifactId>vauban-processor</artifactId>
                     <scope>test</scope>
                 </dependency>
@@ -198,10 +198,10 @@
                             <enableAssertions>true</enableAssertions>
                             <systemPropertyVariables>
                                 <org.jboss.cdi.tck.cdiCoreMode>true</org.jboss.cdi.tck.cdiCoreMode>
-                                <org.jboss.cdi.tck.spi.Beans>io.vidocq.vauban.tck.VaubanBeans</org.jboss.cdi.tck.spi.Beans>
-                                <org.jboss.cdi.tck.spi.Contexts>io.vidocq.vauban.tck.VaubanContexts</org.jboss.cdi.tck.spi.Contexts>
-                                <org.jboss.cdi.tck.spi.Contextuals>io.vidocq.vauban.tck.VaubanContextuals</org.jboss.cdi.tck.spi.Contextuals>
-                                <org.jboss.cdi.tck.spi.CreationalContexts>io.vidocq.vauban.tck.VaubanCreationalContexts</org.jboss.cdi.tck.spi.CreationalContexts>
+                                <org.jboss.cdi.tck.spi.Beans>io.vidocq.jakartaee.vauban.tck.VaubanBeans</org.jboss.cdi.tck.spi.Beans>
+                                <org.jboss.cdi.tck.spi.Contexts>io.vidocq.jakartaee.vauban.tck.VaubanContexts</org.jboss.cdi.tck.spi.Contexts>
+                                <org.jboss.cdi.tck.spi.Contextuals>io.vidocq.jakartaee.vauban.tck.VaubanContextuals</org.jboss.cdi.tck.spi.Contextuals>
+                                <org.jboss.cdi.tck.spi.CreationalContexts>io.vidocq.jakartaee.vauban.tck.VaubanCreationalContexts</org.jboss.cdi.tck.spi.CreationalContexts>
                                 <org.jboss.cdi.tck.libraryDirectory>${project.build.directory}/dependency/lib</org.jboss.cdi.tck.libraryDirectory>
                             </systemPropertyVariables>
                             <excludedGroups>integration,javaee-full,se,cdi-full</excludedGroups>
@@ -209,7 +209,7 @@
                                  (tck-tests.xml, in cdi-tck-core-impl) selects, whatever its name. The pattern
                                  *Test.java missed NormalScopedBeanWithInjectionPoint (BUG-20261222-60). -->
                             <includes combine.self="override">
-                                <include>io/vidocq/vauban/tck/**/*Test.java</include>
+                                <include>io/vidocq/jakartaee/vauban/tck/**/*Test.java</include>
                                 <include>org/jboss/cdi/tck/tests/**/*.java</include>
                                 <include>org/jboss/cdi/tck/interceptors/tests/**/*.java</include>
                             </includes>

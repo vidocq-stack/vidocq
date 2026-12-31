@@ -19,10 +19,10 @@
  */
 package io.vidocq.it.grimm.weld.twocontainers;
 
-import io.vidocq.grimm.cdi.GrimmAutoDiscovery;
-import io.vidocq.grimm.cdi.GrimmConfigProducer;
-import io.vidocq.grimm.cdi.GrimmModelCache;
-import io.vidocq.grimm.cdi.OpenApiResource;
+import io.vidocq.microprofile.grimm.cdi.GrimmAutoDiscovery;
+import io.vidocq.microprofile.grimm.cdi.GrimmConfigProducer;
+import io.vidocq.microprofile.grimm.cdi.GrimmModelCache;
+import io.vidocq.microprofile.grimm.cdi.OpenApiResource;
 import org.jboss.weld.environment.se.Weld;
 import org.jboss.weld.environment.se.WeldContainer;
 import org.junit.jupiter.api.AfterAll;

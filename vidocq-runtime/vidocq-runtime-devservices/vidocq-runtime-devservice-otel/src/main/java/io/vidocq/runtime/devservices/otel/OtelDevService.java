@@ -67,7 +67,7 @@ public final class OtelDevService implements DevService {
     private static final int OTLP_GRPC_PORT = 4317;
     private static final int OTLP_HTTP_PORT = 4318;
     /** The class of Humboldt's runtime: on the class path, the application records telemetry. */
-    static final String HUMBOLDT = "io.vidocq.humboldt.runtime.HumboldtAutoConfigure";
+    static final String HUMBOLDT = "io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure";
     static final String ENDPOINT = "otel.exporter.otlp.endpoint";
     static final String ENDPOINT_ENV = "OTEL_EXPORTER_OTLP_ENDPOINT";
     static final String PROTOCOL = "otel.exporter.otlp.protocol";

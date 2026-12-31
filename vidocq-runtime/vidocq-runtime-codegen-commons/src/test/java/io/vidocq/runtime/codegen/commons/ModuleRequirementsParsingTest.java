@@ -97,9 +97,9 @@ class ModuleRequirementsParsingTest {
     @Test
     void parsesQualifiedOpens() {
         Properties p = new Properties();
-        p.setProperty("opens.to.io.vidocq.vauban.core", "io.app.beans");
+        p.setProperty("opens.to.io.vidocq.jakartaee.vauban.core", "io.app.beans");
         Set<Requirement> reqs = ModuleRequirementsDescriptor.parse(p);
-        assertTrue(reqs.contains(Requirement.opensTo("io.app.beans", Set.of("io.vidocq.vauban.core"), "")));
+        assertTrue(reqs.contains(Requirement.opensTo("io.app.beans", Set.of("io.vidocq.jakartaee.vauban.core"), "")));
     }
 
     @Test

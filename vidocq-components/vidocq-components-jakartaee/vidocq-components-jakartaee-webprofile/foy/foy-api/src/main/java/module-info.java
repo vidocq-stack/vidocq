@@ -17,18 +17,18 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.foy.api {
+module io.vidocq.jakartaee.foy.api {
     requires transitive jakarta.servlet;
     requires static jakarta.annotation;
     // CdiContextListeners names the BeanManager; only its implementers need CDI.
     requires static jakarta.cdi;
 
-    exports io.vidocq.foy.spi.session;
-    exports io.vidocq.foy.spi.security;
-    exports io.vidocq.foy.spi.gen;
-    exports io.vidocq.foy.spi.cdi;
-    exports io.vidocq.foy.spi.jsp;
-    exports io.vidocq.foy.spi.websocket;
+    exports io.vidocq.jakartaee.foy.spi.session;
+    exports io.vidocq.jakartaee.foy.spi.security;
+    exports io.vidocq.jakartaee.foy.spi.gen;
+    exports io.vidocq.jakartaee.foy.spi.cdi;
+    exports io.vidocq.jakartaee.foy.spi.jsp;
+    exports io.vidocq.jakartaee.foy.spi.websocket;
     // The container's modules share it; foy-core may also run on the class path, where a qualified export fails.
-    exports io.vidocq.foy.spi.log;
+    exports io.vidocq.jakartaee.foy.spi.log;
 }

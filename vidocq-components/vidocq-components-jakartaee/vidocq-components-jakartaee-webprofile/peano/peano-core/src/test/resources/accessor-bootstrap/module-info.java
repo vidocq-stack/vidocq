@@ -18,8 +18,8 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module peano.accessorconsumer {
-    requires io.vidocq.peano.api;
-    exports io.vidocq.peano.accessorconsumer.exported to jakarta.el;
-    provides io.vidocq.peano.spi.AccessorProvider with io.vidocq.peano.accessorconsumer.Main.Tables;
+    requires io.vidocq.jakartaee.peano.api;
+    exports io.vidocq.jakartaee.peano.accessorconsumer.exported to jakarta.el;
+    provides io.vidocq.jakartaee.peano.spi.AccessorProvider with io.vidocq.jakartaee.peano.accessorconsumer.Main.Tables;
 }
 

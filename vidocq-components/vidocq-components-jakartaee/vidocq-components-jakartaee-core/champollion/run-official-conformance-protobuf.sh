@@ -80,7 +80,7 @@ EOF
     {
         echo "$(date) — Conformance Runner dégradé (sans test_runner Google)"
         cd "$TCK_DIR"
-        mvn -ntp "${REPOSITORY_ARGS[@]}" exec:java -Dexec.mainClass=io.vidocq.champollion.protobuf.conformance.ConformanceRunner -q </dev/null 2>&1 || true
+        mvn -ntp "${REPOSITORY_ARGS[@]}" exec:java -Dexec.mainClass=io.vidocq.jakartaee.champollion.protobuf.conformance.ConformanceRunner -q </dev/null 2>&1 || true
     } | tee "$REPORT"
     exit 0
 fi
@@ -125,7 +125,7 @@ WRAPPER="$TCK_DIR/target/run-runner.sh"
 mkdir -p "$(dirname "$WRAPPER")"
 cat > "$WRAPPER" <<EOF
 #!/usr/bin/env bash
-exec java -cp "$FULL_CP" io.vidocq.champollion.protobuf.conformance.ConformanceRunner
+exec java -cp "$FULL_CP" io.vidocq.jakartaee.champollion.protobuf.conformance.ConformanceRunner
 EOF
 chmod +x "$WRAPPER"
 "$RUNNER" "${ARGS[@]}" "$WRAPPER" 2>&1 | tee "$REPORT"

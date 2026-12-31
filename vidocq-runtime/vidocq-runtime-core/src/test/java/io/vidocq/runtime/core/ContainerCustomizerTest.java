@@ -21,8 +21,8 @@ package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder;
 import jakarta.inject.Singleton;
 import org.junit.jupiter.api.Test;
 

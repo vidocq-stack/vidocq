@@ -55,9 +55,9 @@ mvn test
 - **Java 25** + **Maven 3.10.0** (see `.sdkmanrc`)
 - **Explicit Java modules**: all modules have a `module-info.java`
 - **Packages**:
-  - `io.vidocq.cassini.spi.*` — public SPI (semantic stability)
-  - `io.vidocq.cassini.internal.*` — internal (may break between versions)
-- **Maven groupId**: `io.vidocq.cassini` (consistent with `io.vidocq.chappe`, `io.vidocq.vauban`)
+  - `io.vidocq.jakartaee.cassini.spi.*` — public SPI (semantic stability)
+  - `io.vidocq.jakartaee.cassini.internal.*` — internal (may break between versions)
+- **Maven groupId**: `io.vidocq.jakartaee.cassini` (consistent with `io.vidocq.transport.chappe`, `io.vidocq.jakartaee.vauban`)
 - **License**: Apache 2.0
 - **License headers**: not required in the MVP
 
@@ -80,7 +80,7 @@ mvn test
 5. **`cassini-tck/pom.xml` is in Model 4.0.0** — do not switch it to 4.1.0
    until ShrinkWrap is updated.
 
-6. **MEMO Q3**: the canonical Chappe `groupId` is `io.vidocq.chappe` (not `fr.vidocq.chappe`).
+6. **MEMO Q3**: the canonical Chappe `groupId` is `io.vidocq.transport.chappe` (not `fr.vidocq.chappe`).
 
 ## Roadmap
 

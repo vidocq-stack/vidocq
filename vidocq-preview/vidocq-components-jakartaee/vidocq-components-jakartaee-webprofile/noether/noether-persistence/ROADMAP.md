@@ -102,43 +102,43 @@ Facts read from the official bundle `jakarta-persistence-tck-3.2.1.zip`
 ## Module Architecture (target)
 
 ```
-noether-jpa-core          io.vidocq.noether.jpa.core
+noether-jpa-core          io.vidocq.jakartaee.noether.jpa.core
   requires transitive jakarta.persistence
   requires java.sql, java.xml
-  requires io.vidocq.noether.jpa.dialect.spi
-  uses     io.vidocq.noether.jpa.dialect.DialectFactory
+  requires io.vidocq.jakartaee.noether.jpa.dialect.spi
+  uses     io.vidocq.jakartaee.noether.jpa.dialect.DialectFactory
   provides jakarta.persistence.spi.PersistenceProvider with …NoetherPersistenceProvider
   → bootstrap (persistence.xml, PersistenceConfiguration), EMF, EM, persistence context,
     entity model, generated accessors (runtime path), flush engine, JDBC executor,
     PersistenceUnitUtil, schema generation
 
-noether-jpa-dialect-spi   io.vidocq.noether.jpa.dialect.spi   (D4)
+noether-jpa-dialect-spi   io.vidocq.jakartaee.noether.jpa.dialect.spi   (D4)
   requires java.sql
-  → sealed SQL AST (io.vidocq.noether.jpa.dialect.sql), Dialect, DialectFactory, StandardDialect (ANSI rendering)
+  → sealed SQL AST (io.vidocq.jakartaee.noether.jpa.dialect.sql), Dialect, DialectFactory, StandardDialect (ANSI rendering)
 
-noether-jpa-dialect-h2 / -postgresql   io.vidocq.noether.jpa.dialect.h2 / .postgresql
-  provides io.vidocq.noether.jpa.dialect.DialectFactory with …
+noether-jpa-dialect-h2 / -postgresql   io.vidocq.jakartaee.noether.jpa.dialect.h2 / .postgresql
+  provides io.vidocq.jakartaee.noether.jpa.dialect.DialectFactory with …
   → what each database renders differently (identity, sequences, locks, paging, DDL)
 
   (the query engine — JPQL lexer/parser, sealed AST, translation, Criteria API — is part of noether-jpa-core,
-   packages io.vidocq.noether.jpa.core.query.*: decision D8; its SQL AST extends noether-jpa-dialect-spi)
+   packages io.vidocq.jakartaee.noether.jpa.core.query.*: decision D8; its SQL AST extends noether-jpa-dialect-spi)
 
-noether-jpa-processor     io.vidocq.noether.jpa.processor   (APT, RELEASE_25)
+noether-jpa-processor     io.vidocq.jakartaee.noether.jpa.processor   (APT, RELEASE_25)
   → _Entity static metamodel, entity accessors/instantiators for application sources
 
 noether-jpa-maven-plugin  → same generation for entities in dependency jars
 
-noether-jpa-jta           io.vidocq.noether.jpa.jta
+noether-jpa-jta           io.vidocq.jakartaee.noether.jpa.jta
   requires jakarta.transaction, java.naming, java.sql
   → JTA bridge over the container's TransactionSynchronizationRegistry; the container's data source enlists
 
-noether-jpa-cdi           io.vidocq.noether.jpa.cdi
-  requires jakarta.cdi, jakarta.transaction, io.vidocq.noether.jpa.jta   (no Mansart module: D45)
+noether-jpa-cdi           io.vidocq.jakartaee.noether.jpa.cdi
+  requires jakarta.cdi, jakarta.transaction, io.vidocq.jakartaee.noether.jpa.jta   (no Mansart module: D45)
   → BuildCompatibleExtension: @PersistenceContext / @PersistenceUnit, JTA-bound contexts on the container's
     TransactionSynchronizationRegistry and DataSource beans
 
-noether-jpa-pool-mansart  io.vidocq.noether.jpa.pool.mansart   (optional, D7 amended)
-  provides io.vidocq.noether.jpa.core.spi.ConnectionPoolFactory with …
+noether-jpa-pool-mansart  io.vidocq.jakartaee.noether.jpa.pool.mansart   (optional, D7 amended)
+  provides io.vidocq.jakartaee.noether.jpa.core.spi.ConnectionPoolFactory with …
   → mansart-pool for the units configured by jakarta.persistence.jdbc.* in Java SE
 
 noether-jpa-tck           (out of reactor — standalone Model 4.0.0 POM)
@@ -166,7 +166,7 @@ prints a counter. PASS = 0 is the expected, correct outcome — 17 pass anyway, 
 - [x] Standalone calibration: every system property the TCK reads is set (a missing one is a
       `NullPointerException` in its setup). **No `persistence.xml` in the runner**: in standalone mode the TCK
       builds its deployment jar and `persistence.xml` itself, from the template of `persistence-tck-common`; the
-      provider is named by `jakarta.persistence.provider` (`io.vidocq.noether.jpa.core.NoetherPersistenceProvider`).
+      provider is named by `jakarta.persistence.provider` (`io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider`).
 - [x] PostgreSQL 17 in a throw-away Docker container started by the script (or an external database), DDL and
       stored procedures applied with `psql`, every table checked. *Deviation:* not Testcontainers — that would
       need Java code in the runner; the Docker CLI keeps P0 Java-free.
@@ -252,7 +252,7 @@ reaches entities, never what it sees.
 - [x] Units with mapping files: the `orm.xml` overlay (P10) completes the annotations; an attribute nothing maps is an
       error. Every package of the TCK maps as a unit (161 / 161).
 - [x] Generated access (`access.ManagedAccess`, decision D3): one hidden class per managed class, defined in this
-      module; the method handles (private lookup, so the package must be `opens … to io.vidocq.noether.jpa.core`)
+      module; the method handles (private lookup, so the package must be `opens … to io.vidocq.jakartaee.noether.jpa.core`)
       are class data loaded by `ldc` of `classDataAt` dynamic constants, which the JIT treats as constants. Field and
       property access, mapped superclass attributes, records through their canonical constructor.
 - [x] Basic types bound to JDBC (`jdbc.type.ValueBinders`): §2.8 types, `java.time`, `Instant`, `Year`, `UUID`,
@@ -279,7 +279,7 @@ by the application.
 - [x] Shared planning: `AccessPlanner` (which members are persistent, through which access type, in which order) over
       a `ClassInfos` source — class files at bootstrap, `javax.lang.model` elements in the processor — so that both
       list the attributes identically.
-- [x] SPI `io.vidocq.noether.jpa.core.spi` (the only package exported to applications): `ManagedAccess`, which lists
+- [x] SPI `io.vidocq.jakartaee.noether.jpa.core.spi` (the only package exported to applications): `ManagedAccess`, which lists
       its attributes (`name:FIELD|PROPERTY`), and `ManagedAccessProvider`. At bootstrap a provided access is used
       only when its attribute list is the model's (else a warning and the hidden class): a stale build never maps
       wrongly.
@@ -317,7 +317,7 @@ relies on, and it is fully testable without the TCK.
 - [x] SQL AST and dialects (decision D4): `noether-jpa-dialect-spi` (`Insert`, `Update`, `Delete`, `Select` with
       their parameters in order; `Dialect`, `DialectFactory`, `StandardDialect` ANSI rendering; generated-key names,
       duplicate-key detection), `noether-jpa-dialect-h2`, `noether-jpa-dialect-postgresql`; the dialect is detected
-      from the JDBC metadata at the first flush, or named by `io.vidocq.noether.jpa.dialect`.
+      from the JDBC metadata at the first flush, or named by `io.vidocq.jakartaee.noether.jpa.dialect`.
 - [x] Identity map per persistence context (one managed instance per identity, `CompositeId` compared by value for
       `@EmbeddedId` / `@IdClass`), entity states (managed / removed, inserted or not) as an explicit state machine
       (`context.PersistenceContext`).
@@ -2558,7 +2558,7 @@ Recorded before implementation; each entry: date, decision, reason.
 | D18 | 2026-10-16 | Combine D14–D17 for one root collection and finite direct/nested root to-one branches, retaining element to-one subgraphs. Share graph aliases across branches and validate graph-only LEFT to-one hydration from owner or element; retain identity/dirty/lazy/lifecycle/cache contracts, SQL distinct-owner pagination with complete secondary loading and no find auto-flush. Multiple/nested collections and broader unsupported query/mapping shapes retain complete fallback/refusal; no new loading architecture. | Actioned |
 | D17 | 2026-10-16 | Extend D16 to one graph-requested root entity collection whose element subgraph holds direct/nested to-one chains to concrete hydratable targets: LEFT fetch joins from the collection alias, hydrated from the same rows by the D12 collector and D11 access, validated before use. Preserve D16 null/empty/bag/list/map/identity/dirty/in-place/callback/cache/no-auto-flush semantics; SQL owner pagination from the original statement then complete secondary loads. Multiple collections, nested collection subgraphs, root to-ones beside the collection and polymorphic/complex paths keep complete fallbacks; explicit fetch joins unchanged. | Actioned |
 | D16 | 2026-10-16 | Reuse D12 assembly, D14 graph planning and D15 find routing for one graph-requested leaf root collection. LEFT owner retention, supported list/map/bag/null semantics, managed identity/dirty state and staged lifecycle completion; execution-time plans protect SQL owner pagination. No subgraphs, multiple collections, mixed explicit to-one nodes or broader complex/polymorphic SQL eligibility; existing fallbacks and explicit fetch joins remain intact. No new hydration architecture. Detailed support and measured verification are recorded in the D16 delivery section. | Actioned |
-| D1 | 2026-10-07 | Folder `noether-persistence/`, Maven parent `noether-jpa`, sub-modules `noether-jpa-*`, Java modules `io.vidocq.noether.jpa.*`. | Actioned |
+| D1 | 2026-10-07 | Folder `noether-persistence/`, Maven parent `noether-jpa`, sub-modules `noether-jpa-*`, Java modules `io.vidocq.jakartaee.noether.jpa.*`. | Actioned |
 | D2 | 2026-10-07 | Certification database: PostgreSQL (official TCK DDL); H2 for unit tests only. | Actioned |
 | D3 | 2026-10-07 | No `ClassTransformer` / no instrumentation: lazy loading and dirty checking without enhancement. | Actioned |
 | D4 | 2026-10-08 | Noether JPA renders its SQL from its **own sealed SQL AST** (statements of the flush, then queries, locks, DDL), through **its own dialect SPI** in separate modules — `noether-jpa-dialect-spi`, `noether-jpa-dialect-h2`, `noether-jpa-dialect-postgresql`, found with `ServiceLoader` — rather than by extending `mansart-data-dialect-spi`: that SPI is model-centric (Jakarta Data `EntityModel`, single-attribute ids), `requires transitive jakarta.data`, and is delivered (Jakarta Data TCK 74/74). The SQL knowledge of the two SPIs is duplicated for now; converging them (Jakarta Data rendered through this AST) may be decided later. | Decided |
@@ -2571,8 +2571,8 @@ Recorded before implementation; each entry: date, decision, reason.
 | D14 | 2026-10-15 | Query fetch/load graph hints lower eligible direct/nested to-ones to LEFT fetch joins through D11 hydration; LOAD includes mapped eager to-ones with cycle-guarded expansion, FETCH adds explicit nodes and may retain extra eager state through ordinary loading. Recompute per execution, preserve identity/dirty/lazy-reference/snapshot/callback/cache semantics. One concrete-root entity selection, no distinct/group/lock/set/collection fetch or conditional/treated joins. Unsupported graph paths and collections retain complete follow-up loading. Graph-aware find and nested collection SQL remain separate next lots. | Actioned |
 | D15 | 2026-10-16 | Complete the bounded graph-aware find lot using D14 graph planning, translated key expressions/binders and existing staged hydration. Non-locking cache misses and unloaded managed roots may join eligible direct/nested to-ones; LOAD adds eager nodes, FETCH may overfetch eager state. Preserve managed/cache fast paths, dirty identity, in-place references, missing/null behavior, no-auto-flush, hint validation/mutation/merged find hints and cache/lock/timeout/refresh semantics, including the 3.2 graph overload. Plain/locked finds, unsupported types/paths and collection graph nodes retain complete ordinary loading. No collection SQL graph rewrite or broad polymorphic eligibility change. | Actioned |
 | D6 | 2026-10-07 | Bean Validation is not available, so a Vidocq implementation (Jakarta Validation 3.1) will be created as a new building block **inside Noether** (Noether is the data character of the ecosystem; no new repository, no new `mani.yaml` / `GestionProjet` entry). It is put on the persistence TCK classpath. `noether-persistence` depends only on `jakarta.validation-api`. Its own TCK runs both **out of the Vidocq reactor** (standalone runner, authoritative for the building block) and **inside it** (`vidocq-runtime-integration-tests`, `tck` profile, certifying the assembled runtime). Named `noether-validation`; it is a stopgap that only has to run for this TCK (not polished, not published, to be replaced by the implementation another team member is writing); roadmap in [`../noether-validation/ROADMAP.md`](../noether-validation/ROADMAP.md). | Decided |
-| D8 | 2026-10-09 | The query engine — JPQL lexer, parser, translation to the SQL AST, and the Criteria API of P8 — lives in `noether-jpa-core` (internal packages `io.vidocq.noether.jpa.core.query.*`), not in a `noether-jpa-query` module: `EntityManager.createQuery` belongs to the core, and the engine needs the core's mapping, persistence context, loader and flush. A separate module would need a query SPI found with `ServiceLoader` and qualified exports of most core packages, for one artifact more and no layering gained. The SQL AST of queries extends `noether-jpa-dialect-spi` (D4). | Decided |
-| D7 | 2026-10-08 | Connection pooling in Java SE (the spec defines none: §8.2.1.9 only lists the `jakarta.persistence.jdbc.*` properties, and leaves Java SE data sources "to the requirements of the provider"). A unit configured by `jakarta.persistence.jdbc.*`, without a `DataSource`, gets a **`mansart-pool` pool by default** (virtual-thread-native, zero-dep), closed with its factory; `io.vidocq.noether.jpa.pool=false` turns it off (one `DriverManager` connection per transaction), `io.vidocq.noether.jpa.pool.max-size` / `.min-idle` / `.acquire-timeout` size it. A `DataSource` given by the application is used as is; in the Vidocq runtime the container passes its own (`vidocq-runtime-mansart-pool-extension`, P9). A driver named by `jakarta.persistence.jdbc.driver` that `DriverManager` cannot see is used unpooled, with a warning. **Amended 2026-11-11** (Vidocq/noether#45, audit finding F7, accepted by the maintainer): the pool is no longer in the core, so a Jakarta EE server or Quarkus deployment no longer carries an unused one. `noether-jpa-core` has no Mansart dependency; it `uses io.vidocq.noether.jpa.core.spi.ConnectionPoolFactory` and finds one with `ServiceLoader` (its module layer, then the unit's class loader). `noether-jpa-pool-mansart` provides it with `mansart-pool`; on the module path its jar is enough (service binding). Without a provider, each transaction opens its own connection, as with `io.vidocq.noether.jpa.pool=false`, and one `INFO` line names the module to add. The `io.vidocq.noether.jpa.pool*` properties and the messages of invalid settings are unchanged. | Decided, amended |
+| D8 | 2026-10-09 | The query engine — JPQL lexer, parser, translation to the SQL AST, and the Criteria API of P8 — lives in `noether-jpa-core` (internal packages `io.vidocq.jakartaee.noether.jpa.core.query.*`), not in a `noether-jpa-query` module: `EntityManager.createQuery` belongs to the core, and the engine needs the core's mapping, persistence context, loader and flush. A separate module would need a query SPI found with `ServiceLoader` and qualified exports of most core packages, for one artifact more and no layering gained. The SQL AST of queries extends `noether-jpa-dialect-spi` (D4). | Decided |
+| D7 | 2026-10-08 | Connection pooling in Java SE (the spec defines none: §8.2.1.9 only lists the `jakarta.persistence.jdbc.*` properties, and leaves Java SE data sources "to the requirements of the provider"). A unit configured by `jakarta.persistence.jdbc.*`, without a `DataSource`, gets a **`mansart-pool` pool by default** (virtual-thread-native, zero-dep), closed with its factory; `io.vidocq.jakartaee.noether.jpa.pool=false` turns it off (one `DriverManager` connection per transaction), `io.vidocq.noether.jpa.pool.max-size` / `.min-idle` / `.acquire-timeout` size it. A `DataSource` given by the application is used as is; in the Vidocq runtime the container passes its own (`vidocq-runtime-mansart-pool-extension`, P9). A driver named by `jakarta.persistence.jdbc.driver` that `DriverManager` cannot see is used unpooled, with a warning. **Amended 2026-11-11** (Vidocq/noether#45, audit finding F7, accepted by the maintainer): the pool is no longer in the core, so a Jakarta EE server or Quarkus deployment no longer carries an unused one. `noether-jpa-core` has no Mansart dependency; it `uses io.vidocq.jakartaee.noether.jpa.core.spi.ConnectionPoolFactory` and finds one with `ServiceLoader` (its module layer, then the unit's class loader). `noether-jpa-pool-mansart` provides it with `mansart-pool`; on the module path its jar is enough (service binding). Without a provider, each transaction opens its own connection, as with `io.vidocq.jakartaee.noether.jpa.pool=false`, and one `INFO` line names the module to add. The `io.vidocq.jakartaee.noether.jpa.pool*` properties and the messages of invalid settings are unchanged. | Decided, amended |
 
 ## Out of Scope
 

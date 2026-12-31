@@ -8,6 +8,6 @@
     <!-- The two-container test builds its containers by hand (disableDiscovery): keep its beans out
          of the default discovery that WeldPortabilityTest relies on. -->
     <scan>
-        <exclude name="io.vidocq.dirac.it.weld.twocontainers.**"/>
+        <exclude name="io.vidocq.microprofile.dirac.it.weld.twocontainers.**"/>
     </scan>
 </beans>

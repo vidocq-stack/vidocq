@@ -77,19 +77,19 @@ Stack assembled by the runner:
 | `dirac-api` + `dirac-core` + `dirac-cdi-vauban` + `dirac-rest`
 
 | CDI container
-| Vauban (`io.vidocq.vauban.core`) embedded
+| Vauban (`io.vidocq.jakartaee.vauban.core`) embedded
 
 | Arquillian container
 | Dirac container that deploys the archive and exposes `/metrics` via Cassini + Chappe
 
 | HTTP transport
-| Chappe (`io.vidocq.chappe.http`)
+| Chappe (`io.vidocq.transport.chappe.http`)
 
 | Test framework
 | JUnit 4 + Arquillian (`surefire-junit4` provider) — the MP Metrics api-tck is JUnit-based, not TestNG
 |===
 
-Arquillian configuration in `dirac-tck/src/test/resources/arquillian.xml`. Current smoke test: `dirac-tck/src/test/java/io/vidocq/dirac/tck/DiracTckSmokeTest.java`.
+Arquillian configuration in `dirac-tck/src/test/resources/arquillian.xml`. Current smoke test: `dirac-tck/src/test/java/io/vidocq/microprofile/dirac/tck/DiracTckSmokeTest.java`.
 
 == jlink smoke (M9)
 

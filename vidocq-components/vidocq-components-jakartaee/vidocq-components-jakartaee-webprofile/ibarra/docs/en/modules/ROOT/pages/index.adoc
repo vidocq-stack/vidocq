@@ -25,7 +25,7 @@ The name is a nod to Cervantes, the MicroProfile JWT brick of the ecosystem. And
 | Implemented spec | {spec-pages-4-0}[Jakarta Pages 4.0]
 | Repo | {repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/ibarra
 | Java | 25 (LTS)
-| Java modules | `io.vidocq.ibarra.api`, `io.vidocq.ibarra.core`, `io.vidocq.ibarra.compiler`, `io.vidocq.ibarra.foy` — see xref:internals.adoc[Internals]
+| Java modules | `io.vidocq.jakartaee.ibarra.api`, `io.vidocq.jakartaee.ibarra.core`, `io.vidocq.jakartaee.ibarra.compiler`, `io.vidocq.jakartaee.ibarra.foy` — see xref:internals.adoc[Internals]
 | Runtime dependencies | None beyond `jakarta.servlet.jsp` (which brings `jakarta.servlet` and `jakarta.el`)
 | Status | Released since 0.4.0-RC1; not certified. The state of each milestone is in `PLAN.md`
 | Official TCK | 682/682 methods of the official Pages 4.0.0 TCK (milestone I8); not a certification — see xref:tck.adoc[TCK status]

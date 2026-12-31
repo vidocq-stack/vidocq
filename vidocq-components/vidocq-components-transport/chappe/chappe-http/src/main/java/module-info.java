@@ -20,33 +20,33 @@
 /**
  * Implementation of the HTTP/1.1 (RFC 9112) and HTTP/2 (RFC 9113) protocols.
  */
-module io.vidocq.chappe.http {
-    requires io.vidocq.chappe.api;
+module io.vidocq.transport.chappe.http {
+    requires io.vidocq.transport.chappe.api;
 
     // The transport has no public API in 1.x (#685): its classes (HttpConnection, HttpRequestImpl, SslHandler, the
     // HTTP/2 connection, stream, framing and HPACK) change freely, and only Chappe's own modules read them: the
     // server of chappe-core, the HTTP/2 protocol of chappe-grpc, the gRPC client, which frames HTTP/2 itself, and the
     // WebSocket client, which opens its connections with ClientTransport.
-    exports io.vidocq.chappe.http to
-            io.vidocq.chappe.core,
-            io.vidocq.chappe.grpc,
-            io.vidocq.chappe.websocket;
-    exports io.vidocq.chappe.http.h2 to
-            io.vidocq.chappe.core,
-            io.vidocq.chappe.grpc,
-            io.vidocq.chappe.grpc.client;
+    exports io.vidocq.transport.chappe.http to
+            io.vidocq.transport.chappe.core,
+            io.vidocq.transport.chappe.grpc,
+            io.vidocq.transport.chappe.websocket;
+    exports io.vidocq.transport.chappe.http.h2 to
+            io.vidocq.transport.chappe.core,
+            io.vidocq.transport.chappe.grpc,
+            io.vidocq.transport.chappe.grpc.client;
 
     // What the server of chappe-core shares between its connections, for it alone, and what the packages of this
     // module share (HostSyntax, RequestTargets); the HTTP/2 field syntax, which the gRPC client checks responses with.
-    exports io.vidocq.chappe.http.internal to
-            io.vidocq.chappe.core,
-            io.vidocq.chappe.grpc,
-            io.vidocq.chappe.grpc.client,
-            io.vidocq.chappe.websocket;
+    exports io.vidocq.transport.chappe.http.internal to
+            io.vidocq.transport.chappe.core,
+            io.vidocq.transport.chappe.grpc,
+            io.vidocq.transport.chappe.grpc.client,
+            io.vidocq.transport.chappe.websocket;
 
     // How a protocol module takes a connection or a stream over (Router.Builder#add, Takeover): for Chappe's protocol
     // modules only, not a public API.
-    exports io.vidocq.chappe.http.takeover to
-            io.vidocq.chappe.grpc,
-            io.vidocq.chappe.websocket;
+    exports io.vidocq.transport.chappe.http.takeover to
+            io.vidocq.transport.chappe.grpc,
+            io.vidocq.transport.chappe.websocket;
 }

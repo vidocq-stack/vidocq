@@ -78,7 +78,7 @@ class TrampolineLaunchProcessTest {
         Run run = launch();
 
         assertEquals(0, run.exitCode(), run.output());
-        assertTrue(run.output().contains("TOOL-PROVIDERS 2 io.vidocq.vauban.classloader.VaubanClassLoader"),
+        assertTrue(run.output().contains("TOOL-PROVIDERS 2 io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader"),
                 run.output());
         assertTrue(run.output().contains("[" + StartupAnomalies.MODULES_TWICE + "] 1 application module is in the"
                 + " boot layer and in the application layer: acme.app."), run.output());

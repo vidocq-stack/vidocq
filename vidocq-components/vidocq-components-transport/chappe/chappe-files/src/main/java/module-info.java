@@ -20,8 +20,8 @@
 /**
  * Static files for Chappe: {@code StaticFileHandler}, a plain handler a router routes or mounts.
  */
-module io.vidocq.chappe.files {
-    requires transitive io.vidocq.chappe.api;
+module io.vidocq.transport.chappe.files {
+    requires transitive io.vidocq.transport.chappe.api;
 
-    exports io.vidocq.chappe.files;
+    exports io.vidocq.transport.chappe.files;
 }

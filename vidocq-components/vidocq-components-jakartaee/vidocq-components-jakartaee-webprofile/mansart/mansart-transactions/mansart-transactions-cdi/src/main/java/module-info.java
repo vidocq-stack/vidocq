@@ -25,24 +25,24 @@
  * scope.
  *
  * <p>Wired via the CDI 4.1 BuildCompatibleExtension API
- * ({@link io.vidocq.mansart.transactions.cdi.MansartTransactionsExtension}).
+ * ({@link io.vidocq.jakartaee.mansart.transactions.cdi.MansartTransactionsExtension}).
  * The {@link jakarta.transaction.TransactionScoped} scope is registered using
  * {@code MetaAnnotations.addContext(scope, isNormal, contextClass)} which Vauban (and any
  * CDI 4.1-compliant container) honours natively.
  */
-module io.vidocq.mansart.transactions.cdi {
-    requires transitive io.vidocq.mansart.transactions.core;
+module io.vidocq.jakartaee.mansart.transactions.cdi {
+    requires transitive io.vidocq.jakartaee.mansart.transactions.core;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.interceptor;
     requires jakarta.annotation;
     // Required at runtime under any CDI container, not only Vauban: the build weaves a
-    // `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped
+    // `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped
     // MansartTransactionsProducer, so its class cannot be loaded without this module. It also
     // supplies the VaubanComponentProvider service type.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
 
-    exports io.vidocq.mansart.transactions.cdi;
+    exports io.vidocq.jakartaee.mansart.transactions.cdi;
 
     // No `opens`: the producer, the @TransactionScoped context AND the six @Transactional interceptors
     // are all instantiated and field-injected in-module by the APT-generated _VaubanComponents provider
@@ -52,9 +52,9 @@ module io.vidocq.mansart.transactions.cdi {
     // In-module instantiation, field injection and producer invocation of this package's beans (the
     // six @Transactional interceptors, the TM/UT/TSR producer and the @TransactionScoped context),
     // generated as _VaubanComponents — APT-generated, inert under Weld.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.mansart.transactions.cdi._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.mansart.transactions.cdi._VaubanComponents;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.mansart.transactions.cdi.MansartTransactionsExtension;
+            with io.vidocq.jakartaee.mansart.transactions.cdi.MansartTransactionsExtension;
 }

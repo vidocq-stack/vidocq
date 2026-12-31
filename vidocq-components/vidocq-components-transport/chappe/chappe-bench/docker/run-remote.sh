@@ -49,10 +49,10 @@ docker --context "$CONTEXT" build \
 
 case "$TARGET" in
     jmh)
-        MAIN_CLASS="io.vidocq.chappe.bench.OptimizationsRunner"
+        MAIN_CLASS="io.vidocq.transport.chappe.bench.OptimizationsRunner"
         ;;
     compare)
-        MAIN_CLASS="io.vidocq.chappe.bench.ServerComparison"
+        MAIN_CLASS="io.vidocq.transport.chappe.bench.ServerComparison"
         ;;
     custom)
         MAIN_CLASS="${2:?Usage: run-remote.sh custom <fully.qualified.MainClass>}"

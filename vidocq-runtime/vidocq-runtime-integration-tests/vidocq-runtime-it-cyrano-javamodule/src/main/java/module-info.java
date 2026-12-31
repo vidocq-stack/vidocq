@@ -25,7 +25,7 @@
 module io.vidocq.runtime.it.cyranojavamodule {
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.microprofile.cyrano;
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
 
     exports io.vidocq.runtime.it.cyranojavamodule;
 
@@ -33,9 +33,9 @@ module io.vidocq.runtime.it.cyranojavamodule {
     // (Vauban), and the proxy of GreetingClient (cyrano-processor, through the Rest Client codegen
     // bundle), so the module opens nothing. The test boots the runtime without the application
     // layer that `Vidocq.run` creates, so the module declares the providers itself.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.cyranojavamodule._VaubanComponents;
-    provides io.vidocq.cyrano.spi.gen.ClientProxyFactory
+    provides io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory
             with io.vidocq.runtime.it.cyranojavamodule.GreetingClient$$CyranoClient.Factory,
                  io.vidocq.runtime.it.cyranojavamodule.TracedClient$$CyranoClient.Factory;
 }

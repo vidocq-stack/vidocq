@@ -48,6 +48,6 @@ To leave the Swagger UI out of production, do not add the extension: no key turn
 
 * *The MicroProfile OpenAPI API*, for your code: do not declare it.
 * *The Jakarta REST API*, which Grimm leaves to the runtime: an application with OpenAPI and without Cassini starts.
-* [[grimm-named-module]]*Grimm as a named Java module*, `io.vidocq.grimm.cdi.vauban`, which a packaged application needs to find Grimm's beans.
+* [[grimm-named-module]]*Grimm as a named Java module*, `io.vidocq.microprofile.grimm.cdi.vauban`, which a packaged application needs to find Grimm's beans.
 
 The MicroProfile Config implementation is the Config extension, `config-ravel`, which `vidocq extension add` writes too.

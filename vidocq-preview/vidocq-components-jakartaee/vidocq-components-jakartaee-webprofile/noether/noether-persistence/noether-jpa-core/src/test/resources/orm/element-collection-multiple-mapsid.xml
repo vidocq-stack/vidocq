@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementParent"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementParent"
       name="MapsIdElementParent" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"><generated-value strategy="IDENTITY"/></id>
       <basic name="name"/>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsOwner"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsOwner"
       name="MultiMapsOwner" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"/>
@@ -19,7 +19,7 @@
       </element-collection>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsTarget"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsTarget"
       name="MultiMapsTarget" access="FIELD" metadata-complete="true">
     <attributes>
       <embedded-id name="id"/>
@@ -33,7 +33,7 @@
       </many-to-one>
     </attributes>
   </entity>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsValue"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsValue"
       access="FIELD" metadata-complete="true">
     <attributes>
       <basic name="label"/>
@@ -44,7 +44,7 @@
       </many-to-one>
     </attributes>
   </embeddable>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsKey"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MultiMapsKey"
       access="FIELD" metadata-complete="true">
     <attributes>
       <basic name="sourceId"/>

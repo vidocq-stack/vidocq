@@ -19,9 +19,9 @@
  */
 module acme.ledger {
     requires transitive jakarta.persistence;
-    requires io.vidocq.noether.jpa.core;
+    requires io.vidocq.jakartaee.noether.jpa.core;
 
     exports acme.ledger;
 
-    provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with acme.ledger._NoetherJpaAccess;
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider with acme.ledger._NoetherJpaAccess;
 }

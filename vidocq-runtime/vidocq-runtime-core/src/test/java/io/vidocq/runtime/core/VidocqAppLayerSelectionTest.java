@@ -44,9 +44,9 @@ class VidocqAppLayerSelectionTest {
     @Test
     @DisplayName("a CDI-agnostic library the application reads moves with it; a runtime brick and what it reads stay")
     void cdiAgnosticLibrariesMoveRuntimeBricksStay(@TempDir Path dir) throws Exception {
-        var app = TestModules.explodedModule(dir, "acme.app", List.of("acme.pricing", "io.vidocq.cassini.fake"), "acme.app.Main");
+        var app = TestModules.explodedModule(dir, "acme.app", List.of("acme.pricing", "io.vidocq.jakartaee.cassini.fake"), "acme.app.Main");
         var pricing = TestModules.explodedModule(dir, "acme.pricing", List.of(), "acme.pricing.Price");
-        var brick = TestModules.explodedModule(dir, "io.vidocq.cassini.fake", List.of("acme.codec"), "io.vidocq.cassini.fake.Rest");
+        var brick = TestModules.explodedModule(dir, "io.vidocq.jakartaee.cassini.fake", List.of("acme.codec"), "io.vidocq.jakartaee.cassini.fake.Rest");
         var codec = TestModules.explodedModule(dir, "acme.codec", List.of(), "acme.codec.Codec");
 
         var config = ModuleLayer.boot().configuration().resolve(
@@ -54,16 +54,16 @@ class VidocqAppLayerSelectionTest {
 
         assertEquals(Set.of(real(app), real(pricing)), relayered(VidocqAppLayer.applicationPaths(config, "acme.app")),
                 "acme.pricing carries no beans list, but only the application reads it: it moves, so its proxies "
-                        + "can be placed. io.vidocq.cassini.fake is a runtime brick and stays; acme.codec is read by "
+                        + "can be placed. io.vidocq.jakartaee.cassini.fake is a runtime brick and stays; acme.codec is read by "
                         + "the brick and stays with it");
     }
 
     @Test
     @DisplayName("Noether Persistence is a runtime brick: it stays even when the application reads it without the extension")
     void noetherStaysWithTheRuntimeBricks(@TempDir Path dir) throws Exception {
-        var app = TestModules.explodedModule(dir, "acme.app", List.of("io.vidocq.noether.jpa.core"), "acme.app.Main");
-        var noether = TestModules.explodedModule(dir, "io.vidocq.noether.jpa.core", List.of(),
-                "io.vidocq.noether.jpa.core.NoetherPersistenceProvider");
+        var app = TestModules.explodedModule(dir, "acme.app", List.of("io.vidocq.jakartaee.noether.jpa.core"), "acme.app.Main");
+        var noether = TestModules.explodedModule(dir, "io.vidocq.jakartaee.noether.jpa.core", List.of(),
+                "io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider");
 
         var config = ModuleLayer.boot().configuration().resolve(
                 ModuleFinder.of(app, noether), ModuleFinder.of(), Set.of("acme.app"));
@@ -94,14 +94,14 @@ class VidocqAppLayerSelectionTest {
     @Test
     @DisplayName("the caller's module moves even when its name falls under a runtime prefix, and what it reads moves too")
     void theCallerAlwaysMoves(@TempDir Path dir) throws Exception {
-        var app = TestModules.explodedModule(dir, "io.vidocq.cassini.demo", List.of("acme.pricing"), "io.vidocq.cassini.demo.Main");
+        var app = TestModules.explodedModule(dir, "io.vidocq.jakartaee.cassini.demo", List.of("acme.pricing"), "io.vidocq.jakartaee.cassini.demo.Main");
         var pricing = TestModules.explodedModule(dir, "acme.pricing", List.of(), "acme.pricing.Price");
 
         var config = ModuleLayer.boot().configuration().resolve(
-                ModuleFinder.of(app, pricing), ModuleFinder.of(), Set.of("io.vidocq.cassini.demo"));
+                ModuleFinder.of(app, pricing), ModuleFinder.of(), Set.of("io.vidocq.jakartaee.cassini.demo"));
 
         assertEquals(Set.of(real(app), real(pricing)),
-                relayered(VidocqAppLayer.applicationPaths(config, "io.vidocq.cassini.demo")),
+                relayered(VidocqAppLayer.applicationPaths(config, "io.vidocq.jakartaee.cassini.demo")),
                 "the caller is the application: a runtime prefix must not keep it, nor, through it, what it reads");
     }
 

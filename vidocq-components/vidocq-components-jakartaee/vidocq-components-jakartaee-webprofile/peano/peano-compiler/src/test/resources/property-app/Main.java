@@ -106,8 +106,8 @@ public class Main {
     }
     static void check(boolean condition,String message) { if (!condition) throw new AssertionError(message); }
     public static void main(String[] args) throws Exception {
-        check(ModuleLayer.boot().findModule("io.vidocq.peano.core").isEmpty()
-                && ModuleLayer.boot().findModule("io.vidocq.peano.compiler").isEmpty(),"Build modules resolved");
+        check(ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.core").isEmpty()
+                && ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.compiler").isEmpty(),"Build modules resolved");
         var context=new Context();
         var child=new HashMap<String,Object>(); child.put("value",null);
         var bean=new HashMap<String,Object>(); bean.put("value",7L); bean.put("child",child);

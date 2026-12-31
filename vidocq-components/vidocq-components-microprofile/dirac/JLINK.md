@@ -15,7 +15,7 @@ Run from the Dirac folder (`vidocq-components/vidocq-components-microprofile/dir
 - `run-jlink-smoke.sh`
   - installs `dirac-mp-metrics-api` + `dirac-api` + `dirac-core` (`clean install -DskipTests`, into `.tck-repository/` of this folder),
   - validates the modules (`java --validate-modules`),
-  - builds the image `target/dirac-image-smoke` with `--add-modules io.vidocq.dirac.core` (jlink output in `target/jlink-smoke.out`).
+  - builds the image `target/dirac-image-smoke` with `--add-modules io.vidocq.microprofile.dirac.core` (jlink output in `target/jlink-smoke.out`).
 - `run-jlink-smoke-ci.sh`
   - blocking wrapper (propagates errors). No workflow of the monorepo runs it.
 - `run-jlink-smoke-m92.sh`

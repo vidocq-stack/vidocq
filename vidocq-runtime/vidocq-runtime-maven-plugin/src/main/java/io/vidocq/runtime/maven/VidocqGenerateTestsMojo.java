@@ -94,7 +94,7 @@ public class VidocqGenerateTestsMojo extends AbstractMojo {
             return;
         }
         if (!freezeExtensions) {
-            io.vidocq.vauban.core.extensions.FrozenExtensions.delete(testClasses);
+            io.vidocq.jakartaee.vauban.core.extensions.FrozenExtensions.delete(testClasses);
             return;
         }
         List<Path> deployment = new ArrayList<>();

@@ -19,14 +19,14 @@
  */
 module io.vidocq.runtime.it.bodonijstl {
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.bodoni;
+    requires io.vidocq.runtime.extensions.jakartaee.bodoni;
     // Read by the generated servlet factory and bean provider.
-    requires io.vidocq.foy.api;
+    requires io.vidocq.jakartaee.foy.api;
 
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the servlet factory and the bean provider itself; vidocq:generate adds the page index.
-    provides io.vidocq.foy.spi.gen.WebComponent with
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent with
             io.vidocq.runtime.it.bodonijstl.GreetServlet$$FoyComponent;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.bodonijstl._VaubanComponents;
 }

@@ -80,30 +80,30 @@ dirac-examples       ← Standalone and vidocq-mps usage examples
 ```
 
 **Current actual state:** M1 to M8 are complete (M8: official TCK 127/127, see `TCK.md`). Production classes already present include
-`io.vidocq.dirac.api.DiracException`, `io.vidocq.dirac.internal.CounterImpl`,
-`io.vidocq.dirac.internal.MetricRegistryImpl`, `io.vidocq.dirac.internal.GaugeImpl`,
-`io.vidocq.dirac.internal.HistogramImpl`, `io.vidocq.dirac.internal.TimerImpl`,
-`io.vidocq.dirac.internal.BaseMetricsRegistrar`,
-`io.vidocq.dirac.internal.OpenMetricsFormatter`,
-`io.vidocq.dirac.internal.JsonMetricsFormatter`,
-`io.vidocq.dirac.api.TimerSnapshot`,
-`io.vidocq.dirac.cdi.internal.DiracExtension` (validation/resolution of `@Gauge`),
-`io.vidocq.dirac.cdi.internal.MetricRegistryProducerBean`,
-`io.vidocq.dirac.cdi.internal.CountedInterceptor`,
-`io.vidocq.dirac.cdi.internal.GaugeRegistrationBean`, and
-`io.vidocq.dirac.cdi.internal.TimedInterceptor`,
-`io.vidocq.dirac.rest.MetricsEndpoint` (placeholder), as well as the benchmark
-`io.vidocq.dirac.bench.M4TimerBenchmarks`.
+`io.vidocq.microprofile.dirac.api.DiracException`, `io.vidocq.microprofile.dirac.internal.CounterImpl`,
+`io.vidocq.microprofile.dirac.internal.MetricRegistryImpl`, `io.vidocq.microprofile.dirac.internal.GaugeImpl`,
+`io.vidocq.microprofile.dirac.internal.HistogramImpl`, `io.vidocq.microprofile.dirac.internal.TimerImpl`,
+`io.vidocq.microprofile.dirac.internal.BaseMetricsRegistrar`,
+`io.vidocq.microprofile.dirac.internal.OpenMetricsFormatter`,
+`io.vidocq.microprofile.dirac.internal.JsonMetricsFormatter`,
+`io.vidocq.microprofile.dirac.api.TimerSnapshot`,
+`io.vidocq.microprofile.dirac.cdi.internal.DiracExtension` (validation/resolution of `@Gauge`),
+`io.vidocq.microprofile.dirac.cdi.internal.MetricRegistryProducerBean`,
+`io.vidocq.microprofile.dirac.cdi.internal.CountedInterceptor`,
+`io.vidocq.microprofile.dirac.cdi.internal.GaugeRegistrationBean`, and
+`io.vidocq.microprofile.dirac.cdi.internal.TimedInterceptor`,
+`io.vidocq.microprofile.dirac.rest.MetricsEndpoint` (placeholder), as well as the benchmark
+`io.vidocq.microprofile.dirac.bench.M4TimerBenchmarks`.
 
 Concrete API note: the `microprofile-metrics-api:5.1.1` JAR used here does not expose
 the annotation `org.eclipse.microprofile.metrics.annotation.Histogram`; the CDI part of M3
 depending on this annotation is therefore blocked until this point is resolved.
 
 A CDI integration test `@Counted` with embedded Vauban is present in
-`dirac-cdi-vauban/src/test/java/io/vidocq/dirac/cdi/internal/CountedInterceptorCdiIntegrationTest.java`.
+`dirac-cdi-vauban/src/test/java/io/vidocq/microprofile/dirac/cdi/internal/CountedInterceptorCdiIntegrationTest.java`.
 
-The packages actually present on the production side are `io.vidocq.dirac.api`,
-`io.vidocq.dirac.internal`, `io.vidocq.dirac.cdi.internal`, and `io.vidocq.dirac.rest`.
+The packages actually present on the production side are `io.vidocq.microprofile.dirac.api`,
+`io.vidocq.microprofile.dirac.internal`, `io.vidocq.microprofile.dirac.cdi.internal`, and `io.vidocq.microprofile.dirac.rest`.
 
 **Fundamental separation:** `dirac-core` contains the data structures and metric registrations
 (pure logic, thread-safe via `LongAdder`, `AtomicReference`, nanoTime). `dirac-cdi-vauban`
@@ -150,11 +150,11 @@ delegates to `ctx.proceed()`.
   `dirac-examples` and `dirac-mp-metrics-api` have a `module-info.java` under `src/main/java/`;
   `dirac-bench` has none.
 - **Packages**:
-  - `io.vidocq.dirac.api.*` — stable public SPI (MetricRegistryProducer, DiracContext, Snapshot)
-  - `io.vidocq.dirac.internal.*` — internal code, not exported (implementations, formatter)
-  - `io.vidocq.dirac.cdi.*` — CDI integration (interceptors, BCE, producers)
-  - `io.vidocq.dirac.rest.*` — JAX-RS endpoint (optional)
-- **Maven groupId**: `io.vidocq.dirac`
+  - `io.vidocq.microprofile.dirac.api.*` — stable public SPI (MetricRegistryProducer, DiracContext, Snapshot)
+  - `io.vidocq.microprofile.dirac.internal.*` — internal code, not exported (implementations, formatter)
+  - `io.vidocq.microprofile.dirac.cdi.*` — CDI integration (interceptors, BCE, producers)
+  - `io.vidocq.microprofile.dirac.rest.*` — JAX-RS endpoint (optional)
+- **Maven groupId**: `io.vidocq.microprofile.dirac`
 - **Records**: prefer immutable records for `MetricID`, `Tag`, `HistogramSnapshot`,
   `TimerSnapshot`, `GaugeConfig`, `TimerConfig`, `HistogramConfig`
 - **Sealed interfaces**: `Metric` remains the root interface; `Counter`, `Gauge<T>`,
@@ -201,7 +201,7 @@ delegates to `ctx.proceed()`.
   CDI container in the test JVM (`VaubanDiracTckBootstrap`); no HTTP server is involved
 - TCK artifact: `org.eclipse.microprofile.metrics:microprofile-metrics-api-tck:5.1.1`
 - Configuration: `dirac-tck/src/test/resources/arquillian.xml` (qualifier `dirac`)
-- Smoke test (default `smoke` profile): `dirac-tck/src/test/java/io/vidocq/dirac/tck/DiracTckSmokeTest.java`
+- Smoke test (default `smoke` profile): `dirac-tck/src/test/java/io/vidocq/microprofile/dirac/tck/DiracTckSmokeTest.java`
 - Score: **127/127 PASS**; status, runner architecture and CI in `TCK.md`. A pull request runs no TCK: the
   `TCK nightly` workflow of the monorepo runs it (`ci.tck.command` of `pom.xml`)
 
@@ -295,7 +295,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

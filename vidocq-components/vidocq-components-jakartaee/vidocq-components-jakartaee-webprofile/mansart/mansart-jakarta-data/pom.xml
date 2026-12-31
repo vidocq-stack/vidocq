@@ -3,13 +3,13 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.mansart</groupId>
+        <groupId>io.vidocq.jakartaee.mansart</groupId>
         <artifactId>mansart-root</artifactId>
         <version>0.6.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-jakarta-data</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -116,37 +116,37 @@
             </dependency>
 
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-dialect-spi</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-processor</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-maven-plugin</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-cdi</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-dialect-h2</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-data-dialect-postgresql</artifactId>
                 <version>${project.version}</version>
             </dependency>

@@ -60,7 +60,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The enriched copy of a jar a brick processed: its output merged in, declared, and the copy stamped with it. */
 class EnrichedJarsBrickTest {
 
-    static final String WEB = "io.vidocq.foy.spi.WebComponent";
+    static final String WEB = "io.vidocq.jakartaee.foy.spi.WebComponent";
     static final String WEB_FILE = "META-INF/services/" + WEB;
     static final String INDEX = "META-INF/vidocq/class-index.list";
     static final Set<String> MERGED = Set.of(WEB_FILE, INDEX);
@@ -82,7 +82,7 @@ class EnrichedJarsBrickTest {
     }
 
     static final UnaryOperator<Set<String>> MODULES = modules(Map.of(
-            "io.vidocq.foy.spi", "io.vidocq.foy",
+            "io.vidocq.jakartaee.foy.spi", "io.vidocq.jakartaee.foy",
             "org.dep.api", "org.dep",
             "java.lang", "java.base"));
 
@@ -210,7 +210,7 @@ class EnrichedJarsBrickTest {
                 .filter(p -> p.service().equals(WEB)).findFirst().orElseThrow().providers());
         Set<String> requires = md.requires().stream().map(ModuleDescriptor.Requires::name)
                 .collect(Collectors.toSet());
-        assertTrue(requires.contains("io.vidocq.foy"), requires.toString());
+        assertTrue(requires.contains("io.vidocq.jakartaee.foy"), requires.toString());
         assertFalse(requires.contains("org.dep"), "never itself");
         assertEquals(1, md.requires().stream().filter(r -> r.name().equals("java.base")).count());
         assertEquals("Foy", manifestOf(copy).getValue("Vidocq-Enriched-By"));
@@ -264,7 +264,7 @@ class EnrichedJarsBrickTest {
         assertEquals(List.of("org.dep.Servlet$$FoyComponent"), md.provides().stream()
                 .filter(p -> p.service().equals(WEB)).findFirst().orElseThrow().providers(),
                 "the versioned descriptor the JDK reads declares the generated provider");
-        assertTrue(md.requires().stream().anyMatch(r -> r.name().equals("io.vidocq.foy")), md::toString);
+        assertTrue(md.requires().stream().anyMatch(r -> r.name().equals("io.vidocq.jakartaee.foy")), md::toString);
         assertFalse(ScanSelection.inspect(lib).automatic(), "the selection does not take it for automatic");
     }
 
@@ -282,7 +282,7 @@ class EnrichedJarsBrickTest {
 
         Set<String> requires = descriptorOf(EnrichedJars.resolve(build, lib)).requires().stream()
                 .map(ModuleDescriptor.Requires::name).collect(Collectors.toSet());
-        assertFalse(requires.contains("io.vidocq.foy"), "only a copy a brick processed requires for it: " + requires);
+        assertFalse(requires.contains("io.vidocq.jakartaee.foy"), "only a copy a brick processed requires for it: " + requires);
     }
 
     @Test

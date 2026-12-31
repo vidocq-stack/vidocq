@@ -24,10 +24,10 @@
  * {@link jakarta.transaction.TransactionSynchronizationRegistry} bound to the current virtual
  * thread via {@link java.lang.ScopedValue}. 2PC + recovery come later.
  */
-module io.vidocq.mansart.transactions.core {
-    requires transitive io.vidocq.mansart.transactions.api;
+module io.vidocq.jakartaee.mansart.transactions.core {
+    requires transitive io.vidocq.jakartaee.mansart.transactions.api;
     // javax.transaction.xa.XAResource is on the Transaction interface — needed at compile time.
     requires java.transaction.xa;
 
-    exports io.vidocq.mansart.transactions.core;
+    exports io.vidocq.jakartaee.mansart.transactions.core;
 }

@@ -748,7 +748,7 @@ vidocq.chappe.listener.management.port=9990
 vidocq.http.mount.health.type=restful
 vidocq.http.mount.health.path=/health
 vidocq.http.mount.health.strip-prefix=false
-vidocq.http.mount.health.include-packages=io.vidocq.knock
+vidocq.http.mount.health.include-packages=io.vidocq.microprofile.knock
 vidocq.http.mount.health.listener=management
 ----
 
@@ -906,7 +906,7 @@ pom shows
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                 <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
                 <version>${vidocq.version}</version>
             </path>
@@ -1121,7 +1121,7 @@ vidocq.http.mount.web.path=/shop
 # the REST resources, not the probes of Knock
 vidocq.http.mount.api.type=restful
 vidocq.http.mount.api.path=/shop/api
-vidocq.http.mount.api.exclude-packages=io.vidocq.knock
+vidocq.http.mount.api.exclude-packages=io.vidocq.microprofile.knock
 ----
 
 The test of the sample asks `/shop/api/orders` (200) and `/api/orders` (404), and `/shop/admin/whoami`, a servlet.
@@ -1454,7 +1454,7 @@ Standard Jakarta REST code moves as is. The APIs of RESTEasy do not.
 | The standard `EntityPart` of Jakarta REST 4.0.
 
 | `ResteasyClient`, `ResteasyWebTarget`
-| The standard client, `ClientBuilder.newClient()`, from `io.vidocq.cassini:cassini-client`; or a MicroProfile REST
+| The standard client, `ClientBuilder.newClient()`, from `io.vidocq.jakartaee.cassini:cassini-client`; or a MicroProfile REST
 Client interface with `rest-client-cyrano`.
 
 | `org.jboss.resteasy.annotations.*` (`@Form`, `@Query`, `@GZIP`, ...)

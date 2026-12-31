@@ -24,7 +24,7 @@ The runner calls `../install-tck.sh` which:
    it against the SHA-256 Eclipse publishes next to it (pinned in the script);
 2. unpacks into `mansart-transactions/.tck-cache/transactions-tck/`;
 3. installs `lib/jtatck.jar` under `jakarta.transaction:jakarta.transaction-tck:2.0.1`;
-4. installs harness auxiliary jars (`tsharness.jar`, `sigtest.jar`, `javatest.jar`) under `io.vidocq.mansart:mansart-tck-*`.
+4. installs harness auxiliary jars (`tsharness.jar`, `sigtest.jar`, `javatest.jar`) under `io.vidocq.jakartaee.mansart:mansart-tck-*`.
 
 The jars go into the local repository the runner reads: `.tck-repository/` in the Mansart folder
 (`TCK_LOCAL_REPOSITORY` moves it, for the install and the run alike), with

@@ -27,7 +27,7 @@
  *
  * <p>The integration is 100% based on standard SPIs:</p>
  * <ul>
- *   <li>CDI 4.1 BuildCompatibleExtension of {@code io.vidocq.heisenberg.cdi.internal}
+ *   <li>CDI 4.1 BuildCompatibleExtension of {@code io.vidocq.microprofile.heisenberg.cdi.internal}
  *       ({@code HeisenbergExtension}) — discovers {@code @Retry}, {@code @Timeout},
  *       {@code @CircuitBreaker}, {@code @Bulkhead}, {@code @Fallback} and
  *       {@code @Asynchronous} and registers the fault-tolerance interceptors + state
@@ -49,9 +49,9 @@ module io.vidocq.runtime.extensions.microprofile.heisenberg {
     // Heisenberg modules — transitively re-exposed so consuming apps can use the fault-tolerance
     // annotations without manually declaring requires on Heisenberg.
     requires transitive microprofile.fault.tolerance.api;
-    requires transitive io.vidocq.heisenberg.api;
-    requires transitive io.vidocq.heisenberg.core;
-    requires transitive io.vidocq.heisenberg.cdi.vauban;
+    requires transitive io.vidocq.microprofile.heisenberg.api;
+    requires transitive io.vidocq.microprofile.heisenberg.core;
+    requires transitive io.vidocq.microprofile.heisenberg.cdi.vauban;
 
     requires jakarta.cdi;
 }

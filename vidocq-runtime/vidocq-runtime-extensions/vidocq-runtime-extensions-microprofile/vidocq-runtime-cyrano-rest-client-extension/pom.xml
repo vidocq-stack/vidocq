@@ -16,15 +16,15 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-cdi-vauban</artifactId>
         </dependency>
 
@@ -53,7 +53,7 @@
              picks the implementation: Champollion, as the Health extension does for JSON-P. Without
              it, an application with the Rest Client and no REST server has no JSON-B provider. -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>${champollion.version}</version>
             <scope>runtime</scope>
@@ -68,7 +68,7 @@
              requires it transitively for an application's @ConfigProperty. The application declares the
              implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>

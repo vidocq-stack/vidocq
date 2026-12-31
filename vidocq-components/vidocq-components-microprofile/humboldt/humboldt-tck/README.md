@@ -31,7 +31,7 @@ Eclipse TCK against the Humboldt implementation.
 - **`@WithSpan` aliasing**: the TCK uses
   `io.opentelemetry.instrumentation.annotations.WithSpan` — our Humboldt
   interceptor must also intercept this official annotation (in addition to
-  our `io.vidocq.humboldt.cdi.WithSpan`).
+  our `io.vidocq.microprofile.humboldt.cdi.WithSpan`).
 - **`InMemorySpanExporterProvider` SPI**: the TCK imports its own version
   via `META-INF/services/io.opentelemetry.sdk.autoconfigure.spi.SdkTracerProviderConfigurer`
   (to be verified) — `humboldt-runtime` will need to honor this contract.
@@ -66,9 +66,9 @@ humboldt-tck/
 ├── pom.xml                                      # in-reactor module (profile `tck`)
 ├── README.md                                    # this file
 ├── src/
-│   ├── main/java/io/vidocq/humboldt/tck/        # possible M7b extensions
+│   ├── main/java/io/vidocq/microprofile/humboldt/tck/        # possible M7b extensions
 │   └── test/
-│       ├── java/io/vidocq/humboldt/tck/
+│       ├── java/io/vidocq/microprofile/humboldt/tck/
 │       │   └── HumboldtTckSmokeTest.java        # autonomous smoke, without container
 │       └── resources/
 │           ├── arquillian.xml                   # Arquillian config (M7b)

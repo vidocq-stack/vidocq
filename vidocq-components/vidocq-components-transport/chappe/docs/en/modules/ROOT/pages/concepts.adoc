@@ -138,7 +138,7 @@ HTTP/2 vocabulary (RFC 9113), reused by HTTP/3 (RFC 9114) over a different trans
 | A TCP socket (HTTP/1.1, HTTP/2) or a QUIC stream-set (HTTP/3). One virtual thread per connection.
 
 | **Frame**
-| HTTP/2 transport unit: `HEADERS`, `DATA`, `SETTINGS`, `WINDOW_UPDATE`, `GOAWAY`, `CONTINUATION`, `PING`, `RST_STREAM`, `PRIORITY`. Implemented in `io.vidocq.chappe.http.h2.Http2Frame`.
+| HTTP/2 transport unit: `HEADERS`, `DATA`, `SETTINGS`, `WINDOW_UPDATE`, `GOAWAY`, `CONTINUATION`, `PING`, `RST_STREAM`, `PRIORITY`. Implemented in `io.vidocq.transport.chappe.http.h2.Http2Frame`.
 
 | **Stream**
 | Logical sub-flow multiplexed over an HTTP/2 connection — one request + one response. `Http2Stream` carries the FSM (idle, open, half-closed, closed).

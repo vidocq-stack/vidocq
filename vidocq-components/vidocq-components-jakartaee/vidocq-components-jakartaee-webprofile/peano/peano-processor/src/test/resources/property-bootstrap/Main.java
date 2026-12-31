@@ -23,7 +23,7 @@ import demo.exported.PublicBean;
 
 public final class Main {
     public static void main(String[] args) throws Exception {
-        if (ModuleLayer.boot().findModule("io.vidocq.peano.processor").isPresent()) {
+        if (ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.processor").isPresent()) {
             throw new AssertionError("Processor must not be present at runtime");
         }
         var factory = ExpressionFactory.newInstance();

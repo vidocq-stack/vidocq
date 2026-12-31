@@ -25,12 +25,12 @@
  * <p>The Vauban APT generates {@code TxService$$Intercepted} (build time) plus the in-module
  * {@code _VaubanComponents} provider declared below. The Vauban container instantiates the bean,
  * field-injects it and runs the interception chain through that provider, so this module opens
- * nothing to {@code io.vidocq.vauban.core}. It depends on {@code vauban-core} for real (it boots a
- * container, and the generated subclass references {@code io.vidocq.vauban.core.interceptor.*}).</p>
+ * nothing to {@code io.vidocq.jakartaee.vauban.core}. It depends on {@code vauban-core} for real (it boots a
+ * container, and the generated subclass references {@code io.vidocq.jakartaee.vauban.core.interceptor.*}).</p>
  */
-module io.vidocq.mansart.transactions.moduleit {
-    requires io.vidocq.mansart.transactions.cdi;
-    requires io.vidocq.vauban.core;
+module io.vidocq.jakartaee.mansart.transactions.moduleit {
+    requires io.vidocq.jakartaee.mansart.transactions.cdi;
+    requires io.vidocq.jakartaee.vauban.core;
 
     requires jakarta.transaction;
     requires jakarta.cdi;
@@ -38,10 +38,10 @@ module io.vidocq.mansart.transactions.moduleit {
     requires jakarta.interceptor;
     requires jakarta.annotation;
 
-    exports io.vidocq.mansart.transactions.moduleit;
+    exports io.vidocq.jakartaee.mansart.transactions.moduleit;
 
     // Build-time, in-module instantiation + field injection of the @Transactional fixture bean — so
-    // the container needs no `opens … to io.vidocq.vauban.core`.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.mansart.transactions.moduleit._VaubanComponents;
+    // the container needs no `opens … to io.vidocq.jakartaee.vauban.core`.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.mansart.transactions.moduleit._VaubanComponents;
 }

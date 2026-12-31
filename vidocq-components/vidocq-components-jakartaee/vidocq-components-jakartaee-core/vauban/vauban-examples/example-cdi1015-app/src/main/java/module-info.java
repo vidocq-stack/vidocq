@@ -20,28 +20,28 @@
 /**
  * A CDI SE application, on the module path, with <strong>zero {@code opens}</strong>. It produces
  * {@code PaymentGateway} (a class) and {@code AuditLog} (an interface) from the CDI-agnostic
- * {@code io.vidocq.vauban.example.cdi1015.lib} module — the jakartaee/cdi#1015 case. Vauban's APT
+ * {@code io.vidocq.jakartaee.vauban.example.cdi1015.lib} module — the jakartaee/cdi#1015 case. Vauban's APT
  * has generated the client proxies in <em>this</em> module's package at compile time, so the
  * container resolves everything without any {@code --add-opens} and without runtime reflection. The
  * {@code provides} line hands the container the generated in-module component provider.
  *
  * <p>{@code FraudScreen} (a package-private member) and {@code ReceiptPrinter} (no accessible
  * constructor) need their proxies inside the library's package: {@code Main} re-launches itself in
- * a Vauban layer ({@code io.vidocq.vauban.classloader}), whose loader places them there — still
+ * a Vauban layer ({@code io.vidocq.jakartaee.vauban.classloader}), whose loader places them there — still
  * with zero {@code opens}.
  */
-module io.vidocq.vauban.example.cdi1015.app {
-    requires io.vidocq.vauban.core;
-    requires io.vidocq.vauban.classloader;
-    requires io.vidocq.vauban.example.cdi1015.lib;
+module io.vidocq.jakartaee.vauban.example.cdi1015.app {
+    requires io.vidocq.jakartaee.vauban.core;
+    requires io.vidocq.jakartaee.vauban.classloader;
+    requires io.vidocq.jakartaee.vauban.example.cdi1015.lib;
 
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.interceptor;
     requires jakarta.annotation;
 
-    exports io.vidocq.vauban.example.cdi1015.app;
+    exports io.vidocq.jakartaee.vauban.example.cdi1015.app;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.vauban.example.cdi1015.app._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.vauban.example.cdi1015.app._VaubanComponents;
 }

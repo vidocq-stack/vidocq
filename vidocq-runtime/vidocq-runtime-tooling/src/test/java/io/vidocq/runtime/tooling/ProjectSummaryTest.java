@@ -45,7 +45,7 @@ class ProjectSummaryTest {
                 <artifactId>demo</artifactId>
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
                     </dependency>
                     <dependency>

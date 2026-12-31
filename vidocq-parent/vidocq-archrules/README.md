@@ -54,9 +54,9 @@ or by class (a class entry also covers its nested classes, an annotation on an o
 ```java
 static final ArchRule NO_REFLECTION = VidocqArchRules.noReflection(
         ReflectionExceptions.builder()
-                .inPackage("io.vidocq.foy.internal.gen..", "the registry tiers load generated companions by name")
+                .inPackage("io.vidocq.jakartaee.foy.internal.gen..", "the registry tiers load generated companions by name")
                 .annotatedWith(ReflectiveAdapter.class, "reads the annotations of application classes at run time")
-                .inClass("io.vidocq.foy.boot.ComponentFactory", "its reflective factory, on explicit opt-out only")
+                .inClass("io.vidocq.jakartaee.foy.boot.ComponentFactory", "its reflective factory, on explicit opt-out only")
                 .build(),
         "workspace AGENTS.md, static code generation; internals.adoc, reflective fallback");
 ```

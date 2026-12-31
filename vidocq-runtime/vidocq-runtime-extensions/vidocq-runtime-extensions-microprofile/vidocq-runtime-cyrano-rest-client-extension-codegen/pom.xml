@@ -25,18 +25,18 @@
           Without it, @Inject @RestClient fails: the runtime does not run extensions over
           an application the processor already handled (unsatisfied dependency).
         - cyrano-processor: generates each client's proxy at compile time, so the
-          application needs no `opens` to io.vidocq.cyrano.core (without it, Cyrano
+          application needs no `opens` to io.vidocq.microprofile.cyrano.core (without it, Cyrano
           defines the proxy at run time, in the interface's package).
     </description>
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-cdi-vauban</artifactId>
             <version>${cyrano.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-processor</artifactId>
             <version>${cyrano.version}</version>
         </dependency>

@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.grimm</groupId>
+        <groupId>io.vidocq.microprofile.grimm</groupId>
         <artifactId>grimm-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,7 +14,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.grimm</groupId>
+            <groupId>io.vidocq.microprofile.grimm</groupId>
             <artifactId>grimm-core</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -29,7 +29,7 @@
         <!-- grimm-core requires the MicroProfile Config and Jakarta Annotations modules, which it only
              declares as provided: the module-path test run must find them. -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
             <scope>test</scope>
         </dependency>
@@ -62,11 +62,11 @@
                             <!-- The oracle test drives grimm-core's runtime scanner, which grimm-core does not export to the processor. -->
                             <compilerArgs combine.children="append">
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.grimm.core/io.vidocq.grimm.internal.config=io.vidocq.grimm.processor</arg>
+                                <arg>io.vidocq.microprofile.grimm.core/io.vidocq.microprofile.grimm.internal.config=io.vidocq.microprofile.grimm.processor</arg>
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.grimm.core/io.vidocq.grimm.internal.scanner=io.vidocq.grimm.processor</arg>
+                                <arg>io.vidocq.microprofile.grimm.core/io.vidocq.microprofile.grimm.internal.scanner=io.vidocq.microprofile.grimm.processor</arg>
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.grimm.core/io.vidocq.grimm.internal.serialization=io.vidocq.grimm.processor</arg>
+                                <arg>io.vidocq.microprofile.grimm.core/io.vidocq.microprofile.grimm.internal.serialization=io.vidocq.microprofile.grimm.processor</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -80,9 +80,9 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-exports io.vidocq.grimm.core/io.vidocq.grimm.internal.config=io.vidocq.grimm.processor
-                        --add-exports io.vidocq.grimm.core/io.vidocq.grimm.internal.scanner=io.vidocq.grimm.processor
-                        --add-exports io.vidocq.grimm.core/io.vidocq.grimm.internal.serialization=io.vidocq.grimm.processor
+                        --add-exports io.vidocq.microprofile.grimm.core/io.vidocq.microprofile.grimm.internal.config=io.vidocq.microprofile.grimm.processor
+                        --add-exports io.vidocq.microprofile.grimm.core/io.vidocq.microprofile.grimm.internal.scanner=io.vidocq.microprofile.grimm.processor
+                        --add-exports io.vidocq.microprofile.grimm.core/io.vidocq.microprofile.grimm.internal.serialization=io.vidocq.microprofile.grimm.processor
                     </argLine>
                 </configuration>
             </plugin>

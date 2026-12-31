@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-examples</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -19,7 +19,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-files</artifactId>
         </dependency>
         <!-- Compile-time API: SeBootstrap + CDI + JSON-B -->
@@ -32,11 +32,11 @@
             <artifactId>jakarta.enterprise.cdi-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <version>${vauban.version}</version>
             <scope>runtime</scope>
@@ -44,36 +44,36 @@
 
         <!-- Vauban CDI adapter: provides BeanProvider via ServiceLoader -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi-vauban</artifactId>
         </dependency>
 
         <!-- Ravel — MicroProfile Config 3.1: @ConfigProperty, @ConfigProperties CDI -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
             <version>${ravel.version}</version>
         </dependency>
 
         <!-- Chappe transport: used directly (static composite handler + Cassini) -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <scope>runtime</scope>
         </dependency>
 
         <!-- JSON-B runtime (compile + test) -->
-        <dependency><groupId>io.vidocq.champollion</groupId><artifactId>champollion-jsonb</artifactId>
+        <dependency><groupId>io.vidocq.jakartaee.champollion</groupId><artifactId>champollion-jsonb</artifactId>
             </dependency>
-        <dependency><groupId>io.vidocq.champollion</groupId><artifactId>champollion-jsonp</artifactId>
+        <dependency><groupId>io.vidocq.jakartaee.champollion</groupId><artifactId>champollion-jsonp</artifactId>
             </dependency>
 
         <dependency>
@@ -91,7 +91,7 @@
                  the Vauban runtime reads via scanClasspath() — works in a Java Modules named module too
                  (META-INF/ resources stay accessible). Build-time only, inert under a standard CDI
                  container (Weld). The Maven plugin is reserved for freezing external dependency jars.
-                 The module-info already `requires io.vidocq.vauban.core` (which reads vauban-api
+                 The module-info already `requires io.vidocq.jakartaee.vauban.core` (which reads vauban-api
                  transitively), so no extra dependency is needed. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -99,7 +99,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -108,12 +108,12 @@
                              (no reflective setAccessible) — together with Mode-B instantiation by Vauban,
                              this removes the need to open the resource package to cassini.core. -->
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-api</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -127,7 +127,7 @@
                              validation stays on. The values are checked when the container starts
                              (Vidocq/ravel#21). -->
                         <path>
-                            <groupId>io.vidocq.ravel</groupId>
+                            <groupId>io.vidocq.microprofile.ravel</groupId>
                             <artifactId>ravel-cdi-vauban</artifactId>
                             <version>${ravel.version}</version>
                         </path>
@@ -146,28 +146,28 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-api</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.ravel</groupId>
+                        <groupId>io.vidocq.microprofile.ravel</groupId>
                         <artifactId>ravel-cdi-vauban</artifactId>
                         <version>${ravel.version}</version>
                         <type>pom</type>
@@ -180,7 +180,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.cassini.examples.vauban=ALL-UNNAMED</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.jakartaee.cassini.examples.vauban=ALL-UNNAMED</argLine>
                 </configuration>
             </plugin>
         </plugins>

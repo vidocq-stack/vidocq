@@ -231,7 +231,7 @@ The pom, before and after:
         <artifactId>vidocq-runtime-core</artifactId>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
     </dependency>
 </dependencies>
@@ -428,7 +428,7 @@ named pool is injected as on the server, `@Inject @Named("orders") DataSource`.
 |===
 
 *Named pools need a processor.* The `@Named("orders") DataSource` bean of a named pool is generated at compile time.
-Add `vidocq-runtime-mansart-pool-datasources-codegen` (group `io.vidocq.runtime.extensions.jakartaee.web`) to the
+Add `vidocq-runtime-mansart-pool-datasources-codegen` (group `io.vidocq.runtime.extensions.jakartaee`) to the
 compiler's `annotationProcessorPaths`, and declare the pool's `url` in `vidocq.properties`, where the build sees it.
 The startup report flags a named pool without its bean
 (xref:modules/vidocq-runtime-extensions.adoc#mansart-pool-002[MANSART-POOL-002]).

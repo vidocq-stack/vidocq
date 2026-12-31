@@ -2,7 +2,7 @@
 
 A virtual-thread-native JDBC connection pool with zero third-party dependency.
 **Delivered** (milestones MP1–MP5) and released on Maven Central as
-`io.vidocq.mansart:mansart-pool-core` (API in `mansart-pool-api`, pulled transitively).
+`io.vidocq.jakartaee.mansart:mansart-pool-core` (API in `mansart-pool-api`, pulled transitively).
 
 It is completely decoupled from the rest of Mansart: it only provides a
 `javax.sql.DataSource`, usable by any JDBC client.
@@ -10,8 +10,8 @@ It is completely decoupled from the rest of Mansart: it only provides a
 ## Standalone
 
 ```java
-import io.vidocq.mansart.pool.PoolConfig;
-import io.vidocq.mansart.pool.core.MansartDataSource;
+import io.vidocq.jakartaee.mansart.pool.PoolConfig;
+import io.vidocq.jakartaee.mansart.pool.core.MansartDataSource;
 
 var dataSource = MansartDataSource.of(PoolConfig.builder()
     .jdbcUrl("jdbc:postgresql://db.local:5432/shop")

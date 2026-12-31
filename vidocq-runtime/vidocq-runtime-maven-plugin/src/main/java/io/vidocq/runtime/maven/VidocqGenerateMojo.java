@@ -22,8 +22,8 @@ package io.vidocq.runtime.maven;
 import io.vidocq.runtime.core.GenerateStamp;
 import io.vidocq.runtime.maven.depgen.Brick;
 import io.vidocq.runtime.maven.depgen.DependencyCodegenCache;
-import io.vidocq.vauban.maven.generate.GenerationResult;
-import io.vidocq.vauban.maven.generate.VaubanGenerator;
+import io.vidocq.jakartaee.vauban.maven.generate.GenerationResult;
+import io.vidocq.jakartaee.vauban.maven.generate.VaubanGenerator;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -195,7 +195,7 @@ public class VidocqGenerateMojo extends AbstractMojo {
             return;
         }
         if (!freezeExtensions) {
-            io.vidocq.vauban.core.extensions.FrozenExtensions.delete(classesDir);
+            io.vidocq.jakartaee.vauban.core.extensions.FrozenExtensions.delete(classesDir);
             return;
         }
         List<Path> deployment = new ArrayList<>();
@@ -226,9 +226,9 @@ public class VidocqGenerateMojo extends AbstractMojo {
 
     /** Runs the build compatible extensions of {@code deployment} and writes what they did into {@code into}. */
     static void freeze(List<Path> deployment, Path into, List<String> startExtensions, ClassLoader loader, Log log) {
-        var outcome = io.vidocq.vauban.maven.generate.ExtensionFreezer.freeze(deployment, loader, into,
+        var outcome = io.vidocq.jakartaee.vauban.maven.generate.ExtensionFreezer.freeze(deployment, loader, into,
                 startExtensions);
-        for (String line : io.vidocq.vauban.maven.generate.ExtensionFreezer.report(outcome)) {
+        for (String line : io.vidocq.jakartaee.vauban.maven.generate.ExtensionFreezer.report(outcome)) {
             if (outcome.frozen() || outcome.nothingToFreeze()) {
                 log.info(line);
             } else {

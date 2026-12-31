@@ -35,7 +35,7 @@
             <artifactId>vidocq-runtime-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
         <dependency>
@@ -43,22 +43,22 @@
             <artifactId>vidocq-runtime-cervantes-jwt-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 
         <!-- Direct Cervantes dependencies: SPI API + @Provider classes / producers to include
              in the Arquillian Deployment (isolated scoping, see it-humboldt-cassini). -->
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-cdi-vauban</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-jaxrs</artifactId>
         </dependency>
 
@@ -108,7 +108,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -127,7 +127,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.kerckhoffs</groupId>
+        <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
         <artifactId>kerckhoffs-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,19 +16,19 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.kerckhoffs</groupId>
+            <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
             <artifactId>kerckhoffs-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.kerckhoffs</groupId>
+            <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
             <artifactId>kerckhoffs-authentication</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.kerckhoffs</groupId>
+            <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
             <artifactId>kerckhoffs-authorization</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-api</artifactId>
         </dependency>
         <dependency>
@@ -57,36 +57,36 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- An end-to-end test runs a mechanism on Foy over HTTP (FoyChappeBoot on a Chappe server). -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-chappe</artifactId>
             <version>${foy.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-core</artifactId>
             <version>${foy.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
@@ -107,7 +107,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.net.http</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.kerckhoffs.foy=java.net.http</arg>
+                                <arg>io.vidocq.jakartaee.kerckhoffs.foy=java.net.http</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -121,10 +121,10 @@
                          and the end-to-end test sends its requests with java.net.http. -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.kerckhoffs.foy=io.vidocq.vauban.core
-                        --add-opens io.vidocq.kerckhoffs.foy/io.vidocq.kerckhoffs.foy=io.vidocq.vauban.core
+                        --add-reads io.vidocq.jakartaee.kerckhoffs.foy=io.vidocq.jakartaee.vauban.core
+                        --add-opens io.vidocq.jakartaee.kerckhoffs.foy/io.vidocq.jakartaee.kerckhoffs.foy=io.vidocq.jakartaee.vauban.core
                         --add-modules java.net.http
-                        --add-reads io.vidocq.kerckhoffs.foy=java.net.http
+                        --add-reads io.vidocq.jakartaee.kerckhoffs.foy=java.net.http
                     </argLine>
                 </configuration>
             </plugin>

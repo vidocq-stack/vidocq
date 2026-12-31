@@ -37,6 +37,6 @@ def descriptor = ModuleDescriptor.read(java.nio.ByteBuffer.wrap(Files.readAllByt
         new File(basedir, 'target/classes/module-info.class').toPath())))
 assert descriptor.opens().isEmpty()
 assert descriptor.provides().any {
-    it.service() == 'io.vidocq.vauban.api.VaubanComponentProvider' && it.providers() == ['it.provides._VaubanComponents']
+    it.service() == 'io.vidocq.jakartaee.vauban.api.VaubanComponentProvider' && it.providers() == ['it.provides._VaubanComponents']
 } : descriptor.provides()
 assert new File(basedir, 'build.log').text.contains('Vidocq module-provides: declared in module-info.class')

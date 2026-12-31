@@ -110,5 +110,5 @@ vidocq-runtime-knock-health-extension/
 
 - MicroProfile Health 4.0 §3 (endpoints), §4 (qualifiers), §6 (config)
 - `ADR-001-java-modules-workaround-microprofile-health.md` (module-info workaround for testCompile)
-- `knock-tck/src/test/java/io/vidocq/knock/tck/arquillian/KnockDeployableContainer.java`
+- `knock-tck/src/test/java/io/vidocq/microprofile/knock/tck/arquillian/KnockDeployableContainer.java`
   (Arquillian runner — reproduces the M5 integration path)

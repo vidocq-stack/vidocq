@@ -74,7 +74,7 @@ Prerequisites:
 The Maven profile `tck-pg` (combinable with `tck-run`) substitutes all DataSource wiring:
 
 - Activates `PostgresDataSourceProducer` (Testcontainers `postgres:17-alpine`) instead of `H2DataSourceProducer`.
-- Substitutes `mansart-data-dialect-postgresql` for `mansart-data-dialect-h2` in the ShrinkWrap deployment (BCE discovers `PostgresqlDialectFactory` via `META-INF/services/io.vidocq.mansart.data.dialect.DialectFactory`).
+- Substitutes `mansart-data-dialect-postgresql` for `mansart-data-dialect-h2` in the ShrinkWrap deployment (BCE discovers `PostgresqlDialectFactory` via `META-INF/services/io.vidocq.jakartaee.mansart.data.dialect.DialectFactory`).
 - The system property `mansart.tck.dialect=pg` is set by the profile and read by `MansartTckArchiveAppender`.
 
 The PostgreSQL container is started once per JVM (static singleton, `Runtime.addShutdownHook` for cleanup). No manual setup.

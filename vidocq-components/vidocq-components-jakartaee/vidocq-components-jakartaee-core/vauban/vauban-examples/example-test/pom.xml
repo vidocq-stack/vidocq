@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-examples</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -20,13 +20,13 @@
              repository's when an incremental build (main's CI) rebuilds this module and not them. Reading them in
              the target/ of the other modules failed then (BUG-20261205-95). -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>example-app</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>example-app</artifactId>
             <version>${project.version}</version>
             <classifier>dist</classifier>
@@ -59,17 +59,17 @@
                 <configuration>
                     <systemPropertyVariables>
                         <java.executable>${java.home}/bin/java</java.executable>
-                        <jar.example.app>${io.vidocq.vauban:example-app:jar}</jar.example.app>
-                        <jar.example.lib>${io.vidocq.vauban:example-lib:jar}</jar.example.lib>
-                        <jar.example.securized>${io.vidocq.vauban:example-lib-securized:jar}</jar.example.securized>
-                        <jar.vauban.core>${io.vidocq.vauban:vauban-core:jar}</jar.vauban.core>
-                        <jar.vauban.api>${io.vidocq.vauban:vauban-api:jar}</jar.vauban.api>
-                        <jar.vauban.indexer>${io.vidocq.vauban:vauban-indexer:jar}</jar.vauban.indexer>
-                        <jar.vauban.sjar>${io.vidocq.vauban:vauban-sjar:jar}</jar.vauban.sjar>
-                        <jar.vauban.classloader.spi>${io.vidocq.vauban:vauban-classloader-spi:jar}</jar.vauban.classloader.spi>
-                        <jar.vauban.weaver>${io.vidocq.vauban:vauban-weaver:jar}</jar.vauban.weaver>
-                        <jar.vauban.classloader>${io.vidocq.vauban:vauban-classloader:jar}</jar.vauban.classloader>
-                        <dist.zip>${io.vidocq.vauban:example-app:zip:dist}</dist.zip>
+                        <jar.example.app>${io.vidocq.jakartaee.vauban:example-app:jar}</jar.example.app>
+                        <jar.example.lib>${io.vidocq.jakartaee.vauban:example-lib:jar}</jar.example.lib>
+                        <jar.example.securized>${io.vidocq.jakartaee.vauban:example-lib-securized:jar}</jar.example.securized>
+                        <jar.vauban.core>${io.vidocq.jakartaee.vauban:vauban-core:jar}</jar.vauban.core>
+                        <jar.vauban.api>${io.vidocq.jakartaee.vauban:vauban-api:jar}</jar.vauban.api>
+                        <jar.vauban.indexer>${io.vidocq.jakartaee.vauban:vauban-indexer:jar}</jar.vauban.indexer>
+                        <jar.vauban.sjar>${io.vidocq.jakartaee.vauban:vauban-sjar:jar}</jar.vauban.sjar>
+                        <jar.vauban.classloader.spi>${io.vidocq.jakartaee.vauban:vauban-classloader-spi:jar}</jar.vauban.classloader.spi>
+                        <jar.vauban.weaver>${io.vidocq.jakartaee.vauban:vauban-weaver:jar}</jar.vauban.weaver>
+                        <jar.vauban.classloader>${io.vidocq.jakartaee.vauban:vauban-classloader:jar}</jar.vauban.classloader>
+                        <dist.zip>${io.vidocq.jakartaee.vauban:example-app:zip:dist}</dist.zip>
                         <jar.jakarta.cdi>${jakarta.enterprise:jakarta.enterprise.cdi-api:jar}</jar.jakarta.cdi>
                         <jar.jakarta.annotation>${jakarta.annotation:jakarta.annotation-api:jar}</jar.jakarta.annotation>
                         <jar.jakarta.el>${jakarta.el:jakarta.el-api:jar}</jar.jakarta.el>

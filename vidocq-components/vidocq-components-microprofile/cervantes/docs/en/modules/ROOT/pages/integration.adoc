@@ -79,7 +79,7 @@ token protects, when the application does not have them yet. It writes in these 
     <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
 </dependency>
 <dependency>
@@ -92,7 +92,7 @@ token protects, when the application does not have them yet. It writes in these 
 [source,java]
 ----
 requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
-requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
+requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini
 requires io.vidocq.runtime.extensions.microprofile.cervantes; // vidocq:jwt-cervantes
 ----
 
@@ -182,13 +182,13 @@ Cervantes needs an implementation of Jakarta REST. With Cassini, take the projec
 ----
 <!-- brings cervantes-cdi-vauban, which runs on any CDI container, and the MicroProfile JWT API -->
 <dependency>
-    <groupId>io.vidocq.cervantes</groupId>
+    <groupId>io.vidocq.microprofile.cervantes</groupId>
     <artifactId>cervantes-jaxrs</artifactId>
     <version>{project-version}</version>
 </dependency>
 <!-- MicroProfile Config, which reads the keys -->
 <dependency>
-    <groupId>io.vidocq.ravel</groupId>
+    <groupId>io.vidocq.microprofile.ravel</groupId>
     <artifactId>ravel-core</artifactId>
     <version>{project-version}</version>
     <scope>runtime</scope>
@@ -213,7 +213,7 @@ Cervantes runs on the Jakarta REST of Liberty: one dependency, no Cassini.
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.cervantes</groupId>
+        <groupId>io.vidocq.microprofile.cervantes</groupId>
         <artifactId>cervantes-jaxrs</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -280,7 +280,7 @@ Cervantes runs on Quarkus REST, with the MicroProfile Config of Quarkus and its 
     <artifactId>quarkus-jsonp</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cervantes</groupId>
+    <groupId>io.vidocq.microprofile.cervantes</groupId>
     <artifactId>cervantes-jaxrs</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -291,7 +291,7 @@ In `application.properties`, beside the `mp.jwt.*` keys:
 [source,properties]
 ----
 # Quarkus reads the annotations of the jars it indexes: without this, @Inject @Claim does not build.
-quarkus.index-dependency.mp-jwt-api.group-id=io.vidocq.cervantes
+quarkus.index-dependency.mp-jwt-api.group-id=io.vidocq.microprofile.cervantes
 quarkus.index-dependency.mp-jwt-api.artifact-id=cervantes-mp-jwt-api
 ----
 

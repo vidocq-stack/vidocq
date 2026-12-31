@@ -56,7 +56,7 @@ public final class ScanSelection {
 
     private static final Pattern DISCOVERY_MODE = Pattern.compile("bean-discovery-mode\\s*=\\s*[\"']([^\"']+)[\"']");
     private static final List<String> PROCESSED_MARKERS = List.of("META-INF/vauban-bce-processed",
-            "META-INF/vauban-beans.list", "META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider");
+            "META-INF/vauban-beans.list", "META-INF/services/io.vidocq.jakartaee.vauban.api.VaubanComponentProvider");
 
     /** What selected a jar. */
     public enum Source {

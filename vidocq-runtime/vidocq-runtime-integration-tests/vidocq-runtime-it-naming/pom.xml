@@ -36,24 +36,24 @@
             <artifactId>vidocq-runtime-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-naming-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-data-extension</artifactId>
         </dependency>
         <!-- Jakarta EE 11 Platform §5.10, §5.11: java:comp/UserTransaction and java:comp/TransactionSynchronizationRegistry. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-dialect-h2</artifactId>
             <version>${mansart.version}</version>
             <scope>runtime</scope>
@@ -67,12 +67,12 @@
         <!-- @Entity, @Id: the annotations only, Mansart Data maps the entity. -->
         <!-- Reads META-INF/web.xml, without a server: the Servlet extension brings it to a web application. -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-core</artifactId>
         </dependency>
         <!-- The <data-source>s of META-INF/web.xml. No module requires it: Maven leaves it on the class path. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-mansart-pool-webxml-extension</artifactId>
         </dependency>
         <dependency>
@@ -96,18 +96,18 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <!-- The @Named("audit") DataSource holder. -->
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -121,21 +121,21 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-mansart-transactions-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

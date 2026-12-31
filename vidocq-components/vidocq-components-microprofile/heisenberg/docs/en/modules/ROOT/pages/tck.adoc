@@ -116,7 +116,7 @@ Stack assembled by the runner:
 | `heisenberg-core` + `heisenberg-cdi-vauban`
 
 | CDI container
-| Vauban (`io.vidocq.vauban.core`) in embedded mode
+| Vauban (`io.vidocq.jakartaee.vauban.core`) in embedded mode
 
 | Arquillian container
 | `HeisenbergDeployableContainer` — deploys the test archive, instantiates the `BeanManager`

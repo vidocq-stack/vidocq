@@ -26,7 +26,7 @@ What it adds to the `pom.xml`, to write yourself without the CLI:
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
 </dependency>
 ----
@@ -83,20 +83,20 @@ A single, complete `pom.xml` — nothing else to configure:
     <dependencies>
         <!-- brings the Jakarta REST API transitively -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- reference transport, embeds the Chappe HTTP server -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <version>{project-version}</version>
             <scope>runtime</scope>
         </dependency>
         <!-- JSON-B implementation: cassini-core depends on the API only -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>{project-version}</version>
             <scope>runtime</scope>
@@ -113,7 +113,7 @@ A single, complete `pom.xml` — nothing else to configure:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>{project-version}</version>
                         </path>

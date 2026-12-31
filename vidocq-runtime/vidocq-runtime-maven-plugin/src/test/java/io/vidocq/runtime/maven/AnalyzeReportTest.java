@@ -44,7 +44,7 @@ class AnalyzeReportTest {
     Path tmp;
 
     private static final Brick FOY = new Brick(new DependencyCodegenHints("Foy",
-            List.of("META-INF/web-fragment.xml"), List.of(), List.of("META-INF/io.vidocq.foy/generated"), List.of()),
+            List.of("META-INF/web-fragment.xml"), List.of(), List.of("META-INF/io.vidocq.jakartaee.foy/generated"), List.of()),
             "g:foy-codegen:1", List.of());
 
     private ScanSelection.Dependency jar(String artifactId, String... entries) throws IOException {
@@ -111,7 +111,7 @@ class AnalyzeReportTest {
     void theBrickSectionNamesTheMatchTheSkipAndTheCache() throws Exception {
         var vaadin = jar("vaadin", "META-INF/web-fragment.xml");
         var cachedJar = jar("cached", "META-INF/web-fragment.xml", "x.txt");
-        var done = jar("done", "META-INF/web-fragment.xml", "META-INF/io.vidocq.foy/generated");
+        var done = jar("done", "META-INF/web-fragment.xml", "META-INF/io.vidocq.jakartaee.foy/generated");
         var plain = jar("plain", "a.txt");
         var cache = new DependencyCodegenCache(tmp.resolve("cache"));
         cache.put(DependencyCodegenCache.key(cachedJar.jar(), List.of(FOY), 25, List.of()),
@@ -126,7 +126,7 @@ class AnalyzeReportTest {
                 Brick codegen:
                   vaadin: Foy (resource META-INF/web-fragment.xml)
                   cached: Foy (resource META-INF/web-fragment.xml), cached (1 class)
-                  done: Foy skipped (marker META-INF/io.vidocq.foy/generated)
+                  done: Foy skipped (marker META-INF/io.vidocq.jakartaee.foy/generated)
                 """, report);
     }
 

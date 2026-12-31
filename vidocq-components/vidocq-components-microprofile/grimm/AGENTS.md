@@ -9,7 +9,7 @@
 - Grimm implements **MicroProfile OpenAPI 4.2** in Java 25, with **zero third-party
   implementation libraries**: only spec APIs (`microprofile-openapi-api`, `jakarta.ws.rs-api`,
   `jakarta.enterprise.cdi-api`, `jakarta.annotation-api`) plus the Vidocq modular repackage
-  `io.vidocq.ravel:ravel-mp-config-api` are compiled into `grimm-core` and
+  `io.vidocq.microprofile.ravel:ravel-mp-config-api` are compiled into `grimm-core` and
   `grimm-cdi-vauban`.
 - Strict Java Modules architecture: `grimm-core` is pure Java scanning + serialization logic with no
   CDI dependency; `grimm-cdi-vauban` is the CDI integration layer and JAX-RS endpoint host;
@@ -26,8 +26,8 @@
 - Consult `ROADMAP.md` for the detailed state of each milestone.
 - M1 is implemented: `OASFactoryResolver` wiring (`ServiceLoader`) and model POJOs are present
   in `grimm-core`.
-- `grimm-core` will export `io.vidocq.grimm.internal` as a **qualified export** to
-  `io.vidocq.grimm.cdi.vauban` only — any new internal class is invisible outside
+- `grimm-core` will export `io.vidocq.microprofile.grimm.internal` as a **qualified export** to
+  `io.vidocq.microprofile.grimm.cdi.vauban` only — any new internal class is invisible outside
   `cdi-vauban` without a `module-info.java` change.
 - The BCE is a **CDI 4.1 Build Compatible Extension**
   (`jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension`) — not the
@@ -62,7 +62,7 @@
   out-of-reactor TCK on the class path) have no descriptor.
 - `microprofile-openapi-api:4.2` provides `module-info.class`; use
   `requires org.eclipse.microprofile.openapi` in `module-info.java`.
-- MP Config API is consumed via `io.vidocq.ravel:ravel-mp-config-api`, which provides
+- MP Config API is consumed via `io.vidocq.microprofile.ravel:ravel-mp-config-api`, which provides
   `module org.eclipse.microprofile.config` for Java Modules/jlink compatibility.
 
 ## Model Build Pipeline
@@ -151,8 +151,8 @@ java -jar grimm-bench/target/benchmarks.jar
   `ModelReaderInvoker`, JSON and YAML serializers, `ScanConfig` record, `FilterConfig` record.
 - `grimm-cdi-vauban` will contain: `GrimmExtension` (BCE CDI 4.1), `GrimmModelCache`
   (`@ApplicationScoped`), `OpenApiResource` (JAX-RS resource), `GrimmConfigProducer`.
-- The Java module name for `grimm-core` is `io.vidocq.grimm.core`; for `grimm-cdi-vauban`
-  it is `io.vidocq.grimm.cdi.vauban`.
+- The Java module name for `grimm-core` is `io.vidocq.microprofile.grimm.core`; for `grimm-cdi-vauban`
+  it is `io.vidocq.microprofile.grimm.cdi.vauban`.
 - Configuration keys follow the MP OpenAPI spec §4.1:
   `mp.openapi.model.reader`, `mp.openapi.filter`, `mp.openapi.scan.disable`,
   `mp.openapi.scan.packages`, `mp.openapi.scan.classes`,
@@ -240,7 +240,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

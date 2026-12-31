@@ -12,7 +12,7 @@
 # This script does TWO things:
 #   1. Installs `jtatck.jar` into the local Maven repository the run script reads, as
 #      `jakarta.transaction:jakarta.transaction-tck:<version>`, and the harness jars as
-#      `io.vidocq.mansart:mansart-tck-<name>:<version>`, so that a Maven build can declare them (useful if a
+#      `io.vidocq.jakartaee.mansart:mansart-tck-<name>:<version>`, so that a Maven build can declare them (useful if a
 #      Surefire / Arquillian wrapper is written later).
 #   2. Keeps the unpacked TCK tree in `.tck-cache/transactions-tck/` of mansart-transactions/: `bin/tsant` runs the
 #      official suite from that tree.
@@ -151,7 +151,7 @@ mvn -q -B -ntp "${REPOSITORY_ARGS[@]}" install:install-file \
     -Dpackaging=jar \
     -DcreateChecksum=true
 
-# The tsharness auxiliaries, installed under io.vidocq.mansart:mansart-tck-* so that a Maven wrapper can reach
+# The tsharness auxiliaries, installed under io.vidocq.jakartaee.mansart:mansart-tck-* so that a Maven wrapper can reach
 # them, without polluting the Jakarta namespace.
 for JAR in "$TCK_EXTRACTED_DIR/lib"/{tsharness,sigtest,javatest}.jar; do
     [ -f "$JAR" ] || continue
@@ -159,7 +159,7 @@ for JAR in "$TCK_EXTRACTED_DIR/lib"/{tsharness,sigtest,javatest}.jar; do
     echo "    + harness jar: $NAME"
     mvn -q -B -ntp "${REPOSITORY_ARGS[@]}" install:install-file \
         -Dfile="$JAR" \
-        -DgroupId=io.vidocq.mansart \
+        -DgroupId=io.vidocq.jakartaee.mansart \
         -DartifactId="mansart-tck-${NAME}" \
         -Dversion="${TCK_VER}" \
         -Dpackaging=jar || true

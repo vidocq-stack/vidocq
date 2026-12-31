@@ -9,7 +9,7 @@
         <relativePath>../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.dirac</groupId>
+    <groupId>io.vidocq.microprofile.dirac</groupId>
     <artifactId>dirac-parent</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -163,27 +163,27 @@
 
             <!-- Vidocq implementations (used in test scope or runtime) -->
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-api</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-core</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-classloader-spi</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.ravel</groupId>
+                <groupId>io.vidocq.microprofile.ravel</groupId>
                 <artifactId>ravel-core</artifactId>
                 <version>${ravel.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.ravel</groupId>
+                <groupId>io.vidocq.microprofile.ravel</groupId>
                 <artifactId>ravel-mp-config-api</artifactId>
                 <version>${ravel.version}</version>
             </dependency>
@@ -202,22 +202,22 @@
 
             <!-- Internal Dirac modules -->
             <dependency>
-                <groupId>io.vidocq.dirac</groupId>
+                <groupId>io.vidocq.microprofile.dirac</groupId>
                 <artifactId>dirac-mp-metrics-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.dirac</groupId>
+                <groupId>io.vidocq.microprofile.dirac</groupId>
                 <artifactId>dirac-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.dirac</groupId>
+                <groupId>io.vidocq.microprofile.dirac</groupId>
                 <artifactId>dirac-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.dirac</groupId>
+                <groupId>io.vidocq.microprofile.dirac</groupId>
                 <artifactId>dirac-cdi-vauban</artifactId>
                 <version>${project.version}</version>
             </dependency>

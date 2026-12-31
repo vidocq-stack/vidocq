@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>io.vidocq.peano</groupId>
+        <groupId>io.vidocq.jakartaee.peano</groupId>
         <artifactId>peano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -22,9 +22,9 @@
         <sonar.skip>true</sonar.skip>
     </properties>
     <dependencies>
-        <dependency><groupId>io.vidocq.peano</groupId><artifactId>peano-core</artifactId></dependency>
+        <dependency><groupId>io.vidocq.jakartaee.peano</groupId><artifactId>peano-core</artifactId></dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId><artifactId>peano-compiler</artifactId>
+            <groupId>io.vidocq.jakartaee.peano</groupId><artifactId>peano-compiler</artifactId>
             <version>${project.version}</version><scope>provided</scope>
         </dependency>
         <dependency><groupId>org.openjdk.jmh</groupId><artifactId>jmh-core</artifactId><version>${jmh.version}</version></dependency>
@@ -38,13 +38,13 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path><groupId>org.openjdk.jmh</groupId><artifactId>jmh-generator-annprocess</artifactId><version>${jmh.version}</version></path>
-                        <path><groupId>io.vidocq.peano</groupId><artifactId>peano-processor</artifactId><version>${project.version}</version></path>
+                        <path><groupId>io.vidocq.jakartaee.peano</groupId><artifactId>peano-processor</artifactId><version>${project.version}</version></path>
                     </annotationProcessorPaths>
                 </configuration>
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.peano</groupId>
+                        <groupId>io.vidocq.jakartaee.peano</groupId>
                         <artifactId>peano-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -61,8 +61,8 @@
                             <executable>${java.home}/bin/java</executable><classpathScope>compile</classpathScope>
                             <arguments>
                                 <argument>--module-path</argument><modulepath/>
-                                <argument>--add-modules</argument><argument>io.vidocq.peano.compiler</argument>
-                                <argument>--module</argument><argument>io.vidocq.peano.bench/io.vidocq.peano.bench.GenerateExpression</argument>
+                                <argument>--add-modules</argument><argument>io.vidocq.jakartaee.peano.compiler</argument>
+                                <argument>--module</argument><argument>io.vidocq.jakartaee.peano.bench/io.vidocq.jakartaee.peano.bench.GenerateExpression</argument>
                                 <argument>${project.build.outputDirectory}</argument>
                             </arguments>
                         </configuration>
@@ -85,7 +85,7 @@
                 <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <classpathDependencyExcludes>
-                        <classpathDependencyExclude>io.vidocq.peano:peano-compiler</classpathDependencyExclude>
+                        <classpathDependencyExclude>io.vidocq.jakartaee.peano:peano-compiler</classpathDependencyExclude>
                     </classpathDependencyExcludes>
                 </configuration>
             </plugin>

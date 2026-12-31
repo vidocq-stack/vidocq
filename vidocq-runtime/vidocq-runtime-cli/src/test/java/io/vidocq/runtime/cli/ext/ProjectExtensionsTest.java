@@ -57,7 +57,7 @@ class ProjectExtensionsTest {
         Path thirdParty = namedModuleJar("third.jar", "x.third", "x.third.ThirdExtension", true);
         Path core = namedModuleJar("core.jar", "x.core", "x.core.Core", false);
 
-        var cassiniArtifact = new ResolvedArtifact("io.vidocq.runtime.extensions.jakartaee.core",
+        var cassiniArtifact = new ResolvedArtifact("io.vidocq.runtime.extensions.jakartaee",
                 "vidocq-runtime-cassini-rest-extension", "0.4.0", cassini);
         var chappeArtifact = new ResolvedArtifact("io.vidocq.runtime.extensions.essentials",
                 "vidocq-runtime-chappe-webserver-extension", "0.4.0", chappe);
@@ -67,7 +67,7 @@ class ProjectExtensionsTest {
         List<ProjectExtensions.Installed> installed = ProjectExtensions.detect(
                 List.of(coreArtifact, cassiniArtifact, chappeArtifact, thirdArtifact),
                 List.of(new ExtensionCoordinate("io.vidocq.runtime", "vidocq-runtime-core"),
-                        new ExtensionCoordinate("io.vidocq.runtime.extensions.jakartaee.core",
+                        new ExtensionCoordinate("io.vidocq.runtime.extensions.jakartaee",
                                 "vidocq-runtime-cassini-rest-extension")));
 
         assertEquals(List.of(

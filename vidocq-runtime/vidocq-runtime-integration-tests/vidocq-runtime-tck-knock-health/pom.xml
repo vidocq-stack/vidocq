@@ -74,7 +74,7 @@
             <artifactId>vidocq-runtime-knock-health-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 

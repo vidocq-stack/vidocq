@@ -28,6 +28,6 @@ jstl          Jakarta Standard Tag Library (Bodoni) | 0 ms
   prefixes    c, fmt, fn, sql, x
 ----
 
-When Bodoni is missing from the application's modules, the report has an anomaly, `bodoni-no-taglibs`, that names the line to add: `requires io.vidocq.bodoni.core`.
+When Bodoni is missing from the application's modules, the report has an anomaly, `bodoni-no-taglibs`, that names the line to add: `requires io.vidocq.jakartaee.bodoni.core`.
 
 There is no panel of its own in the dev console. A page changed in dev mode: xref:{page-component-version}@ibarra::vidocq-extension.adoc#dev-mode[the same as any page].

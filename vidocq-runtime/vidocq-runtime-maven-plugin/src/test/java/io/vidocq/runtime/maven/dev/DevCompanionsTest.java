@@ -178,7 +178,7 @@ class DevCompanionsTest {
      */
     @Test
     void aCompanionsOptionalDependenciesAreNotResolved() {
-        DependencyNode companion = node("io.vidocq.runtime.extensions.jakartaee.web:"
+        DependencyNode companion = node("io.vidocq.runtime.extensions.jakartaee:"
                 + "vidocq-runtime-mansart-data-extension-dev:0.4.0-RC2", false);
         DependencyNode spi = node(DevConsoleJars.SPI_KEY + ":0.4.0-RC2", false);
         DependencyNode jta = node("jakarta.transaction:jakarta.transaction-api:2.0.1", true);

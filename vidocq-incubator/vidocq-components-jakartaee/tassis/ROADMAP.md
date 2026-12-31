@@ -98,10 +98,10 @@ tassis-tck         ← The official TCK runner: in-reactor behind the `tck` prof
                      test scope only (porting class `TassisJmsObjects`, `PortingSmokeTest`)
 ```
 
-`tassis-core` exports one package, `io.vidocq.tassis.core`, which holds the administered objects
+`tassis-core` exports one package, `io.vidocq.jakartaee.tassis.core`, which holds the administered objects
 (`TassisConnectionFactory`, `TassisQueue`, `TassisTopic`) and the administration of a broker
 (`TassisBroker`). Its internal packages
-(`io.vidocq.tassis.core.internal.*`, not exported) are four:
+(`io.vidocq.jakartaee.tassis.core.internal.*`, not exported) are four:
 `message` (the message types and their conversions), `client` (Connection / Session / Producer /
 Consumer / QueueBrowser, temporary destinations, and the simplified API), `broker` (the `Broker`
 class: queues, subscriptions, client identifiers, delivery), `selector` (lexer, parser, evaluator).
@@ -135,7 +135,7 @@ criterion; the exact package-to-milestone mapping is written when the harness is
       conversion table (§3.11.3) and the write-only / read-only modes of Bytes and Stream
 - [x] `getBody` and `isBodyAssignableTo`
 
-**Deliverable:** `io.vidocq.tassis.core.internal.message`, 54 unit tests, one class per message type.
+**Deliverable:** `io.vidocq.jakartaee.tassis.core.internal.message`, 54 unit tests, one class per message type.
 Messages are instantiated directly by the tests; `Session.createXxxMessage` arrives with M2.
 
 Choices made where the spec leaves room, to be confirmed against the TCK from M2 on:
@@ -914,7 +914,7 @@ process. M11.3d was cut in two on 2026-10-11: this is the transport, TLS is M11.
 - [x] **A transport is a service.** `tassis-core` declares `uses Transport` and `tassis-amqp`
       `provides` it: the provider does not depend on its transport, and a URL that names one
       which is not there fails by saying which artifact is missing. An application on the
-      module path that only connects must name the module (`requires io.vidocq.tassis.amqp`):
+      module path that only connects must name the module (`requires io.vidocq.jakartaee.tassis.amqp`):
       a module that only provides a service is not resolved by itself.
 - [x] **Settings**: `tassis.server`, and the URL `tassis:amqp://<host>[:<port>]`.
 - [x] **`AmqpBrokerConnection`**: the seam of M11.2 over one AMQP connection and one session.
@@ -1041,7 +1041,7 @@ Cut in two on 2026-10-11: M11b-1 is the pool itself, M11b-2 what makes it comfor
 #### M11b-1 — The pool ✅
 
 - [x] **`TassisConnectionPool`**, in a module of its own (`tassis-pool`, Java module
-      `io.vidocq.tassis.pool`): a `ConnectionFactory` built over a `TassisConnectionFactory`.
+      `io.vidocq.jakartaee.tassis.pool`): a `ConnectionFactory` built over a `TassisConnectionFactory`.
       `close()` on what it lends gives the connection to the broker back instead of closing it.
 - [x] **What is kept is the `BrokerConnection`**, not the `Connection`: each borrower gets a new
       `TassisConnection` over a kept link, so the state of the client object is new by

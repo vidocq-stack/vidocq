@@ -19,6 +19,6 @@
  */
 
 module consumer.peano {
-    requires io.vidocq.peano.api;
-    requires io.vidocq.peano.core;
+    requires io.vidocq.jakartaee.peano.api;
+    requires io.vidocq.jakartaee.peano.core;
 }

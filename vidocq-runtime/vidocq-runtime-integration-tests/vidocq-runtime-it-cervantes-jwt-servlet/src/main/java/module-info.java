@@ -19,24 +19,24 @@
  */
 module io.vidocq.runtime.it.jwtservlet {
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
     // REST as a Servlet of the Foy deployment: with Foy, vidocq.rest.mode=auto resolves to servlet.
-    requires io.vidocq.cassini.servlet;
+    requires io.vidocq.jakartaee.cassini.servlet;
 
     // cassini-servlet creates the @ApplicationPath applications by reflection, for the Servlets it registers.
-    exports io.vidocq.runtime.it.jwtservlet to io.vidocq.cassini.servlet;
+    exports io.vidocq.runtime.it.jwtservlet to io.vidocq.jakartaee.cassini.servlet;
 
     // No other exports, no opens: the processors generate in-module code that ServiceLoader finds. The test boots the
     // runtime without the application layer that `Vidocq.run` creates, so the module declares the providers itself.
-    provides io.vidocq.cassini.spi.gen.ResourceAdapter
+    provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter
             with io.vidocq.runtime.it.jwtservlet.SecuredResource$$CassiniAdapter;
-    provides io.vidocq.cassini.spi.gen.ApplicationDescriptor
+    provides io.vidocq.jakartaee.cassini.spi.gen.ApplicationDescriptor
             with io.vidocq.runtime.it.jwtservlet.AllBeansApplication$$CassiniApplication,
                  io.vidocq.runtime.it.jwtservlet.ListingApplication$$CassiniApplication;
-    provides io.vidocq.cassini.spi.gen.RouteProvider
+    provides io.vidocq.jakartaee.cassini.spi.gen.RouteProvider
             with io.vidocq.runtime.it.jwtservlet.SecuredResource$$CassiniRoutes;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.jwtservlet._VaubanComponents;
 }

@@ -48,4 +48,4 @@
 @VidocqDataSources("audit")
 package io.vidocq.runtime.examples.mansart;
 
-import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.VidocqDataSources;
+import io.vidocq.runtime.extensions.jakartaee.mansart.pool.VidocqDataSources;

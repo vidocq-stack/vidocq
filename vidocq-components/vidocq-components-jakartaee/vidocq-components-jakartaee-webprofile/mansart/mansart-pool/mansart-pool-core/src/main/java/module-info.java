@@ -20,10 +20,10 @@
 /**
  * Runtime for Mansart Pool. Exposes {@code MansartDataSource} as a {@link javax.sql.DataSource}.
  */
-module io.vidocq.mansart.pool.core {
-    requires transitive io.vidocq.mansart.pool.api;
+module io.vidocq.jakartaee.mansart.pool.core {
+    requires transitive io.vidocq.jakartaee.mansart.pool.api;
     requires java.sql;          // javax.sql.DataSource, java.sql.Connection, DriverManager
     uses java.sql.Driver;       // the pool finds its driver through the application's loader (mansart#42)
 
-    exports io.vidocq.mansart.pool.core;
+    exports io.vidocq.jakartaee.mansart.pool.core;
 }

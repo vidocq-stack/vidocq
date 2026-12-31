@@ -17,9 +17,9 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.foy.processor {
+module io.vidocq.jakartaee.foy.processor {
     requires java.compiler;
-    exports io.vidocq.foy.processor;
+    exports io.vidocq.jakartaee.foy.processor;
     provides javax.annotation.processing.Processor
-            with io.vidocq.foy.processor.FoyWebComponentProcessor;
+            with io.vidocq.jakartaee.foy.processor.FoyWebComponentProcessor;
 }

@@ -22,7 +22,7 @@ package io.vidocq.runtime.core;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.event.Checkpoint;
 import io.vidocq.runtime.spi.event.Restore;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 import java.time.Instant;
 import java.util.function.Supplier;

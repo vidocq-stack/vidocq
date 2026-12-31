@@ -51,7 +51,7 @@ class OtelDevServiceTest {
     /** What Testcontainers gives as the Docker host when the daemon answers a socket of this machine. */
     private static final String LOCAL_DAEMON = "localhost";
 
-    private static final String HUMBOLDT = "io.vidocq.humboldt.runtime.HumboldtAutoConfigure";
+    private static final String HUMBOLDT = "io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure";
 
     @Test
     void appliesToAnApplicationWithTelemetryAndNoEndpoint() {

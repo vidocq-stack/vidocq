@@ -337,7 +337,7 @@ Every key above applies to a client injected with `@Inject @RestClient`. Cyrano 
 | Where Cyrano runs | Where the keys go
 
 | A `main`, or Tomcat
-| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.ravel:ravel-core`.
+| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.microprofile.ravel:ravel-core`.
 
 | Open Liberty
 | The same file in the WAR, with the `mpConfig` feature of the server.

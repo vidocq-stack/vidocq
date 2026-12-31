@@ -22,18 +22,18 @@
  * Kerckhoffs — engine adapter for Foy: bridges the neutral request authentication hook of Foy to the Jakarta
  * Authentication profile and the HTTP authentication mechanism of Jakarta Security. Foy never depends on it.
  */
-module io.vidocq.kerckhoffs.foy {
-    requires io.vidocq.kerckhoffs.core;
-    requires io.vidocq.kerckhoffs.authentication;
-    requires io.vidocq.kerckhoffs.authorization;
-    requires io.vidocq.foy.api;
+module io.vidocq.jakartaee.kerckhoffs.foy {
+    requires io.vidocq.jakartaee.kerckhoffs.core;
+    requires io.vidocq.jakartaee.kerckhoffs.authentication;
+    requires io.vidocq.jakartaee.kerckhoffs.authorization;
+    requires io.vidocq.jakartaee.foy.api;
     requires jakarta.servlet;
     requires static jakarta.cdi;
     requires static jakarta.inject;
 
     // The container instantiates the creator of the security context.
-    exports io.vidocq.kerckhoffs.foy;
+    exports io.vidocq.jakartaee.kerckhoffs.foy;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.kerckhoffs.foy.FoySecurityContextExtension;
+            with io.vidocq.jakartaee.kerckhoffs.foy.FoySecurityContextExtension;
 }

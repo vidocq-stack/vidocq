@@ -81,7 +81,7 @@ module io.opentelemetry.api {
 
     // Humboldt's own package (src/main/java): extends the qualified exports above to OpenTelemetry modules of a
     // child module layer, which no descriptor export reaches. Called by humboldt-otel-interop only.
-    exports io.vidocq.humboldt.otel.api.layer to io.vidocq.humboldt.otel.interop;
+    exports io.vidocq.microprofile.humboldt.otel.api.layer to io.vidocq.microprofile.humboldt.otel.interop;
 }
 
 

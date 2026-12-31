@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.it.humboldt;
 
-import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
-import io.vidocq.humboldt.sdk.trace.data.SpanData;
+import io.vidocq.microprofile.humboldt.runtime.AutoConfiguredHumboldt;
+import io.vidocq.microprofile.humboldt.sdk.trace.data.SpanData;
 import io.vidocq.runtime.extensions.microprofile.humboldt.HumboldtHolder;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.ws.rs.DELETE;

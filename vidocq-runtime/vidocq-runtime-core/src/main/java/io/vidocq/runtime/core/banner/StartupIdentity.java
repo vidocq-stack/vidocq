@@ -324,22 +324,22 @@ public record StartupIdentity(BuildInfo vidocq, String javaVersion, String javaV
 
     private static Map<String, List<String>> anchors() {
         Map<String, List<String>> anchors = new LinkedHashMap<>();
-        anchors.put("cassini", List.of("io.vidocq.cassini.spi.bean.BeanProvider"));
-        anchors.put("cervantes", List.of("io.vidocq.cervantes.api.JwtValidator"));
-        anchors.put("champollion", List.of("io.vidocq.champollion.spi.RawJsonKeyWriter"));
-        anchors.put("chappe", List.of("io.vidocq.chappe.api.StatusCode"));
-        anchors.put("cyrano", List.of("io.vidocq.cyrano.spi.Cyrano"));
-        anchors.put("dirac", List.of("io.vidocq.dirac.api.DiracException"));
-        anchors.put("foy", List.of("io.vidocq.foy.spi.session.SessionStore"));
-        anchors.put("grimm", List.of("io.vidocq.grimm.internal.config.ScanConfig"));
-        anchors.put("heisenberg", List.of("io.vidocq.heisenberg.api.FaultToleranceException"));
-        anchors.put("humboldt", List.of("io.vidocq.humboldt.Humboldt"));
-        anchors.put("knock", List.of("io.vidocq.knock.spi.Knock"));
-        anchors.put("mansart", List.of("io.vidocq.mansart.data.core.RepositoryRuntime",
-                "io.vidocq.mansart.pool.PoolConfig", "io.vidocq.mansart.transactions.api.MansartTransactions"));
-        anchors.put("noether", List.of("io.vidocq.noether.jpa.core.NoetherPersistenceProvider"));
-        anchors.put("ravel", List.of("io.vidocq.ravel.spi.Ravel"));
-        anchors.put("vauban", List.of("io.vidocq.vauban.core.weaving.LoadTimeWeaving"));
+        anchors.put("cassini", List.of("io.vidocq.jakartaee.cassini.spi.bean.BeanProvider"));
+        anchors.put("cervantes", List.of("io.vidocq.microprofile.cervantes.api.JwtValidator"));
+        anchors.put("champollion", List.of("io.vidocq.jakartaee.champollion.spi.RawJsonKeyWriter"));
+        anchors.put("chappe", List.of("io.vidocq.transport.chappe.api.StatusCode"));
+        anchors.put("cyrano", List.of("io.vidocq.microprofile.cyrano.spi.Cyrano"));
+        anchors.put("dirac", List.of("io.vidocq.microprofile.dirac.api.DiracException"));
+        anchors.put("foy", List.of("io.vidocq.jakartaee.foy.spi.session.SessionStore"));
+        anchors.put("grimm", List.of("io.vidocq.microprofile.grimm.internal.config.ScanConfig"));
+        anchors.put("heisenberg", List.of("io.vidocq.microprofile.heisenberg.api.FaultToleranceException"));
+        anchors.put("humboldt", List.of("io.vidocq.microprofile.humboldt.Humboldt"));
+        anchors.put("knock", List.of("io.vidocq.microprofile.knock.spi.Knock"));
+        anchors.put("mansart", List.of("io.vidocq.jakartaee.mansart.data.core.RepositoryRuntime",
+                "io.vidocq.jakartaee.mansart.pool.PoolConfig", "io.vidocq.jakartaee.mansart.transactions.api.MansartTransactions"));
+        anchors.put("noether", List.of("io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider"));
+        anchors.put("ravel", List.of("io.vidocq.microprofile.ravel.spi.Ravel"));
+        anchors.put("vauban", List.of("io.vidocq.jakartaee.vauban.core.weaving.LoadTimeWeaving"));
         return Collections.unmodifiableMap(anchors);
     }
 }

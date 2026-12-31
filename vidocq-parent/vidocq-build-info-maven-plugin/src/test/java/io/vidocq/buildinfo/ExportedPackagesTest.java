@@ -102,10 +102,10 @@ class ExportedPackagesTest {
 
     @Test
     void theInternalConventionIsASegmentOfThePackageName() {
-        assertTrue(ExportedPackages.isInternal("io.vidocq.foy.core.internal"));
+        assertTrue(ExportedPackages.isInternal("io.vidocq.jakartaee.foy.core.internal"));
         assertTrue(ExportedPackages.isInternal("io.vidocq.internal.web"));
-        assertFalse(ExportedPackages.isInternal("io.vidocq.foy.internals"));
-        assertFalse(ExportedPackages.isInternal("io.vidocq.foy.spi.session"));
+        assertFalse(ExportedPackages.isInternal("io.vidocq.jakartaee.foy.internals"));
+        assertFalse(ExportedPackages.isInternal("io.vidocq.jakartaee.foy.spi.session"));
     }
 
     @Test

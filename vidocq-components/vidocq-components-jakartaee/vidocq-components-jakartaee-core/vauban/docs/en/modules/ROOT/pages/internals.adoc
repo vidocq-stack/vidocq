@@ -26,11 +26,11 @@ container's normal path: the reflective path below it exists for classes no buil
 | <<components-provider,`_VaubanComponents`>>, one per package
 | `vauban-processor` (Java source); `vauban:generate` (Class-File API bytecode); `vidocq:generate` for a dependency
   jar, moved into an enriched copy of the jar
-| `ComponentProviders`, through `ServiceLoader` on `io.vidocq.vauban.api.VaubanComponentProvider` (the module's
+| `ComponentProviders`, through `ServiceLoader` on `io.vidocq.jakartaee.vauban.api.VaubanComponentProvider` (the module's
   `provides`): it creates the package's beans, injects them, calls producers, observers, disposers, lifecycle and
   interceptor methods, and describes the package's annotation types
 | The container instantiates, injects and invokes by reflection, which on the module path needs the package
-  opened to `io.vidocq.vauban.core`.
+  opened to `io.vidocq.jakartaee.vauban.core`.
 
 | `MyBean_ClientProxy`, for normal-scoped beans
 | `vauban-processor` or `vauban:generate`; for a type in another owner's package, shipped as a resource under
@@ -152,7 +152,7 @@ classes earlier versions wrote were never loaded, and are no longer generated (v
 | Subclass generated for beans with interceptor bindings — routes the intercepted methods through the interceptor chain (see <<intercepted-methods,which methods it covers>>).
 
 | [[components-provider]]`_VaubanComponents`
-| One per package that holds a managed bean, even when the provider has nothing to create for it: it grants the lookup that builds a bean with a private constructor (xref:usage.adoc#private-constructors[Beans with a private constructor]). Implements `io.vidocq.vauban.api.VaubanComponentProvider`: instantiates the package's components in-module (`new X(…)`), injects fields — a private one through a `VarHandle` it finds once with its own lookup, which needs no `opens` since it shares the field's module — creates client proxies (those of the package's beans, of its producers of an interface, and of the interfaces a class of the package lists in `@ClientProxies`, for which the provider is written even when the package declares no bean) and invokes producers, observers, disposers and lifecycle callbacks — no reflection, no `opens`. It also calls the interceptor methods of the package: `@AroundInvoke`, `@AroundConstruct`, and an interceptor's `@PostConstruct`/`@PreDestroy` taking an `InvocationContext`, so a package-private one needs no `opens` either; a private one, or one of an interceptor compiled without the processor, is still called by reflection. Its `coverage()` declares all of these, keyed as the container asks for them; `VaubanContainer.codegenCoverage()` reads it to tell, per bean, observer and interceptor, which generator covers each operation and which falls back to reflection — what the Vidocq dev console shows. For a scanned dependency jar, `vidocq:generate` asks the generator for the same providers (`VaubanGenerator.Config#dependencyProviders`) and moves them into an enriched copy of that jar, whose descriptor declares them. It builds a bean through its `@Inject` constructor when it has one, and through a no-arg constructor only otherwise, the constructor the container picks (CDI 4.1 §3.1.1). It used to pick the no-arg one whenever it existed, so the container fell back to reflection, which a named module refuses without an `opens`.
+| One per package that holds a managed bean, even when the provider has nothing to create for it: it grants the lookup that builds a bean with a private constructor (xref:usage.adoc#private-constructors[Beans with a private constructor]). Implements `io.vidocq.jakartaee.vauban.api.VaubanComponentProvider`: instantiates the package's components in-module (`new X(…)`), injects fields — a private one through a `VarHandle` it finds once with its own lookup, which needs no `opens` since it shares the field's module — creates client proxies (those of the package's beans, of its producers of an interface, and of the interfaces a class of the package lists in `@ClientProxies`, for which the provider is written even when the package declares no bean) and invokes producers, observers, disposers and lifecycle callbacks — no reflection, no `opens`. It also calls the interceptor methods of the package: `@AroundInvoke`, `@AroundConstruct`, and an interceptor's `@PostConstruct`/`@PreDestroy` taking an `InvocationContext`, so a package-private one needs no `opens` either; a private one, or one of an interceptor compiled without the processor, is still called by reflection. Its `coverage()` declares all of these, keyed as the container asks for them; `VaubanContainer.codegenCoverage()` reads it to tell, per bean, observer and interceptor, which generator covers each operation and which falls back to reflection — what the Vidocq dev console shows. For a scanned dependency jar, `vidocq:generate` asks the generator for the same providers (`VaubanGenerator.Config#dependencyProviders`) and moves them into an enriched copy of that jar, whose descriptor declares them. It builds a bean through its `@Inject` constructor when it has one, and through a no-arg constructor only otherwise, the constructor the container picks (CDI 4.1 §3.1.1). It used to pick the no-arg one whenever it existed, so the container fell back to reflection, which a named module refuses without an `opens`.
 |===
 
 Every generated class file carries the *project's* Java release, never the release of the JDK that
@@ -183,7 +183,7 @@ Class-File path needs nothing of the kind: bytecode has no checked exceptions (v
 [#intercepted-reads-api]
 === What the intercepted subclass reads
 
-`MyBean$$Intercepted` sits in the bean's module and names one type of Vauban, `io.vidocq.vauban.api.InterceptionDriver`, which the container's interceptor manager implements: the container hands it to the instance through `$$init`, and each override calls its `intercept` method with the `$$ti$` glue as an `InterceptionDriver.TargetInvoker`. The bean's module therefore reads `io.vidocq.vauban.api`, which it reads already for its `_VaubanComponents`, and never `io.vidocq.vauban.core`: an application with intercepted beans does not require the container's implementation (Vidocq/vidocq#1175). The three generators, the processor's source, the subclass `vauban:generate` writes and the one the container generates at run time, name the same type.
+`MyBean$$Intercepted` sits in the bean's module and names one type of Vauban, `io.vidocq.jakartaee.vauban.api.InterceptionDriver`, which the container's interceptor manager implements: the container hands it to the instance through `$$init`, and each override calls its `intercept` method with the `$$ti$` glue as an `InterceptionDriver.TargetInvoker`. The bean's module therefore reads `io.vidocq.jakartaee.vauban.api`, which it reads already for its `_VaubanComponents`, and never `io.vidocq.jakartaee.vauban.core`: an application with intercepted beans does not require the container's implementation (Vidocq/vidocq#1175). The three generators, the processor's source, the subclass `vauban:generate` writes and the one the container generates at run time, name the same type.
 
 [#intercepted-methods]
 === Which methods the intercepted subclass covers
@@ -262,7 +262,7 @@ is proxyable only as those interfaces or a class above the method (CDI 4.1 §3.1
 throws `UnproxyableResolutionException`. Weld picks the same superclass. Every path builds that shape from
 `ForwardedMethods.proxySuperclass`; the processor emits it as bytecode, still named `<Bean>_ClientProxy`
 (BUG-20261118-20). That name is what tells the bean class behind a proxy that may not extend it:
-`io.vidocq.vauban.api.ClientProxyClass.beanClassOf(Class)` reads it, for code that reads the bean class's annotations,
+`io.vidocq.jakartaee.vauban.api.ClientProxyClass.beanClassOf(Class)` reads it, for code that reads the bean class's annotations,
 a JAX-RS provider's say; code that casts the proxy to the class it names must check the proxy is an instance of it.
 
 
@@ -353,7 +353,7 @@ The two levers that remove the hand-written `opens` when no Vauban loader define
  . The annotation processor lists the produced types that fall to runtime
   generation in `META-INF/vauban/required-opens.list`; at boot `OpensApplier` loads each and —
   only when it is in a *named* module and not already open — calls
-  `Instrumentation.redefineModule` to open its package to `io.vidocq.vauban.core`, reusing the
+  `Instrumentation.redefineModule` to open its package to `io.vidocq.jakartaee.vauban.core`, reusing the
   load-time weaving agent (<<weaving-tiers>>). No `--add-opens`, no jar rewrite, and a strict
   no-op when the list is absent (the class path, and the common module-path deployment).
 +
@@ -462,7 +462,7 @@ The build says so, and deliberately stops short of promising it will work:
 [WARNING] Shipped an in-package client proxy for 1 produced type(s) that cannot be proxied from
 the producer's package: [com.acme.lib.FraudScreen]. The Vauban class loader defines them inside the
 produced type's own package, which requires the application to start through
-io.vidocq.vauban.classloader.Launch or Vidocq.run, and that package to be exported. Started without
+io.vidocq.jakartaee.vauban.classloader.Launch or Vidocq.run, and that package to be exported. Started without
 a Vauban layer, the container falls back to opening the package at runtime and says so at boot.
 ----
 
@@ -470,12 +470,12 @@ The annotation processor prints the same verdict for the module it compiles, nam
 
 [source,text]
 ----
-[Vauban] Producer of io.vidocq.vauban.example.cdi1015.lib.FraudScreen needs its client proxy inside
-io.vidocq.vauban.example.cdi1015.lib (PACKAGE_PRIVATE_VIRTUALS). Its co-located proxy is shipped
+[Vauban] Producer of io.vidocq.jakartaee.vauban.example.cdi1015.lib.FraudScreen needs its client proxy inside
+io.vidocq.jakartaee.vauban.example.cdi1015.lib (PACKAGE_PRIVATE_VIRTUALS). Its co-located proxy is shipped
 under META-INF/vauban/placed/ and the Vauban class loader defines it there when the application runs
-in a Vauban layer — zero opens, no agent: start through io.vidocq.vauban.classloader.Launch (or
+in a Vauban layer — zero opens, no agent: start through io.vidocq.jakartaee.vauban.classloader.Launch (or
 Vidocq.run). On a bare module path the runtime generates it reflectively, which needs `opens
-io.vidocq.vauban.example.cdi1015.lib to io.vidocq.vauban.core;`. […]
+io.vidocq.jakartaee.vauban.example.cdi1015.lib to io.vidocq.jakartaee.vauban.core;`. […]
 ----
 
 === 3. A third-party module, running inside a Vauban layer
@@ -486,8 +486,8 @@ layer exists, and which modules moved into it:
 
 [source,text]
 ----
-INFO io.vidocq.vauban.classloader.Launch run
-Vauban layer ready: [io.vidocq.vauban.example.cdi1015.app, io.vidocq.vauban.example.cdi1015.lib]
+INFO io.vidocq.jakartaee.vauban.classloader.Launch run
+Vauban layer ready: [io.vidocq.jakartaee.vauban.example.cdi1015.app, io.vidocq.jakartaee.vauban.example.cdi1015.lib]
 ----
 
 The xref:se.adoc[runnable example] then prints where each proxy ended up. Two live in the
@@ -509,14 +509,14 @@ there. The container refuses to open the package behind your back and lists ever
 
 [source,text]
 ----
-WARNING Vauban needs package io.vidocq.vauban.example.cdi1015.lib of module
-io.vidocq.vauban.example.cdi1015.lib opened to io.vidocq.vauban.core for a runtime producer proxy,
+WARNING Vauban needs package io.vidocq.jakartaee.vauban.example.cdi1015.lib of module
+io.vidocq.jakartaee.vauban.example.cdi1015.lib opened to io.vidocq.jakartaee.vauban.core for a runtime producer proxy,
 and will not do it on its own. Pick one: start the application through
-io.vidocq.vauban.classloader.Launch (in a Vauban layer the loader defines the shipped proxy inside
+io.vidocq.jakartaee.vauban.classloader.Launch (in a Vauban layer the loader defines the shipped proxy inside
 the package itself — zero opens, no agent); make the produced type fully public (the proxy is then
 built at compile time and nothing needs opening); run the vauban:enhance-dependencies goal (the
 proxy moves inside the dependency, still nothing to open); add the matching `opens … to
-io.vidocq.vauban.core;`; or, as a last resort, set -Dvauban.opens.auto=true to let the container
+io.vidocq.jakartaee.vauban.core;`; or, as a last resort, set -Dvauban.opens.auto=true to let the container
 open it at boot through an agent — which integrity by default is closing off.
 ----
 
@@ -527,13 +527,13 @@ type would have its proxy; `FraudScreen` is not one (BUG-20261114-02):
 [source,text]
 ----
 jakarta.enterprise.inject.spi.DeploymentException: No client proxy can be generated for
-io.vidocq.vauban.example.cdi1015.lib.FraudScreen, produced by
-io.vidocq.vauban.example.cdi1015.app.Integrations with the normal scope @ApplicationScoped: Vauban
-cannot define a class in package io.vidocq.vauban.example.cdi1015.lib (not opened to
-io.vidocq.vauban.core), and a proxy in the producer's package needs a fully public type
+io.vidocq.jakartaee.vauban.example.cdi1015.lib.FraudScreen, produced by
+io.vidocq.jakartaee.vauban.example.cdi1015.app.Integrations with the normal scope @ApplicationScoped: Vauban
+cannot define a class in package io.vidocq.jakartaee.vauban.example.cdi1015.lib (not opened to
+io.vidocq.jakartaee.vauban.core), and a proxy in the producer's package needs a fully public type
 (PACKAGE_PRIVATE_VIRTUALS). Declare the producer @Singleton or @Dependent, which need no client
-proxy, or produce an interface type, or open io.vidocq.vauban.example.cdi1015.lib to
-io.vidocq.vauban.core.
+proxy, or produce an interface type, or open io.vidocq.jakartaee.vauban.example.cdi1015.lib to
+io.vidocq.jakartaee.vauban.core.
 ----
 
 === 5. Last resort: rewriting a copy of the dependency
@@ -563,7 +563,7 @@ CDI deployment validation failed:
   - Normal-scoped bean com.acme.Ledger cannot be a final class
   - Normal-scoped bean com.acme.Report has final method render
   - Normal-scoped bean com.acme.Session must have a non-private no-arg constructor, or declare a
-    non-private constructor taking io.vidocq.vauban.api.ProxyLink as its client-proxy entry point
+    non-private constructor taking io.vidocq.jakartaee.vauban.api.ProxyLink as its client-proxy entry point
     (Vauban extension, Vidocq/vauban#24)
 ----
 
@@ -655,7 +655,7 @@ and the reason closes the message:
 
 [source,text]
 ----
-Normal-scoped bean com.acme.BookResource lacks the io.vidocq.vauban.api.ProxyLink constructor its client
+Normal-scoped bean com.acme.BookResource lacks the io.vidocq.jakartaee.vauban.api.ProxyLink constructor its client
 proxy needs, and load-time weaving cannot add it (Vidocq/vauban#24): Load-time weaving is disabled
 (-Dvauban.weaving.loadtime=disabled). Either build with Maven/Gradle (build-time weaving), remove the
 property, or add the (ProxyLink) constructors manually.
@@ -731,7 +731,7 @@ Details worth knowing about the load-time tier:
   woven build.
 * **Self-attach through a child process** — the JVM refuses `VirtualMachine.attach()` on
   itself; `LoadTimeWeaving` spawns
-  `java -cp vauban-weaver.jar io.vidocq.vauban.weaver.AttachBack <pid> <jar> <plan>`,
+  `java -cp vauban-weaver.jar io.vidocq.jakartaee.vauban.weaver.AttachBack <pid> <jar> <plan>`,
   which attaches back to the parent and loads the agent. The IDE debugger session is
   unaffected. The JDK prints its standard dynamic-agent warning. The same agent (hence the
   same `Instrumentation`) is reused by `OpensApplier` to open a third-party module's package
@@ -890,7 +890,7 @@ successful recompile, `vidocq dev` signals the running JVM (reload file touch,
 deployment down, discards the application layer and its loader, resolves a fresh layer
 over the recompiled classes and boots again. Same process, warm JIT, debugger and dev
 services untouched. Hosts embedding Cassini across such reloads must discard its static
-discovery caches (`io.vidocq.cassini.runtime.CassiniMaintenance.resetDiscoveryCaches()`,
+discovery caches (`io.vidocq.jakartaee.cassini.runtime.CassiniMaintenance.resetDiscoveryCaches()`,
 called by the Vidocq Cassini extension's `onStop`): they are keyed by application
 `Class` objects, which a new layer replaces wholesale.
 
@@ -1080,7 +1080,7 @@ Vauban layer reads modules straight from a runtime image.
 
 Some extensions must call a member the application never opened. MicroProfile Fault Tolerance is the first: `@Fallback(fallbackMethod = "recover")` may name a `private` method, and the implementation lives in another module. Without help it needs `opens <package> to <extension>`, which is exactly what Vauban removes everywhere else.
 
-`io.vidocq.vauban.core.access.ModuleLookups.lookupFor(Class<?>)` returns an `Optional<MethodHandles.Lookup>`: a full-privilege lookup on that one class, so the extension can `findSpecial` / `findVirtual` the member and nothing else needs to change.
+`io.vidocq.jakartaee.vauban.core.access.ModuleLookups.lookupFor(Class<?>)` returns an `Optional<MethodHandles.Lookup>`: a full-privilege lookup on that one class, so the extension can `findSpecial` / `findVirtual` the member and nothing else needs to change.
 
 Where the lookup comes from::
 The generated `_VaubanComponents` of the class's own package. It is written by the processor, or by `vauban:generate` / `vauban:enhance-dependencies` into the completed dependency's package, so in both cases it belongs to the class's module. Its `grantModuleLookup(ModuleLookupGrant)` does `grant.accept(MethodHandles.lookup())`. The container keeps that lookup only if its lookup class is the provider itself and it has full privilege. It then hands out `privateLookupIn(managedClass, providerLookup)`, which is legal without any read edge or `opens` because both are in the same module. The application writes nothing and opens nothing: shipping the generated provider is the consent, as it already is for in-module instantiation and field injection.
@@ -1089,11 +1089,11 @@ What is handed out::
 A lookup only for a class the running container, or the container being built, manages, whose package has a generated provider granting one. Nothing for any other class, and nothing once that container is closed. A deployment is registered once its providers are loaded, so build compatible extensions can already ask during `@Enhancement`.
 
 Who may ask::
-Only the modules named in `io.vidocq.vauban.core`'s qualified `exports io.vidocq.vauban.core.access to …`. Today that is `io.vidocq.heisenberg.cdi.vauban`. A new consumer is added there, by name, in review. A provider hands its lookup over only through a `ModuleLookupGrant`, and only the container can create one: the factory sits in `io.vidocq.vauban.api.access`, exported to `io.vidocq.vauban.core` alone. Code that reaches a provider through `ServiceLoader` cannot make it give its lookup away. On the class path every module is unnamed and nothing of this is enforced, but nothing is encapsulated there anyway.
+Only the modules named in `io.vidocq.jakartaee.vauban.core`'s qualified `exports io.vidocq.jakartaee.vauban.core.access to …`. Today that is `io.vidocq.microprofile.heisenberg.cdi.vauban`. A new consumer is added there, by name, in review. A provider hands its lookup over only through a `ModuleLookupGrant`, and only the container can create one: the factory sits in `io.vidocq.jakartaee.vauban.api.access`, exported to `io.vidocq.jakartaee.vauban.core` alone. Code that reaches a provider through `ServiceLoader` cannot make it give its lookup away. On the class path every module is unnamed and nothing of this is enforced, but nothing is encapsulated there anyway.
 
-Providers generated before this method existed grant nothing; the extension keeps its own fallback (for Heisenberg, an `opens` to `io.vidocq.heisenberg.core`).
+Providers generated before this method existed grant nothing; the extension keeps its own fallback (for Heisenberg, an `opens` to `io.vidocq.microprofile.heisenberg.core`).
 
-The container uses the same lookup itself to wire an intercepted bean: once the generated provider has created the `$$Intercepted` subclass, its post-construction method `$$init` is called through a method handle found with that lookup, so the bean's package needs neither `exports` nor `opens` (BUG-20261010-02). Without a granting provider, the call falls back to reflection, which needs the package exported to `io.vidocq.vauban.core`.
+The container uses the same lookup itself to wire an intercepted bean: once the generated provider has created the `$$Intercepted` subclass, its post-construction method `$$init` is called through a method handle found with that lookup, so the bean's package needs neither `exports` nor `opens` (BUG-20261010-02). Without a granting provider, the call falls back to reflection, which needs the package exported to `io.vidocq.jakartaee.vauban.core`.
 
 [#session-swap]
 == Session entries across a container swap
@@ -1105,7 +1105,7 @@ serialization, then reads it back through the new layer's class loader. The `@Se
 reads them. This is passivation: no `@PostConstruct` runs on import, no `@PreDestroy` on export.
 
 The key::
-One attribute per bean, named `io.vidocq.vauban.webcontexts.session:` followed by the bean's passivation id. Every
+One attribute per bean, named `io.vidocq.jakartaee.vauban.webcontexts.session:` followed by the bean's passivation id. Every
 managed bean is `PassivationCapable`, producer and synthetic beans included (the built-in beans, such as `Event` or
 `BeanManager`, are not), and its id is its `BeanId`: the class name for a managed bean, `Class#method` for a producer
 method, `Class#method(T1,T2)` for one of overloaded producer methods, with its erased parameter types,
@@ -1140,7 +1140,7 @@ hand cannot produce an entry with no bean.
 
 The binding::
 `readResolve` has no argument to tell it which container imports. Foy binds it around its reads with
-`io.vidocq.vauban.api.Passivation.importInto(beanManager, importer)`, a `ScopedValue` that holds on the reading thread,
+`io.vidocq.jakartaee.vauban.api.Passivation.importInto(beanManager, importer)`, a `ScopedValue` that holds on the reading thread,
 for the duration of the call; `Passivation.importingBeanManager()` reads it. A read outside that binding throws
 `InvalidObjectException("no importing container bound")`. `vauban-webcontexts` reads `vauban-api` for that binding
 alone (xref:reference.adoc#architecture-rules[Reference, Architecture rules]).
@@ -1290,28 +1290,28 @@ What moves, moves as it was written, between two versions of the application:
 |===
 | Module | Main exports
 
-| `io.vidocq.vauban.api`
-| `io.vidocq.vauban.api` (`Vauban` version marker, `ProxyLink`, `VaubanComponentProvider`)
+| `io.vidocq.jakartaee.vauban.api`
+| `io.vidocq.jakartaee.vauban.api` (`Vauban` version marker, `ProxyLink`, `VaubanComponentProvider`)
 
-| `io.vidocq.vauban.core`
-| `io.vidocq.vauban.core.container`, `io.vidocq.vauban.core.bean.model`, `io.vidocq.vauban.core.context`, `io.vidocq.vauban.core.event`, `io.vidocq.vauban.core.interceptor`, `io.vidocq.vauban.core.extensions`; `io.vidocq.vauban.core.access` to the trusted extension modules only (xref:#module-lookups[module lookups])
+| `io.vidocq.jakartaee.vauban.core`
+| `io.vidocq.jakartaee.vauban.core.container`, `io.vidocq.jakartaee.vauban.core.bean.model`, `io.vidocq.jakartaee.vauban.core.context`, `io.vidocq.jakartaee.vauban.core.event`, `io.vidocq.jakartaee.vauban.core.interceptor`, `io.vidocq.jakartaee.vauban.core.extensions`; `io.vidocq.jakartaee.vauban.core.access` to the trusted extension modules only (xref:#module-lookups[module lookups])
 
-| `io.vidocq.vauban.indexer`
-| `io.vidocq.vauban.indexer`, `io.vidocq.vauban.indexer.codegen`, `io.vidocq.vauban.indexer.model`, `io.vidocq.vauban.indexer.scanner`
+| `io.vidocq.jakartaee.vauban.indexer`
+| `io.vidocq.jakartaee.vauban.indexer`, `io.vidocq.jakartaee.vauban.indexer.codegen`, `io.vidocq.jakartaee.vauban.indexer.model`, `io.vidocq.jakartaee.vauban.indexer.scanner`
 
-| `io.vidocq.vauban.processor`
+| `io.vidocq.jakartaee.vauban.processor`
 | (internal, requires `java.compiler`)
 
-| `io.vidocq.vauban.classloader.spi`
-| `io.vidocq.vauban.classloader.spi` — `ByteSourcePlugin` SPI
+| `io.vidocq.jakartaee.vauban.classloader.spi`
+| `io.vidocq.jakartaee.vauban.classloader.spi` — `ByteSourcePlugin` SPI
 
-| `io.vidocq.vauban.classloader`
-| `io.vidocq.vauban.classloader` — universal loader engine (`VaubanClassLoader`, `VaubanLayerFactory`) and the Java SE launcher (`Launch`)
+| `io.vidocq.jakartaee.vauban.classloader`
+| `io.vidocq.jakartaee.vauban.classloader` — universal loader engine (`VaubanClassLoader`, `VaubanLayerFactory`) and the Java SE launcher (`Launch`)
 
-| `io.vidocq.vauban.weaver`
-| `io.vidocq.vauban.weaver` — canonical vauban#24 weaving transforms, packaged as a load-time agent
+| `io.vidocq.jakartaee.vauban.weaver`
+| `io.vidocq.jakartaee.vauban.weaver` — canonical vauban#24 weaving transforms, packaged as a load-time agent
 
-| `io.vidocq.vauban.sjar`
+| `io.vidocq.jakartaee.vauban.sjar`
 | AES-256-GCM encrypted implementation of the SPI (optional)
 |===
 

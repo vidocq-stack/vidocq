@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.settings.ChappeSettings;
-import io.vidocq.chappe.api.settings.ServerSettings;
+import io.vidocq.transport.chappe.api.settings.ChappeSettings;
+import io.vidocq.transport.chappe.api.settings.ServerSettings;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 

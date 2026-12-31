@@ -17,8 +17,8 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.foy.core {
-    requires transitive io.vidocq.foy.api;
+module io.vidocq.jakartaee.foy.core {
+    requires transitive io.vidocq.jakartaee.foy.api;
     requires transitive jakarta.servlet;
     requires static jakarta.cdi;
     requires static jakarta.annotation;
@@ -27,28 +27,28 @@ module io.vidocq.foy.core {
 
     // The contract of the HTTP transport: neutral, without a dependency, and free for another server to implement.
     // Chappe's protocols and engine stay out (foy-chappe brings the WebSocket one, see WebSocketTransport).
-    requires io.vidocq.chappe.api;
+    requires io.vidocq.transport.chappe.api;
 
-    uses io.vidocq.foy.spi.gen.WebComponent;
+    uses io.vidocq.jakartaee.foy.spi.gen.WebComponent;
     uses jakarta.servlet.ServletContainerInitializer;
-    uses io.vidocq.foy.spi.jsp.JspEngine;
+    uses io.vidocq.jakartaee.foy.spi.jsp.JspEngine;
     // ApplicationSources.providers runs ServiceLoader.load here for FoyChappeBoot.
-    uses io.vidocq.foy.spi.cdi.CdiContextListeners;
+    uses io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners;
 
     // The client of foy-websocket in a JVM without a web application; an application publishes its own as attributes.
-    provides io.vidocq.foy.spi.gen.ComponentInstantiator
-            with io.vidocq.foy.internal.gen.StandaloneComponentInstantiator;
+    provides io.vidocq.jakartaee.foy.spi.gen.ComponentInstantiator
+            with io.vidocq.jakartaee.foy.internal.gen.StandaloneComponentInstantiator;
 
-    exports io.vidocq.foy.internal.async;
-    exports io.vidocq.foy.internal.boot;
-    exports io.vidocq.foy.internal.bridge;
-    exports io.vidocq.foy.internal.container;
-    exports io.vidocq.foy.internal.dispatcher;
-    exports io.vidocq.foy.internal.error;
-    exports io.vidocq.foy.internal.gen;
-    exports io.vidocq.foy.internal.http;
-    exports io.vidocq.foy.internal.listener;
-    exports io.vidocq.foy.internal.security;
-    exports io.vidocq.foy.internal.session;
-    exports io.vidocq.foy.internal.webxml;
+    exports io.vidocq.jakartaee.foy.internal.async;
+    exports io.vidocq.jakartaee.foy.internal.boot;
+    exports io.vidocq.jakartaee.foy.internal.bridge;
+    exports io.vidocq.jakartaee.foy.internal.container;
+    exports io.vidocq.jakartaee.foy.internal.dispatcher;
+    exports io.vidocq.jakartaee.foy.internal.error;
+    exports io.vidocq.jakartaee.foy.internal.gen;
+    exports io.vidocq.jakartaee.foy.internal.http;
+    exports io.vidocq.jakartaee.foy.internal.listener;
+    exports io.vidocq.jakartaee.foy.internal.security;
+    exports io.vidocq.jakartaee.foy.internal.session;
+    exports io.vidocq.jakartaee.foy.internal.webxml;
 }

@@ -9,7 +9,7 @@
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.chappe</groupId>
+    <groupId>io.vidocq.transport.chappe</groupId>
     <artifactId>chappe-websocket</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -18,11 +18,11 @@
 [source,java]
 ----
 module my.app {
-    requires io.vidocq.chappe.websocket; // requires transitive io.vidocq.chappe.api
+    requires io.vidocq.transport.chappe.websocket; // requires transitive io.vidocq.transport.chappe.api
 }
 ----
 
-The module `io.vidocq.chappe.websocket` `requires transitive io.vidocq.chappe.api` and `requires io.vidocq.chappe.http`, and exports one package, `io.vidocq.chappe.websocket`. Its internals, `io.vidocq.chappe.websocket.internal`, are not exported. It has no dependency outside the JDK and Chappe, and uses no `ServiceLoader`, reflection or proxy: the route you add holds the code that runs the session.
+The module `io.vidocq.transport.chappe.websocket` `requires transitive io.vidocq.transport.chappe.api` and `requires io.vidocq.transport.chappe.http`, and exports one package, `io.vidocq.transport.chappe.websocket`. Its internals, `io.vidocq.transport.chappe.websocket.internal`, are not exported. It has no dependency outside the JDK and Chappe, and uses no `ServiceLoader`, reflection or proxy: the route you add holds the code that runs the session.
 
 You need the server engine too, `chappe-core`, on the path when the program runs (xref:integration.adoc[Integration]).
 
@@ -60,12 +60,12 @@ You need the server engine too, `chappe-core`, on the path when the program runs
 ----
 import java.nio.ByteBuffer;
 
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.websocket.WebSocket;
-import io.vidocq.chappe.websocket.WebSocketHandler;
-import io.vidocq.chappe.websocket.WebSocketRoutes;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.Router;
+import io.vidocq.transport.chappe.api.Server;
+import io.vidocq.transport.chappe.websocket.WebSocket;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
+import io.vidocq.transport.chappe.websocket.WebSocketRoutes;
 
 public class Main {
 
@@ -130,9 +130,9 @@ new WebSocketHandler() {
 ----
 import java.net.URI;
 
-import io.vidocq.chappe.websocket.WebSocket;
-import io.vidocq.chappe.websocket.WebSocketClient;
-import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.transport.chappe.websocket.WebSocket;
+import io.vidocq.transport.chappe.websocket.WebSocketClient;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
 
 WebSocketClient client = WebSocketClient.builder(URI.create("wss://example.org/chat"))
         .header("Authorization", "Bearer " + token)
@@ -250,9 +250,9 @@ Router.builder()
 
 == With Foy, Cassini and the Vidocq runtime
 
-* *Foy* implements Jakarta WebSocket on `chappe-websocket`: `foy-chappe` requires `io.vidocq.chappe.websocket` and answers a `WebSocketUpgrade` itself after the handshake checks of Foy. A Servlet application uses `@ServerEndpoint` and never touches this module.
+* *Foy* implements Jakarta WebSocket on `chappe-websocket`: `foy-chappe` requires `io.vidocq.transport.chappe.websocket` and answers a `WebSocketUpgrade` itself after the handshake checks of Foy. A Servlet application uses `@ServerEndpoint` and never touches this module.
 * *Cassini* (REST) does not use WebSocket and does not need the module.
-* *The Vidocq runtime*: the Chappe web server extension requires `chappe-websocket`, so an application that uses it has the module on its path. It serves `vidocq.http.mount.<name>.type=websocket` mounts, whose handler class implements `io.vidocq.chappe.websocket.WebSocketHandler`, and `ChappeMountPoint.webSocket(listener, pattern, handler)` for an extension. Both take the policy of `vidocq.websocket.*`, read once at the start, and an invalid value stops the start: xref:vidocq-extension.adoc#chappe-websocket-origins[With Vidocq, WebSocket origins].
+* *The Vidocq runtime*: the Chappe web server extension requires `chappe-websocket`, so an application that uses it has the module on its path. It serves `vidocq.http.mount.<name>.type=websocket` mounts, whose handler class implements `io.vidocq.transport.chappe.websocket.WebSocketHandler`, and `ChappeMountPoint.webSocket(listener, pattern, handler)` for an extension. Both take the policy of `vidocq.websocket.*`, read once at the start, and an invalid value stops the start: xref:vidocq-extension.adoc#chappe-websocket-origins[With Vidocq, WebSocket origins].
 
 == Writing your own protocol
 
@@ -260,7 +260,7 @@ Router.builder()
 
 == Migrating from 0.5.0
 
-The types moved from `io.vidocq.chappe.api` to `io.vidocq.chappe.websocket`, `Router.Builder#webSocket(...)` and `#webSocketOrigins(...)` became `add(WebSocketRoutes.webSocket(...))` with the policy as an argument, and the logger names changed: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
+The types moved from `io.vidocq.transport.chappe.api` to `io.vidocq.transport.chappe.websocket`, `Router.Builder#webSocket(...)` and `#webSocketOrigins(...)` became `add(WebSocketRoutes.webSocket(...))` with the policy as an argument, and the logger names changed: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
 
 == Tests
 

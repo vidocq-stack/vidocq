@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,13 +14,13 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
         </dependency>
         <!-- The container-neutral part: CassiniScopeExtension (the @Path/@Provider default scopes)
              and the CDI BeanProvider this module outranks when Vauban runs (cassini#53). -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -30,14 +30,14 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 
         <!-- Ravel MicroProfile Config — optional: activates @ConfigProperty / @ConfigProperties CDI
              when ravel-cdi-vauban is on the classpath (via BCE ServiceLoader auto-discovery) -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
             <optional>true</optional>
         </dependency>
@@ -66,18 +66,18 @@
                         The main compile generates _ClientProxy/_Factory and META-INF/vauban-beans.list
                         for the Vidocq runtime scanClasspath discovery. Build-time only: the output stays
                         inert for a standard CDI container (Weld). The module-info already `requires
-                        io.vidocq.vauban.core` (compile scope), which transitively reads vauban-api.
+                        io.vidocq.jakartaee.vauban.core` (compile scope), which transitively reads vauban-api.
                     -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
                         <!-- The descriptor of VaubanRequestScopeFilter, read at startup instead of its annotations
                              (CASSINI-040); declared as `provides` in module-info.java. -->
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -96,14 +96,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -119,7 +119,7 @@
                          container builds them reflectively, which needs the package open to it.
                          Test runs only; the module itself opens nothing. -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-opens io.vidocq.cassini.cdi.vauban/io.vidocq.cassini.cdi.vauban=io.vidocq.vauban.core</argLine>
+                    <argLine>@{argLine} --add-opens io.vidocq.jakartaee.cassini.cdi.vauban/io.vidocq.jakartaee.cassini.cdi.vauban=io.vidocq.jakartaee.vauban.core</argLine>
                 </configuration>
             </plugin>
         </plugins>

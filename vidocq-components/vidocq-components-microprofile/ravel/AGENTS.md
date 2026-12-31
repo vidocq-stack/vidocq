@@ -25,7 +25,7 @@ a value is read, expanded or converted keeps them green.
 - The architecture rules (module dependencies, layers, no reflection outside the documented fallbacks, no platform thread, no `ThreadLocal`) are ArchUnit tests in `ravel-architecture-tests`, built on the shared `vidocq-archrules` library of `vidocq-parent` (test scope; Vidocq/vidocq#289). A new reflective path is documented in `internals.adoc` and added to `REFLECTIVE_FALLBACKS` with its reason, never silently.
 - Never put `ravel-tck` back into the reactor: the parent `pom.xml` deliberately excludes it due to ShrinkWrap Maven Resolver / Model 4.0.0 vs 4.1.0.
 - `ravel-core` only depends on `org.eclipse.microprofile.config` at compile/runtime; CDI stays in `ravel-cdi-vauban`. `jakarta.annotation` is allowed **in test scope only** to validate `@Priority` reading.
-- Keep `io.vidocq.ravel.internal.*` unexported; any extension must go through the SPI or MicroProfile types.
+- Keep `io.vidocq.microprofile.ravel.internal.*` unexported; any extension must go through the SPI or MicroProfile types.
 - No `synchronized`, no `ThreadLocal`; for propagated contexts (e.g., expression cycles in M3), use `ScopedValue`.
 - No `setAccessible(true)` — implicit converters only target `public` methods/constructors.
 - Reading `@Priority` is done by qualified name (reflection on `Annotation.annotationType().getName()`), never by `import jakarta.annotation.Priority` on the production side.
@@ -47,7 +47,7 @@ java -jar ravel-bench/target/benchmarks.jar
 
 ## Contribution conventions observed
 - Strict TDD: Red → Green → Refactor, with citation of the targeted MicroProfile Config section in tests (`CLAUDE.md`, `ROADMAP.md`).
-- Tests in the same package, named `<Class>Test`; no Mockito, use manual doubles like `ravel-core/src/test/java/io/vidocq/ravel/internal/MapConfigSource.java`.
+- Tests in the same package, named `<Class>Test`; no Mockito, use manual doubles like `ravel-core/src/test/java/io/vidocq/microprofile/ravel/internal/MapConfigSource.java`.
 - `ravel-core` integration tests complement unit tests before the TCK: multi-sources, ordinals, expressions, profiles (`ROADMAP.md`).
 - Performance is a design constraint, not a bonus: `ravel-bench` serves to compare Ravel to Smallrye Config on the same JVM.
 - **Language** — commit messages, Javadoc, and the content of all `.md` files must be written in **English**.
@@ -130,7 +130,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

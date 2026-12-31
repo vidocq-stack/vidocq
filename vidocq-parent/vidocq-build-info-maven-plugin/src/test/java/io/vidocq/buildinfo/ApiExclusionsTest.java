@@ -47,16 +47,16 @@ class ApiExclusionsTest {
         Path file = file("""
                 # What the 1.x promise lets through, one line per element: element | reason | date (yyyy-MM-dd)
 
-                io.vidocq.foy.spi.cdi.BeanProvider | removed: forRemoval since 1.2.0, ticket Vidocq/vidocq#1 | 2027-03-01
-                io.vidocq.foy.spi.session.SessionStore#legacy(java.lang.String) | method went private | 2027-03-02
+                io.vidocq.jakartaee.foy.spi.cdi.BeanProvider | removed: forRemoval since 1.2.0, ticket Vidocq/vidocq#1 | 2027-03-01
+                io.vidocq.jakartaee.foy.spi.session.SessionStore#legacy(java.lang.String) | method went private | 2027-03-02
                 """);
 
         List<ApiExclusions.Entry> entries = ApiExclusions.read(file);
 
         assertEquals(List.of(
-                new ApiExclusions.Entry("io.vidocq.foy.spi.cdi.BeanProvider",
+                new ApiExclusions.Entry("io.vidocq.jakartaee.foy.spi.cdi.BeanProvider",
                         "removed: forRemoval since 1.2.0, ticket Vidocq/vidocq#1", LocalDate.of(2027, 3, 1)),
-                new ApiExclusions.Entry("io.vidocq.foy.spi.session.SessionStore#legacy(java.lang.String)",
+                new ApiExclusions.Entry("io.vidocq.jakartaee.foy.spi.session.SessionStore#legacy(java.lang.String)",
                         "method went private", LocalDate.of(2027, 3, 2))), entries);
     }
 
@@ -75,8 +75,8 @@ class ApiExclusionsTest {
 
     @Test
     void anEntryWithoutADateOrWithABadOneIsRefused() throws IOException {
-        IllegalArgumentException noDate = refused("io.vidocq.foy.Gone | because\n");
-        IllegalArgumentException badDate = refused("io.vidocq.foy.Gone | because | 1 March\n");
+        IllegalArgumentException noDate = refused("io.vidocq.jakartaee.foy.Gone | because\n");
+        IllegalArgumentException badDate = refused("io.vidocq.jakartaee.foy.Gone | because | 1 March\n");
 
         assertTrue(noDate.getMessage().contains("date"), noDate.getMessage());
         assertTrue(badDate.getMessage().contains("1 March"), badDate.getMessage());
@@ -93,9 +93,9 @@ class ApiExclusionsTest {
     @Test
     void aPackageOrAClassOrAMemberIsAnElement() throws IOException {
         Path file = file("""
-                io.vidocq.foy.spi.cdi.* | the package went | 2027-03-01
-                io.vidocq.foy.spi.cdi.BeanProvider$Nested | nested type | 2027-03-01
-                io.vidocq.foy.spi.cdi.BeanProvider#FIELD | field | 2027-03-01
+                io.vidocq.jakartaee.foy.spi.cdi.* | the package went | 2027-03-01
+                io.vidocq.jakartaee.foy.spi.cdi.BeanProvider$Nested | nested type | 2027-03-01
+                io.vidocq.jakartaee.foy.spi.cdi.BeanProvider#FIELD | field | 2027-03-01
                 """);
 
         assertEquals(3, ApiExclusions.read(file).size());

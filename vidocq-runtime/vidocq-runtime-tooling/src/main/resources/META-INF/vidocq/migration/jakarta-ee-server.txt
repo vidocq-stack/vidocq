@@ -65,7 +65,7 @@ feature | `wildfly-maven-plugin`, Arquillian managed | wildfly | CHANGE | migrat
 # NONE_YET; whether any other row is SAME or CHANGE is the author's judgement from the prose, to be reviewed by a
 # person.
 feature | `restfulWS`, `jsonb`, `jsonp` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `rest-cassini` | JSON-P and JSON-B come with the REST extension.
-feature | `restfulWSClient` | open-liberty | CHANGE | migrating-from/open-liberty.adoc#features | none | Declare `io.vidocq.cassini:cassini-client`, which `vidocq-runtime-bom` versions: the standard Jakarta REST client.
+feature | `restfulWSClient` | open-liberty | CHANGE | migrating-from/open-liberty.adoc#features | none | Declare `io.vidocq.jakartaee.cassini:cassini-client`, which `vidocq-runtime-bom` versions: the standard Jakarta REST client.
 feature | `cdi` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | none | Vauban is built in. CDI Lite only (xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Full]).
 feature | `servlet` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `servlet-foy`
 feature | `pages` | open-liberty | SAME | migrating-from/open-liberty.adoc#features | `pages-ibarra` | Brings `el-peano`. Pages are compiled at build time.

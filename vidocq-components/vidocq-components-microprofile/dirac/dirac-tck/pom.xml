@@ -29,7 +29,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -87,15 +87,15 @@
      <dependencies>
          <!-- Dirac (managed by dirac-parent at ${project.version}) -->
          <dependency>
-             <groupId>io.vidocq.dirac</groupId>
+             <groupId>io.vidocq.microprofile.dirac</groupId>
              <artifactId>dirac-api</artifactId>
          </dependency>
          <dependency>
-             <groupId>io.vidocq.dirac</groupId>
+             <groupId>io.vidocq.microprofile.dirac</groupId>
              <artifactId>dirac-core</artifactId>
          </dependency>
          <dependency>
-             <groupId>io.vidocq.dirac</groupId>
+             <groupId>io.vidocq.microprofile.dirac</groupId>
              <artifactId>dirac-cdi-vauban</artifactId>
          </dependency>
 
@@ -107,7 +107,7 @@
 
          <!-- Vauban CDI container -->
          <dependency>
-             <groupId>io.vidocq.vauban</groupId>
+             <groupId>io.vidocq.jakartaee.vauban</groupId>
              <artifactId>vauban-core</artifactId>
          </dependency>
 
@@ -190,7 +190,7 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testExcludes>
-                                <exclude>io/vidocq/dirac/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/dirac/tck/arquillian/**</exclude>
                             </testExcludes>
                         </configuration>
                     </plugin>
@@ -200,7 +200,7 @@
                         <configuration>
                             <useModulePath>false</useModulePath>
                             <excludes>
-                                <exclude>io/vidocq/dirac/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/dirac/tck/arquillian/**</exclude>
                             </excludes>
                         </configuration>
                     </plugin>

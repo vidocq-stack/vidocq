@@ -71,7 +71,7 @@ class TestLayerDirectoryTest {
     @Test
     @DisplayName("a services file holds the providers of every root, the first root's first")
     void aServicesFileHoldsTheProvidersOfEveryRoot() throws IOException {
-        String services = "META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider";
+        String services = "META-INF/services/io.vidocq.jakartaee.vauban.api.VaubanComponentProvider";
         write(dir.resolve("main"), services, "# main\ncom.acme._VaubanComponents\ncom.acme.shared.P\n");
         write(dir.resolve("test"), services, "com.acme.lonely._VaubanComponents\ncom.acme.shared.P");
 
@@ -161,7 +161,7 @@ class TestLayerDirectoryTest {
     @Test
     @DisplayName("services files and the Foy class index of the same roots are merged each its own way")
     void servicesAndClassIndexMergeEachItsOwnWay() throws IOException {
-        String services = "META-INF/services/io.vidocq.cassini.spi.gen.ApplicationDescriptor";
+        String services = "META-INF/services/io.vidocq.jakartaee.cassini.spi.gen.ApplicationDescriptor";
         String index = "META-INF/foy/class-index.list";
         write(dir.resolve("main"), services, "app.Api$$CassiniApplication\n");
         write(dir.resolve("main"), index, "app.Api|x|\n");

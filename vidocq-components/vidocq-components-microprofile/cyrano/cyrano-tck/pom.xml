@@ -29,7 +29,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -104,15 +104,15 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-cdi-vauban</artifactId>
         </dependency>
         <dependency>
@@ -192,7 +192,7 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testExcludes>
-                                <exclude>io/vidocq/cyrano/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/cyrano/tck/arquillian/**</exclude>
                             </testExcludes>
                         </configuration>
                     </plugin>
@@ -201,7 +201,7 @@
                         <artifactId>maven-surefire-plugin</artifactId>
                         <configuration>
                             <excludes>
-                                <exclude>io/vidocq/cyrano/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/cyrano/tck/arquillian/**</exclude>
                             </excludes>
                         </configuration>
                     </plugin>
@@ -284,7 +284,7 @@
                     No Cassini or Chappe server is started.
                 -->
                 <dependency>
-                    <groupId>io.vidocq.cassini</groupId>
+                    <groupId>io.vidocq.jakartaee.cassini</groupId>
                     <artifactId>cassini-chappe</artifactId>
                     <version>${cassini.version}</version>
                     <scope>test</scope>
@@ -293,12 +293,12 @@
                      time. JSON-B used to come through cassini-core, which now depends on the API
                      only (vidocq-workspace#17). -->
                 <dependency>
-                    <groupId>io.vidocq.champollion</groupId>
+                    <groupId>io.vidocq.jakartaee.champollion</groupId>
                     <artifactId>champollion-jsonp</artifactId>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.champollion</groupId>
+                    <groupId>io.vidocq.jakartaee.champollion</groupId>
                     <artifactId>champollion-jsonb</artifactId>
                     <scope>test</scope>
                 </dependency>
@@ -307,7 +307,7 @@
                     Arquillian deployment (cditests.* tests).
                 -->
                 <dependency>
-                    <groupId>io.vidocq.vauban</groupId>
+                    <groupId>io.vidocq.jakartaee.vauban</groupId>
                     <artifactId>vauban-core</artifactId>
                             <scope>test</scope>
                 </dependency>

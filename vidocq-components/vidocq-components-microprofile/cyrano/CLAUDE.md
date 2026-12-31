@@ -134,9 +134,9 @@ skipped with a compiler NOTE — the fallback preserves exact spec behaviour.
 
 - **Explicit Java modules**: all modules have a `module-info.java`.
 - **Packages**:
-  - `io.vidocq.cyrano.spi.*` = stable public SPI (TransportAdapter, ExceptionMapper, interceptors)
-  - `io.vidocq.cyrano.internal.*` = internal code (may break between versions)
-- **Maven groupId**: `io.vidocq.cyrano`.
+  - `io.vidocq.microprofile.cyrano.spi.*` = stable public SPI (TransportAdapter, ExceptionMapper, interceptors)
+  - `io.vidocq.microprofile.cyrano.internal.*` = internal code (may break between versions)
+- **Maven groupId**: `io.vidocq.microprofile.cyrano`.
 - **Records** for immutable objects (`RequestSpec`, `ResponseSpec`, `ParamBinding`);
   **sealed interfaces** for closed hierarchies (parameter types, dispatch results).
 - **Exhaustive pattern matching** on switch — no `if/else if` chains.
@@ -182,7 +182,7 @@ The `run-official-tck-mp-rest-client-4.0.sh` script:
 
 Cyrano is a client: the TCK deploys no server-side resource, and its HTTP backend is
 **WireMock**, which the TCK itself drives (`WiremockArquillianTest`). The runner, all under
-`cyrano-tck/src/test/java/io/vidocq/cyrano/tck/arquillian/`, test-scope only:
+`cyrano-tck/src/test/java/io/vidocq/microprofile/cyrano/tck/arquillian/`, test-scope only:
 - `CyranoDeployableContainer` — a custom Arquillian container with the `Local` protocol: it
   accepts each `@Deployment` archive without deploying it anywhere, and the tests run in the
   test JVM.
@@ -304,7 +304,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

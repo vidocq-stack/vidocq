@@ -76,21 +76,21 @@ vidocq dev
 `extension add` writes in your files, and shows what it did:
 
 * in the `pom.xml`, the extension and the two it runs on, the connection pool and the transactions; the PostgreSQL driver; the dev service that starts a PostgreSQL in Docker during development and tests;
-* in `module-info.java`, the `requires` of the three extensions; the Persistence extension gives the application the Persistence API and `io.vidocq.noether.jpa.core`, which the code generated from your entities reads, through `requires transitive`;
+* in `module-info.java`, the `requires` of the three extensions; the Persistence extension gives the application the Persistence API and `io.vidocq.jakartaee.noether.jpa.core`, which the code generated from your entities reads, through `requires transitive`;
 * in `vidocq.properties`, the keys of the pool, commented out, for `vidocq run` and the packaged application.
 
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-noether-persistence-extension</artifactId>
 </dependency>
 <dependency>
@@ -120,9 +120,9 @@ A Vidocq application is a Maven project with the BOM, the runtime and its plugin
 +
 [source,java]
 ----
-requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
+requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
+requires io.vidocq.runtime.extensions.jakartaee.noether.persistence;
 ----
 . the database in `vidocq.properties`: xref:configuration.adoc#with-vidocq[Configuration].
 
@@ -207,7 +207,7 @@ Every recipe compiles the entity with `noether-jpa-processor`, which generates t
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.noether</groupId>
+                <groupId>io.vidocq.jakartaee.noether</groupId>
                 <artifactId>noether-jpa-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -226,17 +226,17 @@ And every `persistence.xml` names Noether in `<provider>`: without it, the serve
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-dialect-h2</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-pool-mansart</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -305,12 +305,12 @@ Tomcat has no persistence and no transactions of its own: the application create
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.noether</groupId>
+        <groupId>io.vidocq.jakartaee.noether</groupId>
         <artifactId>noether-jpa-core</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.noether</groupId>
+        <groupId>io.vidocq.jakartaee.noether</groupId>
         <artifactId>noether-jpa-dialect-h2</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -340,7 +340,7 @@ The unit names it, in `src/main/resources/META-INF/persistence.xml`:
 ----
 <persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
     <persistence-unit name="library" transaction-type="RESOURCE_LOCAL">
-        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+        <provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>
         <non-jta-data-source>jdbc/library</non-jta-data-source>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
@@ -407,7 +407,7 @@ The server injects `@PersistenceContext`, commits the transactions and owns the 
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.noether</groupId>
+        <groupId>io.vidocq.jakartaee.noether</groupId>
         <artifactId>noether-jpa-core</artifactId>
         <version>{project-version}</version>
         <exclusions>
@@ -418,12 +418,12 @@ The server injects `@PersistenceContext`, commits the transactions and owns the 
         </exclusions>
     </dependency>
     <dependency>            <!--2-->
-        <groupId>io.vidocq.noether</groupId>
+        <groupId>io.vidocq.jakartaee.noether</groupId>
         <artifactId>noether-jpa-jta</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.noether</groupId>
+        <groupId>io.vidocq.jakartaee.noether</groupId>
         <artifactId>noether-jpa-dialect-h2</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -470,7 +470,7 @@ The server injects `@PersistenceContext`, commits the transactions and owns the 
 ----
 <persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
     <persistence-unit name="library" transaction-type="JTA">
-        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>      <!--1-->
+        <provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>      <!--1-->
         <jta-data-source>jdbc/library</jta-data-source>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
@@ -500,12 +500,12 @@ Quarkus runs the CDI extension of Noether when it builds the application. Its da
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-dialect-h2</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -535,7 +535,7 @@ The unit is in `src/main/resources/META-INF/persistence.xml`. It names no data s
 ----
 <persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
     <persistence-unit name="library" transaction-type="JTA">
-        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+        <provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>
         <class>com.acme.library.Book</class>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>

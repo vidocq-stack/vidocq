@@ -9,27 +9,27 @@ xref:configuration.adoc[Configuration], the recipe of each stack in xref:integra
 [#artifacts]
 == Artifacts
 
-All Noether artifacts are under `io.vidocq.noether`, version `{project-version}`:
+All Noether artifacts are under `io.vidocq.jakartaee.noether`, version `{project-version}`:
 
 [cols="2,2,3"]
 |===
 | Artifact | Java module | Role
 
-| `noether-jpa-core` | `io.vidocq.noether.jpa.core` | The persistence provider, `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`
-| `noether-jpa-processor` | `io.vidocq.noether.jpa.processor` | Annotation processor: entity access and canonical metamodel, at compile time
-| `noether-jpa-dialect-h2` | `io.vidocq.noether.jpa.dialect.h2` | SQL of H2
-| `noether-jpa-dialect-postgresql` | `io.vidocq.noether.jpa.dialect.postgresql` | SQL of PostgreSQL
-| `noether-jpa-dialect-spi` | `io.vidocq.noether.jpa.dialect.spi` | The SQL tree and the dialect contract (brought by the dialects)
-| `noether-jpa-pool-mansart` | `io.vidocq.noether.jpa.pool.mansart` | Optional: pools the connections of the `jakarta.persistence.jdbc.*` units in Java SE (`mansart-pool`), found through `ServiceLoader`
-| `noether-jpa-jta` | `io.vidocq.noether.jpa.jta` | JTA bridge: the container's `TransactionSynchronizationRegistry` (`java:comp/TransactionSynchronizationRegistry` on a server)
-| `noether-jpa-cdi` | `io.vidocq.noether.jpa.cdi` | CDI integration: `@PersistenceContext`, `@PersistenceUnit`, and `@Inject` of each unit of `persistence.xml`; JTA through `noether-jpa-jta`
+| `noether-jpa-core` | `io.vidocq.jakartaee.noether.jpa.core` | The persistence provider, `io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider`
+| `noether-jpa-processor` | `io.vidocq.jakartaee.noether.jpa.processor` | Annotation processor: entity access and canonical metamodel, at compile time
+| `noether-jpa-dialect-h2` | `io.vidocq.jakartaee.noether.jpa.dialect.h2` | SQL of H2
+| `noether-jpa-dialect-postgresql` | `io.vidocq.jakartaee.noether.jpa.dialect.postgresql` | SQL of PostgreSQL
+| `noether-jpa-dialect-spi` | `io.vidocq.jakartaee.noether.jpa.dialect.spi` | The SQL tree and the dialect contract (brought by the dialects)
+| `noether-jpa-pool-mansart` | `io.vidocq.jakartaee.noether.jpa.pool.mansart` | Optional: pools the connections of the `jakarta.persistence.jdbc.*` units in Java SE (`mansart-pool`), found through `ServiceLoader`
+| `noether-jpa-jta` | `io.vidocq.jakartaee.noether.jpa.jta` | JTA bridge: the container's `TransactionSynchronizationRegistry` (`java:comp/TransactionSynchronizationRegistry` on a server)
+| `noether-jpa-cdi` | `io.vidocq.jakartaee.noether.jpa.cdi` | CDI integration: `@PersistenceContext`, `@PersistenceUnit`, and `@Inject` of each unit of `persistence.xml`; JTA through `noether-jpa-jta`
 | `noether-jpa` | | Aggregator POM of the Persistence modules (directory `noether-persistence`), not a dependency
 | `noether-root` | | Reactor of the component, a module of the monorepo's build
-| `noether-validation`, `noether-validation-core` | `io.vidocq.noether.validation.*` | Provisional Validation provider for Noether's own tests; published since 0.4.0, not a conformant provider
+| `noether-validation`, `noether-validation-core` | `io.vidocq.jakartaee.noether.validation.*` | Provisional Validation provider for Noether's own tests; published since 0.4.0, not a conformant provider
 | `noether-architecture-tests` | | **Test only**, never released. Runs Noether's architecture rules on the classes of every shipped module: allowed dependencies per module, layers, no foundational brick (`noether-jpa-cdi` stays free of Vauban), Mansart's pool through `noether-jpa-pool-mansart` only, no reflection outside the documented fallbacks (nor a private lookup or a member found by name through `java.lang.invoke`), no platform thread, no `ThreadLocal`. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`, in test scope; it brings ArchUnit (Apache-2.0), also test scope. The reflective fallbacks are listed, each with its reason, in `ArchitectureRules.REFLECTIVE_FALLBACKS` (xref:internals.adoc#reflective-fallbacks[Internals])
 |===
 
-External dependencies stay under `io.vidocq.mansart` (Pool, Transactions) and `io.vidocq.vauban`. In the Noether
+External dependencies stay under `io.vidocq.jakartaee.mansart` (Pool, Transactions) and `io.vidocq.jakartaee.vauban`. In the Noether
 build, `mansart.version` and `vauban.version` (the Vauban of the CDI module-it) are the version of the monorepo, which
 has one version for every component. Integration vehicles are excluded from release publishing; of the provisional
 Validation artifacts, `noether-validation` and `noether-validation-core` are published since 0.4.0.
@@ -46,7 +46,7 @@ xref:configuration.adoc#unit-properties[the properties of a unit], the same ever
 
 === Noether properties
 
-The `io.vidocq.noether.jpa.*` properties: xref:configuration.adoc#pool[the connection pool],
+The `io.vidocq.jakartaee.noether.jpa.*` properties: xref:configuration.adoc#pool[the connection pool],
 xref:configuration.adoc#batches[batch and fetch sizes], xref:configuration.adoc#caches[the size of the shared cache],
 xref:configuration.adoc#identifiers-explained[the connection a unit with TABLE identifiers keeps for its blocks],
 xref:configuration.adoc#dialect[the dialect]. The system
@@ -77,7 +77,7 @@ The versions and the elements Noether reads: xref:configuration.adoc#persistence
 
 Noether picks the dialect when the factory first needs it, from `DatabaseMetaData.getDatabaseProductName()`, among
 the dialects found through `ServiceLoader`. A database no dialect serves fails with a `PersistenceException` that
-names the product and the dialects found; `io.vidocq.noether.jpa.dialect` names the dialect explicitly.
+names the product and the dialects found; `io.vidocq.jakartaee.noether.jpa.dialect` names the dialect explicitly.
 
 Noether writes table and column names as the mapping gives them and does not quote reserved words: a column named
 after a reserved word of the database (`year` on H2 2.x) must be renamed or quoted, or the unit must declare
@@ -98,7 +98,7 @@ Tested on Open Liberty 26.0.0.10 by `noether-it-openliberty`.
 
 * **Enable the server's persistence container without its provider**: on Open Liberty `persistenceContainer-3.2`,
   not `persistence-3.2` (which brings EclipseLink, unused). Always name Noether in `persistence.xml`:
-  `<provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>`. Without it, the server's own provider
+  `<provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>`. Without it, the server's own provider
   takes the unit, or the application does not start when the server has none.
 * **Add `noether-jpa-jta` for a JTA unit.** It reads the server's `java:comp/TransactionSynchronizationRegistry`;
   the server's JTA data source enlists the connections and the server commits them. Without it, a JTA unit is
@@ -115,7 +115,7 @@ Tested on Open Liberty 26.0.0.10 by `noether-it-openliberty`.
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-core</artifactId>
     <exclusions>
         <exclusion>
@@ -125,11 +125,11 @@ Tested on Open Liberty 26.0.0.10 by `noether-it-openliberty`.
     </exclusions>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-jta</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-dialect-h2</artifactId> <!-- or noether-jpa-dialect-postgresql -->
 </dependency>
 ----
@@ -245,7 +245,7 @@ Quarkus 3.40.1 by `noether-it-quarkus`.
 [source,xml]
 ----
 <persistence-unit name="library" transaction-type="JTA">
-    <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+    <provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>
     <class>com.acme.library.Book</class>
     <exclude-unlisted-classes>true</exclude-unlisted-classes>
 </persistence-unit>
@@ -328,7 +328,7 @@ count of table rows. Under `TABLE_PER_CLASS`, bulk statements operate on the sel
 == Describing a unit for tools
 
 A development tool reads a running unit through `EntityManagerFactory.unwrap`, the standard way to reach what a
-provider offers beyond the specification. Both types live in `io.vidocq.noether.jpa.core.spi`, the package Noether
+provider offers beyond the specification. Both types live in `io.vidocq.jakartaee.noether.jpa.core.spi`, the package Noether
 exports for integrations. The Persistence panel of the Vidocq dev console is their first user.
 
 [cols="1,3"]

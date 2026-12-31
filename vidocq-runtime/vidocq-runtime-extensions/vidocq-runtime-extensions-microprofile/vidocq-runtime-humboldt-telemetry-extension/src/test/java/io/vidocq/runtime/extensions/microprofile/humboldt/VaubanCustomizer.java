@@ -20,7 +20,7 @@
 package io.vidocq.runtime.extensions.microprofile.humboldt;
 
 import io.vidocq.runtime.spi.ContainerCustomizer;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder;
 
 import java.util.Optional;
 import java.util.function.Supplier;

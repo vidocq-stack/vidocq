@@ -357,7 +357,7 @@ module com.example.myapp {
     requires jakarta.ws.rs;
     requires jakarta.json.bind;
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
 
     opens com.example.myapp;       // JAX-RS + JSON-B reflection
 }
@@ -455,7 +455,7 @@ ENTRYPOINT ["/opt/app/bin/<launcher>"]
 
 | # | Limitation | Workaround |
 |---|------------|------------|
-| 1 | Any non-modular dependency blocks `jlink` | Add `module-info.java` or use `jdeps --generate-module-info`. **Note**: the MicroProfile Config API is delivered as a named module `org.eclipse.microprofile.config` via `io.vidocq.ravel:ravel-mp-config-api` (Java Modules substitute for `org.eclipse.microprofile.config:microprofile-config-api`, which remains an automatic module upstream). |
+| 1 | Any non-modular dependency blocks `jlink` | Add `module-info.java` or use `jdeps --generate-module-info`. **Note**: the MicroProfile Config API is delivered as a named module `org.eclipse.microprofile.config` via `io.vidocq.microprofile.ravel:ravel-mp-config-api` (Java Modules substitute for `org.eclipse.microprofile.config:microprofile-config-api`, which remains an automatic module upstream). |
 | 2 | Yasson + records → `title=null` on POST/GET round-trip in module-path | `@JsonbCreator` factory (see §6.2). Will be fixed by in-house `cassini-jsonb`. |
 | 3 | macOS `app-image` rejects `appVersion=0.x.y` | Set `<appVersion>1.0.0</appVersion>` |
 | 4 | `--strip-debug` removes `LineNumberTable` (less readable stack-traces) | `<stripDebug>false</stripDebug>` in dev, `true` in prod |

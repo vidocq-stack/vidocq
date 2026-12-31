@@ -238,8 +238,8 @@ class StartupIdentityTest {
 
     @Test
     void bricksAreNamedByTheirThirdSegmentOutsideTheRuntime() {
-        assertEquals("vauban", StartupIdentity.brickOf("io.vidocq.vauban.core"));
-        assertEquals("foy", StartupIdentity.brickOf("io.vidocq.foy.api"));
+        assertEquals("vauban", StartupIdentity.brickOf("io.vidocq.jakartaee.vauban.core"));
+        assertEquals("foy", StartupIdentity.brickOf("io.vidocq.jakartaee.foy.api"));
         assertNull(StartupIdentity.brickOf("io.vidocq.runtime.cli"));
         assertNull(StartupIdentity.brickOf("io.vidocq.tools.lc4jcdi.mcptimeserver"));
         assertNull(StartupIdentity.brickOf("org.eclipse.yasson"));

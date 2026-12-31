@@ -184,13 +184,13 @@ class ReflectedPackagesTest {
     /** A generated JSON-B binding, as champollion-codegen-apt writes it, listed in the services file. */
     private void generatedBinding(ClassDesc type) throws IOException {
         ClassDesc binding = ClassDesc.of(type.packageName(), type.displayName() + "$$Binding");
-        write(binding, cb -> cb.withInterfaceSymbols(ClassDesc.of("io.vidocq.champollion.jsonb.spi.JsonbBinding"))
+        write(binding, cb -> cb.withInterfaceSymbols(ClassDesc.of("io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding"))
                 .with(SignatureAttribute.of(java.lang.classfile.ClassSignature.of(
                         java.lang.classfile.Signature.ClassTypeSig.of(ConstantDescs.CD_Object),
                         java.lang.classfile.Signature.ClassTypeSig.of(
-                                ClassDesc.of("io.vidocq.champollion.jsonb.spi.JsonbBinding"),
+                                ClassDesc.of("io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding"),
                                 java.lang.classfile.Signature.TypeArg.of(java.lang.classfile.Signature.ClassTypeSig.of(type)))))));
-        Path services = classes.resolve("META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding");
+        Path services = classes.resolve("META-INF/services/io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding");
         Files.createDirectories(services.getParent());
         Files.writeString(services, (Files.exists(services) ? Files.readString(services) : "")
                 + type.packageName() + "." + type.displayName() + "$$Binding\n");
@@ -255,7 +255,7 @@ class ReflectedPackagesTest {
         String pkg = entities[0].packageName();
         ClassDesc components = ClassDesc.of(pkg, "_MansartComponents");
         write(components, cb -> {
-            cb.withInterfaceSymbols(ClassDesc.of("io.vidocq.mansart.data.core.GeneratedComponents"));
+            cb.withInterfaceSymbols(ClassDesc.of("io.vidocq.jakartaee.mansart.data.core.GeneratedComponents"));
             cb.withMethodBody("model", MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Class),
                     ClassFile.ACC_PUBLIC, code -> {
                         for (ClassDesc entity : entities) {
@@ -264,7 +264,7 @@ class ReflectedPackagesTest {
                         code.aconst_null().areturn();
                     });
         });
-        Path services = classes.resolve("META-INF/services/io.vidocq.mansart.data.core.GeneratedComponents");
+        Path services = classes.resolve("META-INF/services/io.vidocq.jakartaee.mansart.data.core.GeneratedComponents");
         Files.createDirectories(services.getParent());
         Files.writeString(services, pkg + "._MansartComponents\n");
     }
@@ -317,13 +317,13 @@ class ReflectedPackagesTest {
         ClassDesc provider = ClassDesc.of(pkg, "_NoetherJpaAccess");
         for (ClassDesc entity : entities) {
             write(ClassDesc.of(pkg, entity.displayName() + "$$NoetherFieldAccess"), cb -> {
-                cb.withSuperclass(ClassDesc.of("io.vidocq.noether.jpa.core.spi.ManagedAccess"));
+                cb.withSuperclass(ClassDesc.of("io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccess"));
                 cb.withMethodBody("type", MethodTypeDesc.of(ConstantDescs.CD_Class), ClassFile.ACC_PUBLIC,
                         code -> code.ldc(entity).areturn());
             });
         }
         write(provider, cb -> {
-            cb.withInterfaceSymbols(ClassDesc.of("io.vidocq.noether.jpa.core.spi.ManagedAccessProvider"));
+            cb.withInterfaceSymbols(ClassDesc.of("io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider"));
             cb.withMethodBody("accesses", MethodTypeDesc.of(ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC, code -> {
                 for (ClassDesc entity : entities) {
                     code.ldc(ClassDesc.of(pkg, entity.displayName() + "$$NoetherFieldAccess")).pop();
@@ -331,7 +331,7 @@ class ReflectedPackagesTest {
                 code.aconst_null().areturn();
             });
         });
-        Path services = classes.resolve("META-INF/services/io.vidocq.noether.jpa.core.spi.ManagedAccessProvider");
+        Path services = classes.resolve("META-INF/services/io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider");
         Files.createDirectories(services.getParent());
         Files.writeString(services, pkg + "._NoetherJpaAccess\n");
     }
@@ -477,7 +477,7 @@ class ReflectedPackagesTest {
         var reached = new ReflectedPackages.Reached(
                 Map.of("a.open", "x", "a.exported", "y", "a.qualified", "z", "a.closed", "w"), Set.of());
         ModuleDescriptor descriptor = ModuleDescriptor.newModule("app")
-                .opens("a.open").exports("a.exported").opens("a.qualified", Set.of("io.vidocq.champollion.jsonb"))
+                .opens("a.open").exports("a.exported").opens("a.qualified", Set.of("io.vidocq.jakartaee.champollion.jsonb"))
                 .packages(Set.of("a.closed"))
                 .build();
 

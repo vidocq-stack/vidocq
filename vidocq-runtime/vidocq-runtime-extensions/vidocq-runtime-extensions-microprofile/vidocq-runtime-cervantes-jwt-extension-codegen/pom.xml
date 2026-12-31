@@ -28,7 +28,7 @@
              ravel-cdi-vauban. Without it Vauban warns that the extension is on the module path only, and that an
              injected JsonWebToken is unsatisfied. -->
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-cdi-vauban</artifactId>
             <version>${cervantes.version}</version>
         </dependency>

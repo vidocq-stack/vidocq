@@ -22,20 +22,20 @@
  * {@code java:comp/env/jdbc/orders} bound to the {@code @Named("orders")} {@code DataSource} bean, answered from the
  * running container.
  */
-module io.vidocq.vauban.naming {
+module io.vidocq.jakartaee.vauban.naming {
     requires transitive java.naming;
     requires transitive jakarta.cdi;
     // The VaubanComponentProvider service type of the generated _VaubanComponents, and the
     // AnnotationInstanceFactory that builds the qualifiers of a bean written as text.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
 
-    exports io.vidocq.vauban.naming;
+    exports io.vidocq.jakartaee.vauban.naming;
 
     // NamingManager finds the factory named by java.naming.factory.initial through ServiceLoader: no reflection.
     provides javax.naming.spi.InitialContextFactory
-            with io.vidocq.vauban.naming.CdiInitialContextFactory;
+            with io.vidocq.jakartaee.vauban.naming.CdiInitialContextFactory;
 
     // In-module instantiation and injection of this module's beans: no `opens` to the container.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.vauban.naming._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.vauban.naming._VaubanComponents;
 }

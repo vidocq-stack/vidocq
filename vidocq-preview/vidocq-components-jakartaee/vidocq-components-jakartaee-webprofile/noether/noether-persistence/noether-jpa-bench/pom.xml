@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!-- Deliberately standalone and out of the Noether reactor. -->
-    <groupId>io.vidocq.noether</groupId>
+    <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-bench</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <name>Noether JPA comparative benchmark harness</name>
@@ -69,26 +69,26 @@
             <id>noether</id>
             <dependencies>
                 <dependency>
-                    <groupId>io.vidocq.noether</groupId>
+                    <groupId>io.vidocq.jakartaee.noether</groupId>
                     <artifactId>noether-jpa-core</artifactId>
                     <version>${noether.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <!-- Decision D7: the units of the harness (jakarta.persistence.jdbc.*) get a mansart-pool pool. -->
                 <dependency>
-                    <groupId>io.vidocq.noether</groupId>
+                    <groupId>io.vidocq.jakartaee.noether</groupId>
                     <artifactId>noether-jpa-pool-mansart</artifactId>
                     <version>${noether.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.noether</groupId>
+                    <groupId>io.vidocq.jakartaee.noether</groupId>
                     <artifactId>noether-jpa-dialect-h2</artifactId>
                     <version>${noether.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
-                    <groupId>io.vidocq.noether</groupId>
+                    <groupId>io.vidocq.jakartaee.noether</groupId>
                     <artifactId>noether-jpa-dialect-postgresql</artifactId>
                     <version>${noether.version}</version>
                     <scope>test</scope>
@@ -105,7 +105,7 @@
                                 <configuration>
                                     <annotationProcessorPaths combine.self="override">
                                         <path>
-                                            <groupId>io.vidocq.noether</groupId>
+                                            <groupId>io.vidocq.jakartaee.noether</groupId>
                                             <artifactId>noether-jpa-processor</artifactId>
                                             <version>${noether.version}</version>
                                         </path>

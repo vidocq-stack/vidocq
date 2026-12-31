@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.tassis</groupId>
+        <groupId>io.vidocq.jakartaee.tassis</groupId>
         <artifactId>tassis-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>

@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.examples.servlet;
 
-import io.vidocq.peano.annotation.ELAccessible;
+import io.vidocq.jakartaee.peano.annotation.ELAccessible;
 
 /**
  * One line of the receipt. {@code @ELAccessible}: Peano generates its accessors at build time, so the receipt page

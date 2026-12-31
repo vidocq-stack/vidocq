@@ -12,7 +12,7 @@
         <relativePath>../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.tassis</groupId>
+    <groupId>io.vidocq.jakartaee.tassis</groupId>
     <artifactId>tassis-parent</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -120,18 +120,18 @@
                 <version>${jakarta.transaction.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-transactions-core</artifactId>
                 <version>${mansart.version}</version>
             </dependency>
 
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-transactions-cdi</artifactId>
                 <version>${mansart.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.mansart</groupId>
+                <groupId>io.vidocq.jakartaee.mansart</groupId>
                 <artifactId>mansart-transactions-jdbc</artifactId>
                 <version>${mansart.version}</version>
             </dependency>
@@ -158,54 +158,54 @@
                 <version>${jakarta.annotation.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-api</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-core</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-classloader-spi</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
 
             <!-- Internal Tassis modules -->
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-amqp</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-server</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-pool</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-jta</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.tassis</groupId>
+                <groupId>io.vidocq.jakartaee.tassis</groupId>
                 <artifactId>tassis-cdi-vauban</artifactId>
                 <version>${project.version}</version>
             </dependency>

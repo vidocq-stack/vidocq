@@ -24,6 +24,6 @@
  * the case the CDI expert group discussed: a runtime proxy would have to land in this module's
  * package, which requires {@code --add-opens}. Vauban proxies them at build time instead.
  */
-module io.vidocq.vauban.example.cdi1015.lib {
-    exports io.vidocq.vauban.example.cdi1015.lib;
+module io.vidocq.jakartaee.vauban.example.cdi1015.lib {
+    exports io.vidocq.jakartaee.vauban.example.cdi1015.lib;
 }

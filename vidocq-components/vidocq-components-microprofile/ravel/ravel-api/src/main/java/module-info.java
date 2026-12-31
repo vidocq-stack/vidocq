@@ -22,8 +22,8 @@
  * stable public SPI for third-party extensions (configuration sources, custom
  * converters, observability hooks).
  */
-module io.vidocq.ravel.api {
+module io.vidocq.microprofile.ravel.api {
     requires transitive org.eclipse.microprofile.config;
 
-    exports io.vidocq.ravel.spi;
+    exports io.vidocq.microprofile.ravel.spi;
 }

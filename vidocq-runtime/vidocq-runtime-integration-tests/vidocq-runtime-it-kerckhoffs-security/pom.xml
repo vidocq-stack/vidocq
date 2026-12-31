@@ -38,11 +38,11 @@
             <artifactId>vidocq-runtime-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-kerckhoffs-security-extension</artifactId>
         </dependency>
         <dependency>
@@ -69,12 +69,12 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-kerckhoffs-security-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -94,7 +94,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.net.http</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.runtime.it.kerckhoffs=java.net.http,java.logging,io.vidocq.vauban.core</arg>
+                                <arg>io.vidocq.runtime.it.kerckhoffs=java.net.http,java.logging,io.vidocq.jakartaee.vauban.core</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -102,14 +102,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-kerckhoffs-security-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -132,7 +132,7 @@
                     <argLine>
                         @{argLine}
                         --add-modules java.net.http
-                        --add-reads io.vidocq.runtime.it.kerckhoffs=java.net.http,java.logging,io.vidocq.vauban.core
+                        --add-reads io.vidocq.runtime.it.kerckhoffs=java.net.http,java.logging,io.vidocq.jakartaee.vauban.core
                     </argLine>
                 </configuration>
             </plugin>

@@ -31,7 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * must leave the row count unchanged.
  *
  * <p>Before the fix, {@code mansart-data-cdi}'s JDBC-to-JTA bridge
- * ({@code io.vidocq.mansart.transactions.jdbc.ConnectionXAResource}, shipped in
+ * ({@code io.vidocq.jakartaee.mansart.transactions.jdbc.ConnectionXAResource}, shipped in
  * {@code mansart-transactions-jdbc}) was never on this application's module path — the jar is an
  * optional dependency of {@code mansart-data-cdi} and neither Mansart extension this example
  * depends on brought it in. Every repository call then took its own autocommit connection: the

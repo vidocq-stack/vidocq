@@ -159,7 +159,7 @@ Each server has its own port, limits and TLS: start as many as you need. The set
 
 [source,bash,subs=attributes+]
 ----
-mvn dependency:copy -Dartifact=io.vidocq.chappe:chappe-cli:{project-version}:jar:shaded -DoutputDirectory=.
+mvn dependency:copy -Dartifact=io.vidocq.transport.chappe:chappe-cli:{project-version}:jar:shaded -DoutputDirectory=.
 java -jar chappe-cli-{project-version}-shaded.jar serve --root /var/www/site --gzip --access-log
 ----
 

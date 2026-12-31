@@ -10,13 +10,13 @@ work transformed abstract algebra and connected symmetries with conservation law
 
 | Directory | Maven coordinates | Role |
 | --- | --- | --- |
-| `.` | `io.vidocq.noether:noether-root` | Noether's aggregator in the monorepo reactor (`vidocq-preview/`), parent `io.vidocq:vidocq-parent` at the monorepo version |
-| `noether-persistence` | `io.vidocq.noether:noether-jpa` | Persistence provider, dialects, APT, CDI/JTA integration, the optional connection pool (`noether-jpa-pool-mansart`) and Java module integration tests |
-| `noether-validation` | `io.vidocq.noether:noether-validation` | Validation stopgap, not a complete implementation; published since 0.4.0 because Persistence's tests use it, not a conformant provider |
-| `noether-it-other-containers` | `io.vidocq.noether:noether-it-other-containers` | Noether, unchanged, on other containers (`noether-it-openliberty`, `noether-it-quarkus`); test vehicles, **not published** |
+| `.` | `io.vidocq.jakartaee.noether:noether-root` | Noether's aggregator in the monorepo reactor (`vidocq-preview/`), parent `io.vidocq:vidocq-parent` at the monorepo version |
+| `noether-persistence` | `io.vidocq.jakartaee.noether:noether-jpa` | Persistence provider, dialects, APT, CDI/JTA integration, the optional connection pool (`noether-jpa-pool-mansart`) and Java module integration tests |
+| `noether-validation` | `io.vidocq.jakartaee.noether:noether-validation` | Validation stopgap, not a complete implementation; published since 0.4.0 because Persistence's tests use it, not a conformant provider |
+| `noether-it-other-containers` | `io.vidocq.jakartaee.noether:noether-it-other-containers` | Noether, unchanged, on other containers (`noether-it-openliberty`, `noether-it-quarkus`); test vehicles, **not published** |
 
-All implementation packages and Java modules use `io.vidocq.noether`.
-The provider is `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`.
+All implementation packages and Java modules use `io.vidocq.jakartaee.noether`.
+The provider is `io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider`.
 `noether-jpa-core` itself does not depend on Mansart: the pool of a unit
 configured by `jakarta.persistence.jdbc.*` comes from the optional
 `noether-jpa-pool-mansart`, found through `ServiceLoader`; without it, each
@@ -139,7 +139,7 @@ composite/derived identifiers and XML-only/remapped target identifiers stay safe
 Final entity classes are accepted as an explicitly non-portable, eager-only extension.
 APT emits subclasses with the JDK Class-File API in the application's closed Java module;
 opaque archives use bootstrap generation and need the same documented package `opens`
-as their accessors and a read edge to the provider SPI (`requires io.vidocq.noether.jpa.core`).
+as their accessors and a read edge to the provider SPI (`requires io.vidocq.jakartaee.noether.jpa.core`).
 An opened module without that read edge stays eager; no module reads are injected into it.
 No instrumentation, dynamic proxy or reflective entity access is used.
 Cache graphs containing unloaded to-one references are not stored (no forced load).

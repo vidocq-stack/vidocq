@@ -121,7 +121,7 @@ class ExtensionJarsTest {
     @Test
     void aCatalogExtensionIsNamedByItsIdAnyOtherByItsArtifactId() {
         assertEquals("rest-cassini", KnownExtensions.idOf(new ExtensionCoordinate(
-                "io.vidocq.runtime.extensions.jakartaee.core", "vidocq-runtime-cassini-rest-extension")));
+                "io.vidocq.runtime.extensions.jakartaee", "vidocq-runtime-cassini-rest-extension")));
         assertEquals("acme-extension", KnownExtensions.idOf(new ExtensionCoordinate("com.acme", "acme-extension")));
     }
 

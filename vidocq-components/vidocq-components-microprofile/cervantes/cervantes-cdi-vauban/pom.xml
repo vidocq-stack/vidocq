@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cervantes</groupId>
+        <groupId>io.vidocq.microprofile.cervantes</groupId>
         <artifactId>cervantes-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,12 +16,12 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-core</artifactId>
         </dependency>
         <!-- MicroProfile Config API (module org.eclipse.microprofile.config) via Ravel — lit mp.jwt.* -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
 
@@ -41,7 +41,7 @@
             <scope>provided</scope>
         </dependency>
         <!-- Runtime dependency under any CDI container, not only Vauban: the build weaves a
-             `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
+             `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
              (JsonWebTokenContext, JsonWebTokenProducer). Without this jar Weld cannot load their classes and skips the beans
              silently (WELD-000119), then fails the deployment on unsatisfied injection points.
              API types only, no code runs outside Vauban (vidocq-workspace#15, cervantes-it-weld).
@@ -49,7 +49,7 @@
              from the container (`provided`), and a CDI 4.0 server (Open Liberty, MicroProfile 7)
              must not find CDI 4.1 API jars in the application. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <exclusions>
                 <exclusion>
@@ -71,24 +71,24 @@
         </dependency>
         <!-- Vauban CDI container for the integration tests -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- MicroProfile Config implementation for the tests (Ravel) -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- JSON-P implementation for the tests (token forging via TestJwts) -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -107,12 +107,12 @@
                         (runtime discovery for the Vidocq scanClasspath) and one in-module
                         _VaubanComponents per package (instantiation, field injection and producer
                         invocation of the @Claim BCE-backed beans, the JsonWebToken context and the
-                        JsonWebToken/JwtValidator producers — no `opens … to io.vidocq.vauban.core`).
+                        JsonWebToken/JwtValidator producers — no `opens … to io.vidocq.jakartaee.vauban.core`).
                         Build-time only: no compile/runtime dependency on Vauban, inert under Weld.
                     -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -132,7 +132,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.logging</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cervantes.cdi.vauban=java.logging</arg>
+                                <arg>io.vidocq.microprofile.cervantes.cdi.vauban=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -140,7 +140,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
@@ -161,10 +161,10 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.cervantes.cdi.vauban=io.vidocq.vauban.core
-                        --add-opens io.vidocq.cervantes.cdi.vauban/io.vidocq.cervantes.cdi=io.vidocq.vauban.core
-                        --add-opens io.vidocq.cervantes.cdi.vauban/io.vidocq.cervantes.cdi.internal=io.vidocq.vauban.core
-                        --add-reads io.vidocq.cervantes.cdi.vauban=java.logging
+                        --add-reads io.vidocq.microprofile.cervantes.cdi.vauban=io.vidocq.jakartaee.vauban.core
+                        --add-opens io.vidocq.microprofile.cervantes.cdi.vauban/io.vidocq.microprofile.cervantes.cdi=io.vidocq.jakartaee.vauban.core
+                        --add-opens io.vidocq.microprofile.cervantes.cdi.vauban/io.vidocq.microprofile.cervantes.cdi.internal=io.vidocq.jakartaee.vauban.core
+                        --add-reads io.vidocq.microprofile.cervantes.cdi.vauban=java.logging
                     </argLine>
                 </configuration>
             </plugin>

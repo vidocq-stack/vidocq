@@ -24,14 +24,14 @@ module io.vidocq.runtime.soak.app {
     // What the heap held after the last collection.
     requires jdk.management;
 
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
     // JSP pages: vidocq:generate compiles them into this module, which reads what they use.
-    requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
+    requires io.vidocq.runtime.extensions.jakartaee.ibarra;
     requires io.vidocq.runtime.extensions.microprofile.ravel;
     // The counters of the pool, for /soak/metrics.
-    requires io.vidocq.mansart.pool.core;
+    requires io.vidocq.jakartaee.mansart.pool.core;
 }

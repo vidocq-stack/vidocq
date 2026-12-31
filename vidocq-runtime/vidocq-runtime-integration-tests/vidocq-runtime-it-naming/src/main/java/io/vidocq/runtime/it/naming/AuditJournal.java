@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.it.naming;
 
-import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.VidocqDataSources;
+import io.vidocq.runtime.extensions.jakartaee.mansart.pool.VidocqDataSources;
 import jakarta.data.repository.BasicRepository;
 import jakarta.data.repository.Repository;
 

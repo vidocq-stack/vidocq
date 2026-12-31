@@ -17,22 +17,22 @@
     <dependencies>
         <!-- Humboldt — standalone MicroProfile Telemetry 2.2 implementation -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-runtime</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-cdi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-rest</artifactId>
         </dependency>
         <!-- OTLP over gRPC (otel.exporter.otlp.protocol=grpc), on Chappe's gRPC client. humboldt-runtime leaves it
              provided, so that Humboldt alone carries no Chappe jar: the extension assembles the runtime and brings it
              (Vidocq/vidocq#837). -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-exporter-otlp-grpc</artifactId>
             <version>${humboldt.version}</version>
         </dependency>
@@ -41,7 +41,7 @@
              module declares the OTel SDK artifacts as provided; the extension supplies
              them below since it runs the discovery at boot. -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-interop</artifactId>
             <version>${humboldt.version}</version>
         </dependency>
@@ -106,7 +106,7 @@
             <artifactId>vidocq-runtime-spi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 
@@ -131,7 +131,7 @@
              requires it transitively for an application's @ConfigProperty. The application declares the
              implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>
@@ -145,7 +145,7 @@
                     <!-- Tests only: read the factories VaubanContainerBuilder holds, which it exposes no getter
                          for, to check the holder bean is created by its factory and not by reflection. -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-opens io.vidocq.vauban.core/io.vidocq.vauban.core.container=io.vidocq.runtime.extensions.microprofile.humboldt</argLine>
+                    <argLine>@{argLine} --add-opens io.vidocq.jakartaee.vauban.core/io.vidocq.jakartaee.vauban.core.container=io.vidocq.runtime.extensions.microprofile.humboldt</argLine>
                 </configuration>
             </plugin>
         </plugins>

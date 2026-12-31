@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -19,11 +19,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-weaver</artifactId>
         </dependency>
 
@@ -34,13 +34,13 @@
         </dependency>
         <dependency>
             <!-- Tests load woven classes whose marker constructor references ProxyLink -->
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <!-- The decrypt → weave composition test needs a real encrypted archive -->
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-sjar</artifactId>
             <scope>test</scope>
         </dependency>
@@ -56,7 +56,7 @@
                          it is not in module-info, so the patched test module needs the
                          read edge explicitly. -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.vauban.classloader=io.vidocq.vauban.sjar</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.jakartaee.vauban.classloader=io.vidocq.jakartaee.vauban.sjar</argLine>
                 </configuration>
             </plugin>
         </plugins>

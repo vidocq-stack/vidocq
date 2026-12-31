@@ -53,9 +53,9 @@ import org.junit.jupiter.api.Test;
  * application names the extension alone (Vidocq/vidocq#1241): the descriptor of the extension re-exports them, and its
  * {@code extension.properties} no longer asks the application for a {@code module-info.requires} of them.
  *
- * <p>It never re-exports the container Vidocq starts: {@code io.vidocq.vauban.core} is an implementation detail of the
+ * <p>It never re-exports the container Vidocq starts: {@code io.vidocq.jakartaee.vauban.core} is an implementation detail of the
  * runtime, which an application does not read through its extensions (Vidocq/vidocq#1175). Vauban's public API,
- * {@code io.vidocq.vauban.api}, which the classes Vauban generates for the beans implement, reaches the application
+ * {@code io.vidocq.jakartaee.vauban.api}, which the classes Vauban generates for the beans implement, reaches the application
  * through the runtime SPI: an application does not name it either.</p>
  *
  * <p>The descriptors are read from the sources of this repository, as the architecture rules read its classes.</p>
@@ -70,19 +70,19 @@ class ExtensionReExportsTest {
 
     /** The Vidocq modules an application of each extension used to require, by the extension's folder. */
     private static final Map<String, Set<String>> BROUGHT = Map.ofEntries(
-            entry("jakartaee-core/vidocq-runtime-cassini-rest-extension", "io.vidocq.cassini.api"),
-            entry("jakartaee-web/vidocq-runtime-noether-persistence-extension", "io.vidocq.noether.jpa.core"),
-            entry("jakartaee-core/vidocq-runtime-peano-el-extension", "io.vidocq.peano.api"),
-            entry("jakartaee-web/vidocq-runtime-ibarra-pages-extension", "io.vidocq.ibarra.api", "io.vidocq.peano.api"),
-            entry("jakartaee-web/vidocq-runtime-bodoni-jstl-extension", "io.vidocq.bodoni.core", "io.vidocq.ibarra.api",
-                    "io.vidocq.peano.api"),
-            entry("jakartaee-web/vidocq-runtime-mansart-pool-extension", "io.vidocq.mansart.pool.api"),
-            entry("jakartaee-web/vidocq-runtime-mansart-data-extension", "io.vidocq.mansart.data.core", "jakarta.data"),
+            entry("jakartaee-core/vidocq-runtime-cassini-rest-extension", "io.vidocq.jakartaee.cassini.api"),
+            entry("jakartaee-web/vidocq-runtime-noether-persistence-extension", "io.vidocq.jakartaee.noether.jpa.core"),
+            entry("jakartaee-core/vidocq-runtime-peano-el-extension", "io.vidocq.jakartaee.peano.api"),
+            entry("jakartaee-web/vidocq-runtime-ibarra-pages-extension", "io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.peano.api"),
+            entry("jakartaee-web/vidocq-runtime-bodoni-jstl-extension", "io.vidocq.jakartaee.bodoni.core", "io.vidocq.jakartaee.ibarra.api",
+                    "io.vidocq.jakartaee.peano.api"),
+            entry("jakartaee-web/vidocq-runtime-mansart-pool-extension", "io.vidocq.jakartaee.mansart.pool.api"),
+            entry("jakartaee-web/vidocq-runtime-mansart-data-extension", "io.vidocq.jakartaee.mansart.data.core", "jakarta.data"),
             entry("jakartaee-web/vidocq-runtime-mansart-transactions-extension", "jakarta.transaction"),
-            entry("essentials/vidocq-runtime-chappe-webserver-extension", "io.vidocq.chappe.api",
-                    "io.vidocq.chappe.websocket"),
-            entry("jakartaee-web/vidocq-runtime-foy-servlet-extension", "io.vidocq.foy.api"),
-            entry("jakartaee-web/vidocq-runtime-foy-websocket-extension", "io.vidocq.chappe.websocket"));
+            entry("essentials/vidocq-runtime-chappe-webserver-extension", "io.vidocq.transport.chappe.api",
+                    "io.vidocq.transport.chappe.websocket"),
+            entry("jakartaee-web/vidocq-runtime-foy-servlet-extension", "io.vidocq.jakartaee.foy.api"),
+            entry("jakartaee-web/vidocq-runtime-foy-websocket-extension", "io.vidocq.transport.chappe.websocket"));
 
     /** The group folder of the extension (essentials, jakartaee-core or jakartaee-web) and its folder. */
     private static Map.Entry<String, Set<String>> entry(String folder, String... modules) {
@@ -98,10 +98,10 @@ class ExtensionReExportsTest {
     private static final Pattern PATH_SEPARATOR = Pattern.compile(Pattern.quote(File.pathSeparator));
 
     /** The module of the container: an extension may require it, never re-export it. */
-    private static final String CONTAINER = "io.vidocq.vauban.core";
+    private static final String CONTAINER = "io.vidocq.jakartaee.vauban.core";
 
     /** Vauban's public API, which the runtime SPI re-exports. */
-    private static final String VAUBAN_API = "io.vidocq.vauban.api";
+    private static final String VAUBAN_API = "io.vidocq.jakartaee.vauban.api";
 
     /**
      * The {@code opens} an application of this repository still declares, each with its reason: none is for the
@@ -142,7 +142,7 @@ class ExtensionReExportsTest {
 
     /**
      * The applications of this repository, its examples and the modules of its integration tests, fixtures included:
-     * none names {@code io.vidocq.vauban.api} when another of its {@code requires} gives it already.
+     * none names {@code io.vidocq.jakartaee.vauban.api} when another of its {@code requires} gives it already.
      */
     @Test
     void anApplicationDoesNotRequireTheVaubanApiItsExtensionsGive() {

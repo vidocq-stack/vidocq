@@ -30,8 +30,8 @@ The command writes `module-info.java`, and the servlets and the beans below need
 [source,java]
 ----
 module com.acme.my.shop {
-    requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.kerckhoffs;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
 }
 ----
 

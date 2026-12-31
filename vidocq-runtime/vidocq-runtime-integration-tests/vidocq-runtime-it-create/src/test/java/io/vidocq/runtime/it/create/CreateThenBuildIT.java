@@ -456,8 +456,8 @@ class CreateThenBuildIT {
         assertEquals(List.of(), warnings, "the created " + name + " project builds with warnings:\n" + output);
         assertTheBuildFrozeItsExtensions(project, output);
         String frozenRecord = Files.readString(project.resolve("target/classes/" + FROZEN_RECORD));
-        for (String extension : List.of("io.vidocq.foy.cdi.vauban.FoyWebExtension",
-                "io.vidocq.vauban.webcontexts.WebContextsExtension", "io.vidocq.ravel.cdi.ConfigCdiExtension")) {
+        for (String extension : List.of("io.vidocq.jakartaee.foy.cdi.vauban.FoyWebExtension",
+                "io.vidocq.jakartaee.vauban.webcontexts.WebContextsExtension", "io.vidocq.microprofile.ravel.cdi.ConfigCdiExtension")) {
             assertTrue(frozenRecord.contains(extension),
                     extension + " is not in the record of the build:\n" + frozenRecord);
         }
@@ -507,8 +507,8 @@ class CreateThenBuildIT {
         assertEquals(List.of(), warnings, "the created security project builds with warnings:\n" + output);
         assertTheBuildFrozeItsExtensions(project, output);
         String frozenRecord = Files.readString(project.resolve("target/classes/" + FROZEN_RECORD));
-        for (String extension : List.of("io.vidocq.kerckhoffs.cdi.KerckhoffsExtension",
-                "io.vidocq.kerckhoffs.foy.FoySecurityContextExtension")) {
+        for (String extension : List.of("io.vidocq.jakartaee.kerckhoffs.cdi.KerckhoffsExtension",
+                "io.vidocq.jakartaee.kerckhoffs.foy.FoySecurityContextExtension")) {
             assertTrue(frozenRecord.contains(extension),
                     extension + " is not in the record of the build:\n" + frozenRecord);
         }

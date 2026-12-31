@@ -76,7 +76,7 @@ public final class CoreSections {
      *
      * @param name         its name
      * @param priority     its priority
-     * @param module       the module of its class, {@code io.vidocq.chappe}, or {@code class path}
+     * @param module       the module of its class, {@code io.vidocq.transport.chappe}, or {@code class path}
      * @param layer        the layer of that module, {@value CoreSections#BOOT_LAYER} or
      *                     {@value CoreSections#APPLICATION_LAYER}, or {@code null} for the class path or another
      *                     layer

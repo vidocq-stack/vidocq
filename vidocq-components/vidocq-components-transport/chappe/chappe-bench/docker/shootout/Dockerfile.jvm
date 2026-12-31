@@ -64,5 +64,5 @@ ENV PORT=8080
 EXPOSE 8080
 
 # La main class est passée via le `command` du docker-compose ($1).
-# Exemple : command: ["io.vidocq.chappe.bench.oop.ChappeMain"]
+# Exemple : command: ["io.vidocq.transport.chappe.bench.oop.ChappeMain"]
 ENTRYPOINT ["sh", "-c", "exec java --enable-preview -cp \"/chappe/classes:/chappe/deps/*\" \"$1\"", "--"]

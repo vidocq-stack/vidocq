@@ -22,7 +22,7 @@ package io.vidocq.runtime.it.chaos;
 import static io.vidocq.runtime.it.chaos.Client.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import io.vidocq.mansart.pool.core.MansartDataSource;
+import io.vidocq.jakartaee.mansart.pool.core.MansartDataSource;
 import io.vidocq.runtime.junit.VidocqTest;
 import io.vidocq.runtime.junit.VidocqUrl;
 import jakarta.inject.Inject;

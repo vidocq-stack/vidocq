@@ -20,14 +20,14 @@
 /**
  * A gRPC unary client over HTTP/2, without any dependency outside the JDK and Chappe: cleartext HTTP/2 with prior
  * knowledge ({@code http://}) or TLS with ALPN {@code h2} ({@code https://}). It reuses the HTTP/2 framing and the
- * HPACK codec of {@code io.vidocq.chappe.http}; the JDK {@code HttpClient} cannot serve here, as it does not expose
+ * HPACK codec of {@code io.vidocq.transport.chappe.http}; the JDK {@code HttpClient} cannot serve here, as it does not expose
  * the trailers that carry {@code grpc-status}.
  */
-module io.vidocq.chappe.grpc.client {
-    requires transitive io.vidocq.chappe.grpc;
-    requires io.vidocq.chappe.http;
+module io.vidocq.transport.chappe.grpc.client {
+    requires transitive io.vidocq.transport.chappe.grpc;
+    requires io.vidocq.transport.chappe.http;
     // GrpcWebClient, the gRPC-Web client, runs on the JDK's HTTP client.
     requires transitive java.net.http;
 
-    exports io.vidocq.chappe.grpc.client;
+    exports io.vidocq.transport.chappe.grpc.client;
 }

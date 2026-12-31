@@ -139,7 +139,7 @@ class ModuleRequirementsCollectorTest {
      */
     @Test
     void catalogRequiresAreCollectedForAnExtensionWithoutADescriptor(@TempDir Path empty) {
-        Artifact websocket = artifact("io.vidocq.runtime.extensions.jakartaee.web",
+        Artifact websocket = artifact("io.vidocq.runtime.extensions.jakartaee",
                 "vidocq-runtime-foy-websocket-extension", empty);
 
         Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(websocket), new SystemStreamLog());
@@ -158,7 +158,7 @@ class ModuleRequirementsCollectorTest {
      */
     @Test
     void cassiniAsksForNoJakartaRequires(@TempDir Path empty) {
-        Artifact cassini = artifact("io.vidocq.runtime.extensions.jakartaee.core",
+        Artifact cassini = artifact("io.vidocq.runtime.extensions.jakartaee",
                 "vidocq-runtime-cassini-rest-extension", empty);
 
         Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(cassini), new SystemStreamLog());
@@ -175,7 +175,7 @@ class ModuleRequirementsCollectorTest {
     /** A {@code requires static} of the catalog is collected as a static requirement, never as a plain {@code requires}. */
     @Test
     void dataMansartDemandsNoJavaCompiler(@TempDir Path empty) {
-        Artifact mansartData = artifact("io.vidocq.runtime.extensions.jakartaee.web",
+        Artifact mansartData = artifact("io.vidocq.runtime.extensions.jakartaee",
                 "vidocq-runtime-mansart-data-extension", empty);
 
         Set<Requirement> collected = ModuleRequirementsCollector.collect(Set.of(mansartData), new SystemStreamLog());

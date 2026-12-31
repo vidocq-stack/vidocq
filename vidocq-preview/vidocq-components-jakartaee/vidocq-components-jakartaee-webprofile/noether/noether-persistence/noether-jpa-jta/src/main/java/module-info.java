@@ -24,15 +24,15 @@
  * connection from the data source and closes it when the work ends; within a transaction the container hands out the
  * connection it enlisted again. No transaction manager, CDI or container-specific class is involved.
  */
-module io.vidocq.noether.jpa.jta {
-    requires io.vidocq.noether.jpa.core;
+module io.vidocq.jakartaee.noether.jpa.jta {
+    requires io.vidocq.jakartaee.noether.jpa.core;
     requires jakarta.persistence;
     requires jakarta.transaction;
     requires java.naming;
     requires java.sql;
 
-    exports io.vidocq.noether.jpa.jta;
+    exports io.vidocq.jakartaee.noether.jpa.jta;
 
-    provides io.vidocq.noether.jpa.core.spi.TransactionIntegrationProvider
-        with io.vidocq.noether.jpa.jta.JndiTransactionIntegrationProvider;
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.TransactionIntegrationProvider
+        with io.vidocq.jakartaee.noether.jpa.jta.JndiTransactionIntegrationProvider;
 }

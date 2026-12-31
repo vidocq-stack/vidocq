@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.it.foyservlet;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.ByteArrayInputStream;

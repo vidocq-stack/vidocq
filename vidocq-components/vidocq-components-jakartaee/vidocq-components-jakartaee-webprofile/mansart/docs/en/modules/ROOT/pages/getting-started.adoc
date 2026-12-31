@@ -189,19 +189,19 @@ A complete `pom.xml`:
     <dependencies>
         <!-- repositories; brings the Jakarta Data API -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-core</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- the SQL of your database: -h2 or -postgresql -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-dialect-h2</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- the connection pool -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-pool-core</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -235,7 +235,7 @@ A complete `pom.xml`:
                     <annotationProcessorPaths>
                         <!-- writes the implementation of the repositories -->
                         <path>
-                            <groupId>io.vidocq.mansart</groupId>
+                            <groupId>io.vidocq.jakartaee.mansart</groupId>
                             <artifactId>mansart-data-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
@@ -331,10 +331,10 @@ public interface Books extends BasicRepository<Book, Long> {
 ----
 package com.example.books;
 
-import io.vidocq.mansart.data.core.ConnectionScope;
-import io.vidocq.mansart.data.core.MansartData;
-import io.vidocq.mansart.pool.PoolConfig;
-import io.vidocq.mansart.pool.core.MansartDataSource;
+import io.vidocq.jakartaee.mansart.data.core.ConnectionScope;
+import io.vidocq.jakartaee.mansart.data.core.MansartData;
+import io.vidocq.jakartaee.mansart.pool.PoolConfig;
+import io.vidocq.jakartaee.mansart.pool.core.MansartDataSource;
 
 import java.sql.Connection;
 import java.sql.SQLException;

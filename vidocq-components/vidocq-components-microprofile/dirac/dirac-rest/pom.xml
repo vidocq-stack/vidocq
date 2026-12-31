@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,7 +14,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.dirac</groupId>
+            <groupId>io.vidocq.microprofile.dirac</groupId>
             <artifactId>dirac-core</artifactId>
         </dependency>
         <dependency>
@@ -28,13 +28,13 @@
             <scope>provided</scope>
         </dependency>
         <!-- Runtime dependency under any CDI container, not only Vauban: the build weaves a
-             `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
+             `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
              (MetricsResource). Without this jar Weld cannot load their classes and skips the beans silently
              (WELD-000119), then fails the deployment on unsatisfied injection points. API types
              only, no code runs outside Vauban (vidocq-workspace#15, dirac-it-weld). Its Jakarta CDI
              dependencies are excluded: the container brings the CDI API. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
             <exclusions>
@@ -52,7 +52,7 @@
              generated $$CassiniAdapter implements. provided = compile-only, non-transitive — the jar
              carries the pre-generated adapter but stays runtime-agnostic (requires static). -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
             <version>${cassini.version}</version>
             <scope>provided</scope>
@@ -80,7 +80,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -89,7 +89,7 @@
                              pre-generated adapter — no runtime adapter generation, no opens, no
                              build-time repackaging needed by the consuming app. -->
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${cassini.version}</version>
                         </path>
@@ -112,14 +112,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${cassini.version}</version>
                         <type>pom</type>

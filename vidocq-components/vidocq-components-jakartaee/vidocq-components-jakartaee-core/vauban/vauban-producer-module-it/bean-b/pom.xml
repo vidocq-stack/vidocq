@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
         <relativePath>../../pom.xml</relativePath>
@@ -22,18 +22,18 @@
     </properties>
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-producer-it-lib-a</artifactId>
             <version>0.6.0-SNAPSHOT</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
-            <!-- compile scope: module-info requires io.vidocq.vauban.classloader (the launcher),
+            <!-- compile scope: module-info requires io.vidocq.jakartaee.vauban.classloader (the launcher),
                  which requires this module transitively, so javac needs it on the module path -->
             <scope>compile</scope>
         </dependency>
@@ -55,7 +55,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -70,7 +70,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

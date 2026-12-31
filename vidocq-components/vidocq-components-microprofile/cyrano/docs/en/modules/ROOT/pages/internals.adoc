@@ -40,7 +40,7 @@ detailed in <<proxy-resolution>>.
   compiler `NOTE`; it never fails the build.
 * A `$$CyranoClient` that serves another interface than the one asked for (a stale jar).
 
-On the module path the fallback needs the interface's package opened to `io.vidocq.cyrano.core`.
+On the module path the fallback needs the interface's package opened to `io.vidocq.microprofile.cyrano.core`.
 
 === Which path ran
 
@@ -55,7 +55,7 @@ On the module path the fallback needs the interface's package opened to `io.vido
 A client is a synthetic bean whose scope `<interface>/mp-rest/scope` can set at start. A normal scope
 (`@ApplicationScoped`, `@RequestScoped`) needs a client proxy, which Vauban's processor writes only for the
 interfaces it is told about. The `$$CyranoClient` of a public `@RegisterRestClient` interface therefore carries
-`@io.vidocq.vauban.api.ClientProxies(<Interface>.class)` when the module reads `vauban-api`, and the proxy is written
+`@io.vidocq.jakartaee.vauban.api.ClientProxies(<Interface>.class)` when the module reads `vauban-api`, and the proxy is written
 at build, next to the interface, whatever the scope at compile. Up to 0.5.0 a client the configuration made
 `@ApplicationScoped` got a `java.lang.reflect.Proxy` at each start, and the start printed
 _VAUBAN — RUNTIME CODE GENERATION FALLBACK_ (BUG-20261220-03). A package-private interface keeps the run-time proxy and
@@ -138,13 +138,13 @@ On the first CDI resolution of `@Inject @RestClient UsersClient`, the synthetic 
 
 . The instantiation scope and optional parameters are retrieved via `SyntheticBeanCreator.create(Instance<Object> lookup, Parameters params)`.
 . `CyranoBaseUriResolver.resolve(iface)` aggregates URL sources (annotation `@RegisterRestClient(baseUri)`, MP Config `<configKey>/mp-rest/url`, MP Config `<fqn>/mp-rest/url`) and applies spec priority.
-. `RestClientBuilder.newBuilder().baseUri(uri).build(UsersClient.class)` is called. The builder is resolved through `ServiceLoader` on `RestClientBuilderResolver`; Cyrano publishes its own in the `io.vidocq.cyrano.core` module via `provides ... with ...`.
+. `RestClientBuilder.newBuilder().baseUri(uri).build(UsersClient.class)` is called. The builder is resolved through `ServiceLoader` on `RestClientBuilderResolver`; Cyrano publishes its own in the `io.vidocq.microprofile.cyrano.core` module via `provides ... with ...`.
 
 NOTE: MP Config is optional for `cyrano-cdi-vauban` (`requires static org.eclipse.microprofile.config`). When the API is readable, `org.eclipse.microprofile.config.ConfigProvider` is called directly; otherwise it is consulted **reflectively** — and if the API is not loadable at runtime, `defaultMpConfigLookup()` falls back to the system properties (`key -> Optional.ofNullable(System.getProperty(key))`).
 
 == 3. Request model: `RequestSpec` and `ParamBinding`
 
-Whatever the resolution tier, each client method ends up described by an immutable `io.vidocq.cyrano.internal.RequestSpec`. On the APT path the specs are rebuilt from the literal `ClientDescriptor` embedded in the generated class (`DescriptorConverter`, targeted `getMethod` resolution only); on the runtime-fallback path `CyranoInterfaceScanner` reads the JAX-RS annotations on the interface and its methods (annotation-only reflection — nothing on the hot path).
+Whatever the resolution tier, each client method ends up described by an immutable `io.vidocq.microprofile.cyrano.internal.RequestSpec`. On the APT path the specs are rebuilt from the literal `ClientDescriptor` embedded in the generated class (`DescriptorConverter`, targeted `getMethod` resolution only); on the runtime-fallback path `CyranoInterfaceScanner` reads the JAX-RS annotations on the interface and its methods (annotation-only reflection — nothing on the hot path).
 
 The real record components:
 
@@ -165,12 +165,12 @@ public record RequestSpec(
 ) {}
 ----
 
-`ParamBinding` (also in `io.vidocq.cyrano.internal`) is a `sealed interface` whose implementations are **nested records**: `ParamBinding.Path`, `ParamBinding.Query`, `ParamBinding.Header`, `ParamBinding.Cookie`, `ParamBinding.Form`, `ParamBinding.Matrix` (each `(int paramIndex, String name, String defaultValue)`), `ParamBinding.Body(int paramIndex)` for the implicit unannotated body, and `ParamBinding.Bean(int paramIndex, List<FieldBinding> fields)` for `@BeanParam` aggregation (with a `FieldBinding(Field field, Kind kind, String name, String defaultValue, Function<Object, Object> accessor)` helper record). The `switch` in `CyranoInvocationHandler` is exhaustive (sealed types — compiler-checked).
+`ParamBinding` (also in `io.vidocq.microprofile.cyrano.internal`) is a `sealed interface` whose implementations are **nested records**: `ParamBinding.Path`, `ParamBinding.Query`, `ParamBinding.Header`, `ParamBinding.Cookie`, `ParamBinding.Form`, `ParamBinding.Matrix` (each `(int paramIndex, String name, String defaultValue)`), `ParamBinding.Body(int paramIndex)` for the implicit unannotated body, and `ParamBinding.Bean(int paramIndex, List<FieldBinding> fields)` for `@BeanParam` aggregation (with a `FieldBinding(Field field, Kind kind, String name, String defaultValue, Function<Object, Object> accessor)` helper record). The `switch` in `CyranoInvocationHandler` is exhaustive (sealed types — compiler-checked).
 
 [#proxy-resolution]
 == 4. Proxy resolution: `ClientProxyRegistry` — generated artifacts first
 
-`io.vidocq.cyrano.internal.gen.ClientProxyRegistry` is the single entry point that turns a client interface into a proxy class. Generated artifacts come first, runtime generation is strictly a fallback (workspace codegen rule, audit CG-01 — the registry mirrors Cassini's `AdapterRegistry` pattern, hit counters included). The chain, in order:
+`io.vidocq.microprofile.cyrano.internal.gen.ClientProxyRegistry` is the single entry point that turns a client interface into a proxy class. Generated artifacts come first, runtime generation is strictly a fallback (workspace codegen rule, audit CG-01 — the registry mirrors Cassini's `AdapterRegistry` pattern, hit counters included). The chain, in order:
 
 . **`ServiceLoader` of `ClientProxyFactory`** — the Java-Modules-friendly path. The module layer is consulted first (`ServiceLoader.load(layer, ClientProxyFactory.class)`), then the candidate class loaders: a strict module declares `provides ClientProxyFactory with com.acme.MyApi$$CyranoClient$Factory` and keeps the client package fully encapsulated.
 . **Naming convention** — `Class.forName(iface.getName() + "$$CyranoClient")` then its nested `Factory`. Works on the classpath and for exported packages.
@@ -184,15 +184,15 @@ Resolution is cached per interface in a `ClassValue`, so the entry lives and die
 
 [source,java]
 ----
-// Generated by io.vidocq.cyrano.processor.CyranoClientProcessor — do not edit.
+// Generated by io.vidocq.microprofile.cyrano.processor.CyranoClientProcessor — do not edit.
 public final class UsersClient$$CyranoClient implements UsersClient, java.io.Closeable {
 
     // literal ClientDescriptor (methods, bindings, headers) — no runtime annotation scan
-    private static final io.vidocq.cyrano.spi.gen.ClientDescriptor DESCRIPTOR = ...;
+    private static final io.vidocq.microprofile.cyrano.spi.gen.ClientDescriptor DESCRIPTOR = ...;
 
-    private final io.vidocq.cyrano.spi.gen.ClientInvoker invoker;
+    private final io.vidocq.microprofile.cyrano.spi.gen.ClientInvoker invoker;
 
-    public UsersClient$$CyranoClient(io.vidocq.cyrano.spi.gen.ClientInvoker invoker) {
+    public UsersClient$$CyranoClient(io.vidocq.microprofile.cyrano.spi.gen.ClientInvoker invoker) {
         this.invoker = invoker;
     }
 
@@ -202,18 +202,18 @@ public final class UsersClient$$CyranoClient implements UsersClient, java.io.Clo
     @Override
     public void close() { this.invoker.markClosed(); }
 
-    /** ServiceLoader-able factory — see io.vidocq.cyrano.spi.gen.ClientProxyFactory. */
-    public static final class Factory implements io.vidocq.cyrano.spi.gen.ClientProxyFactory {
+    /** ServiceLoader-able factory — see io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory. */
+    public static final class Factory implements io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory {
         public Class<?> clientInterface() { return UsersClient.class; }
-        public io.vidocq.cyrano.spi.gen.ClientDescriptor descriptor() { return DESCRIPTOR; }
-        public Object newProxy(io.vidocq.cyrano.spi.gen.ClientInvoker invoker) {
+        public io.vidocq.microprofile.cyrano.spi.gen.ClientDescriptor descriptor() { return DESCRIPTOR; }
+        public Object newProxy(io.vidocq.microprofile.cyrano.spi.gen.ClientInvoker invoker) {
             return new UsersClient$$CyranoClient(invoker);
         }
     }
 }
 ----
 
-The processor also writes a `META-INF/services/io.vidocq.cyrano.spi.gen.ClientProxyFactory` entry for classpath deployments. It **never fails a build**: any construct it cannot emit faithfully (including definitions the runtime scanner would reject with `RestClientDefinitionException`) is skipped with a compiler NOTE — the fallback preserves exact spec behaviour.
+The processor also writes a `META-INF/services/io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory` entry for classpath deployments. It **never fails a build**: any construct it cannot emit faithfully (including definitions the runtime scanner would reject with `RestClientDefinitionException`) is skipped with a compiler NOTE — the fallback preserves exact spec behaviour.
 
 [#runtime-fallback]
 === Tier 3: runtime generation through the Class-File API (JEP 484)
@@ -225,19 +225,19 @@ The processor also writes a `META-INF/services/io.vidocq.cyrano.spi.gen.ClientPr
 [source,java]
 ----
 module com.example.client {
-    requires io.vidocq.cyrano.mp.rest.client.api;
+    requires io.vidocq.microprofile.cyrano.mp.rest.client.api;
     // only for an interface without a cyrano-processor proxy
-    opens com.example.client to io.vidocq.cyrano.core;
+    opens com.example.client to io.vidocq.microprofile.cyrano.core;
 }
 ----
 
-It does not have to read `cyrano-core`, and no `--add-reads` or `--add-exports` is needed. Up to 0.3.0 the definition failed even with the `opens` (`IllegalAccessException: module io.vidocq.cyrano.core does not read module <host>`, then an `IllegalAccessError` on `io.vidocq.cyrano.internal.CyranoInvocationHandler`). With the proxy generated at compile time by `cyrano-processor` (tiers 1-2), the module needs no `opens` at all. Without the `opens`, the definition fails with: `Cannot define the proxy <pkg>.Cyrano$<Iface> — ensure that the host module opens its package to 'io.vidocq.cyrano.core' (opens <pkg> to io.vidocq.cyrano.core).`
+It does not have to read `cyrano-core`, and no `--add-reads` or `--add-exports` is needed. Up to 0.3.0 the definition failed even with the `opens` (`IllegalAccessException: module io.vidocq.microprofile.cyrano.core does not read module <host>`, then an `IllegalAccessError` on `io.vidocq.microprofile.cyrano.internal.CyranoInvocationHandler`). With the proxy generated at compile time by `cyrano-processor` (tiers 1-2), the module needs no `opens` at all. Without the `opens`, the definition fails with: `Cannot define the proxy <pkg>.Cyrano$<Iface> — ensure that the host module opens its package to 'io.vidocq.microprofile.cyrano.core' (opens <pkg> to io.vidocq.microprofile.cyrano.core).`
 
 `CyranoProxyCache` memoises the `Entry` (a `Class<?> proxyClass`, `List<RequestSpec> specs` pair) in a `ClassValue`: one entry per interface, even under concurrent load, and it lives and dies with the interface.
 
 == 5. Invocation: `CyranoInvocationHandler`
 
-`io.vidocq.cyrano.internal.CyranoInvocationHandler` implements the `io.vidocq.cyrano.spi.gen.ClientInvoker` SPI, so the same handler backs both the APT-generated `$$CyranoClient` proxies and the runtime-generated `Cyrano$` classes. It is bound at proxy instantiation. On each call, `invoke(Object proxy, int methodIndex, Object[] args)`:
+`io.vidocq.microprofile.cyrano.internal.CyranoInvocationHandler` implements the `io.vidocq.microprofile.cyrano.spi.gen.ClientInvoker` SPI, so the same handler backs both the APT-generated `$$CyranoClient` proxies and the runtime-generated `Cyrano$` classes. It is bound at proxy instantiation. On each call, `invoke(Object proxy, int methodIndex, Object[] args)`:
 
 . Retrieves the indexed `RequestSpec`.
 . Iterates over the `ParamBinding`s to build the URI (path + query + matrix), headers and body.
@@ -290,7 +290,7 @@ After reception, `CyranoInvocationHandler`:
 * **No `java.lang.reflect.Proxy`** — AOT-incompatible, obscure stack traces (`$Proxy0.invoke`).
 * **No platform pool** — `Executors.newVirtualThreadPerTaskExecutor()` is sufficient and more efficient for I/O.
 * **APT-first, runtime generation strictly as fallback** (workspace codegen rule, audit CG-01) — `cyrano-processor` emits Java sources at compile time; `CyranoProxyGenerator` covers only interfaces compiled without the processor.
-* **`cyrano-mp-rest-client-api` repackage module** — the upstream spec ships without `module-info` and without `Automatic-Module-Name`, which prevents jlink. The repackage makes it explicitly `io.vidocq.cyrano.mp.rest.client.api`.
+* **`cyrano-mp-rest-client-api` repackage module** — the upstream spec ships without `module-info` and without `Automatic-Module-Name`, which prevents jlink. The repackage makes it explicitly `io.vidocq.microprofile.cyrano.mp.rest.client.api`.
 
 == Fuzz testing
 

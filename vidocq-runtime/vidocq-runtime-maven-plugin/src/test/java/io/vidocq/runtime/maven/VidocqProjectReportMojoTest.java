@@ -55,7 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** {@code vidocq:doctor} and {@code vidocq:list-extensions}, the reports of {@code vidocq doctor} and {@code vidocq extension list} (Vidocq/vidocq#314). */
 class VidocqProjectReportMojoTest {
 
-    private static final String CASSINI_GROUP = "io.vidocq.runtime.extensions.jakartaee.core";
+    private static final String CASSINI_GROUP = "io.vidocq.runtime.extensions.jakartaee";
     private static final String CASSINI = "vidocq-runtime-cassini-rest-extension";
 
     @TempDir
@@ -148,7 +148,7 @@ class VidocqProjectReportMojoTest {
 
         mojo.execute();
 
-        assertTrue(Files.readString(moduleInfo).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"),
+        assertTrue(Files.readString(moduleInfo).contains("requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini"),
                 Files.readString(moduleInfo));
         assertTrue(Files.isRegularFile(dir.resolve("mvnw")), "the missing wrapper is written");
         assertTrue(lines.stream().anyMatch(l -> l.matches("info: ✔ Module directives +module-info.java declares.*")),

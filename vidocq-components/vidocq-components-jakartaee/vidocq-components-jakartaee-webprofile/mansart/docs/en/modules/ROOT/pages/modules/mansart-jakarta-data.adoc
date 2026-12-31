@@ -148,7 +148,7 @@ like the application's own. The reflective path remains the safety net for archi
 [source,xml]
 ----
 <plugin>
-  <groupId>io.vidocq.mansart</groupId>
+  <groupId>io.vidocq.jakartaee.mansart</groupId>
   <artifactId>mansart-data-maven-plugin</artifactId>
   <version>${mansart.version}</version>
   <executions>
@@ -191,13 +191,13 @@ Key differences isolated in the dialect: pagination, upsert, identifier return, 
 
 [source,java]
 ----
-module io.vidocq.mansart.data.core {
-    requires transitive io.vidocq.mansart.data.dialect.spi;
+module io.vidocq.jakartaee.mansart.data.core {
+    requires transitive io.vidocq.jakartaee.mansart.data.dialect.spi;
     requires java.sql;
     requires jakarta.data;
     requires transitive jakarta.inject;   // *RepositoryImpl carries @Singleton/@Inject
-    exports io.vidocq.mansart.data.core;
-    uses io.vidocq.mansart.data.dialect.DialectFactory;
+    exports io.vidocq.jakartaee.mansart.data.core;
+    uses io.vidocq.jakartaee.mansart.data.dialect.DialectFactory;
 }
 ----
 

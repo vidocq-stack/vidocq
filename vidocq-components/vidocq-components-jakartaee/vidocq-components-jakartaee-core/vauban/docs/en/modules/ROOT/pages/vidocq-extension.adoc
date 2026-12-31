@@ -17,12 +17,12 @@ Code written for an application server looks its resources up by name: `new Init
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-naming-extension</artifactId>
 </dependency>
 ----
 
-An application that looks names up itself, or declares some in code, also needs `requires io.vidocq.runtime.extensions.jakartaee.web.naming;` in its `module-info.java`. The CLI writes it. When only a library does the lookups, the dependency is enough.
+An application that looks names up itself, or declares some in code, also needs `requires io.vidocq.runtime.extensions.jakartaee.naming;` in its `module-info.java`. The CLI writes it. When only a library does the lookups, the dependency is enough.
 
 [#naming-declare]
 === Declare names
@@ -98,7 +98,7 @@ Vauban checks every declared name when the container starts, as it checks an inj
 
 [source,text]
 ----
-Wrong java: names: java:comp/env/x (declared by io.vidocq.runtime.extensions.jakartaee.web.naming.ConfiguredNames) is bound to java.lang.Runnable, which no bean matches
+Wrong java: names: java:comp/env/x (declared by io.vidocq.runtime.extensions.jakartaee.naming.ConfiguredNames) is bound to java.lang.Runnable, which no bean matches
 ----
 
 [#naming-resources]

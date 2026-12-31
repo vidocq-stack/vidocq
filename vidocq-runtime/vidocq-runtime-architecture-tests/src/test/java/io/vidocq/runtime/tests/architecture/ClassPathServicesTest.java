@@ -85,7 +85,7 @@ class ClassPathServicesTest {
         List<String> names = runtimeModules().stream().map(module -> module.descriptor().name()).toList();
 
         assertTrue(names.contains("io.vidocq.runtime.core"), names::toString);
-        assertTrue(names.contains("io.vidocq.runtime.extensions.jakartaee.web.mansart.pool"), names::toString);
+        assertTrue(names.contains("io.vidocq.runtime.extensions.jakartaee.mansart.pool"), names::toString);
     }
 
     @Test

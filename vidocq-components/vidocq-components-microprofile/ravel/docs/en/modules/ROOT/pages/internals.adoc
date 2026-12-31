@@ -112,11 +112,11 @@ All other Ravel modules depend on this repackaged JAR, not directly on the Micro
 * `Converter` — type conversion SPI
 * `ConfigBuilder` — programmatic configuration
 
-Its module descriptor is minimal: `requires transitive org.eclipse.microprofile.config` (the re-export) plus `exports io.vidocq.ravel.spi`. The `uses` clauses for SPI discovery live in `ravel-core`, next to the code that runs the `ServiceLoader` lookups:
+Its module descriptor is minimal: `requires transitive org.eclipse.microprofile.config` (the re-export) plus `exports io.vidocq.microprofile.ravel.spi`. The `uses` clauses for SPI discovery live in `ravel-core`, next to the code that runs the `ServiceLoader` lookups:
 
 [source,java]
 ----
-// module io.vidocq.ravel.core
+// module io.vidocq.microprofile.ravel.core
 uses org.eclipse.microprofile.config.spi.ConfigSource;
 uses org.eclipse.microprofile.config.spi.ConfigSourceProvider;
 uses org.eclipse.microprofile.config.spi.Converter;

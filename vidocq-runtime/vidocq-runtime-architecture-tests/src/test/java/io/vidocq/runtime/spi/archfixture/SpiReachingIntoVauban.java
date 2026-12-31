@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.spi.archfixture;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 /**
  * Breaks the rules on purpose: a vidocq-runtime-spi class that names the container Vidocq starts, which the SPI keeps

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cervantes</groupId>
+        <groupId>io.vidocq.microprofile.cervantes</groupId>
         <artifactId>cervantes-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,12 +16,12 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-api</artifactId>
         </dependency>
         <!-- JSON-P via Champollion: jakarta.json to decode header/payload -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-api</artifactId>
         </dependency>
 
@@ -33,7 +33,7 @@
         </dependency>
         <!-- JSON-P implementation (JsonProvider) for the tests (on the classpath via ServiceLoader) -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -54,7 +54,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.logging</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cervantes.core=java.logging</arg>
+                                <arg>io.vidocq.microprofile.cervantes.core=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -67,7 +67,7 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.cervantes.core=java.logging
+                        --add-reads io.vidocq.microprofile.cervantes.core=java.logging
                     </argLine>
                 </configuration>
             </plugin>

@@ -18,7 +18,7 @@ provider:
 
 [source,xml]
 ----
-<provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+<provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>
 ----
 
 A unit manages:
@@ -57,7 +57,7 @@ The properties of a unit come from its `<properties>`, overridden by the map pas
 === Units declared by a runtime
 
 A runtime can declare units from its own configuration, beside the `persistence.xml` files: it implements
-`io.vidocq.noether.jpa.core.spi.PersistenceUnitSource` and provides it, with `provides ... with ...` in its
+`io.vidocq.jakartaee.noether.jpa.core.spi.PersistenceUnitSource` and provides it, with `provides ... with ...` in its
 `module-info.java` or a `META-INF/services` entry on the class path. Noether finds the sources in its own module
 layer, in its own class loader (for a build tool that runs Noether on its own class path and hands it a loader of the
 application's files alone), then through the application's class loader. Noether reads no key of any runtime. It asks every source wherever it looks
@@ -130,12 +130,12 @@ Compile the entities with `noether-jpa-processor`, as in xref:getting-started.ad
 +
 [source,java]
 ----
-provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider
+provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider
     with com.acme.shop.model._NoetherJpaAccess;
 ----
 * *On the class path*, there is nothing to declare: the processor registers the accesses in `META-INF/services`.
 * *Entities compiled without the processor* (a third-party jar) get their access when the factory starts. On the
-  module path, their package must be open to Noether: `opens com.acme.shop.model to io.vidocq.noether.jpa.core;`.
+  module path, their package must be open to Noether: `opens com.acme.shop.model to io.vidocq.jakartaee.noether.jpa.core;`.
   So must the package of an id class, a converter or an `@EnumeratedValue` enum compiled without it.
 
 Annotations and `orm.xml` mapping files both work, together or alone (`metadata-complete`). Records are supported
@@ -228,7 +228,7 @@ Noether looks the constructor up once per class, not per row. For a class that a
 or a `@SqlResultSetMapping` names, `noether-jpa-processor` generates the constructors, called from the class's own
 package. A class that only a query built at run time names (`createQuery("select new …")`, a Criteria `construct`) is
 built reflectively: on the module path, its package must be exported to Noether
-(`exports com.acme.shop.report to io.vidocq.noether.jpa.core;`). A stored-procedure query created outside a
+(`exports com.acme.shop.report to io.vidocq.jakartaee.noether.jpa.core;`). A stored-procedure query created outside a
 transaction runs in the transaction that is current when it executes.
 
 [#loading]

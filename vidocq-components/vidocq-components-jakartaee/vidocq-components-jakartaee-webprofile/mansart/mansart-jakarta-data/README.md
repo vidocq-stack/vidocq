@@ -44,14 +44,14 @@ See `PLAN.md` for complete roadmap and `BUG.md` for open/closed bugs.
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-core</artifactId>
     <version>1.0.0-SNAPSHOT</version>
 </dependency>
 
 <!-- At least one dialect -->
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-dialect-h2</artifactId>
     <version>1.0.0-SNAPSHOT</version>
 </dependency>
@@ -65,7 +65,7 @@ See `PLAN.md` for complete roadmap and `BUG.md` for open/closed bugs.
 
 <!-- Optional: compile-time generation of *RepositoryImpl + metamodel -->
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-processor</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <scope>provided</scope>
@@ -73,7 +73,7 @@ See `PLAN.md` for complete roadmap and `BUG.md` for open/closed bugs.
 
 <!-- Optional: CDI 4.1 bootstrap -->
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-cdi</artifactId>
     <version>1.0.0-SNAPSHOT</version>
 </dependency>
@@ -152,7 +152,7 @@ public interface AuthorRepository extends BasicRepository<Author, Long> {
 ### 3. Standalone bootstrap
 
 ```java
-import io.vidocq.mansart.data.core.MansartData;
+import io.vidocq.jakartaee.mansart.data.core.MansartData;
 import org.h2.jdbcx.JdbcDataSource;
 
 JdbcDataSource ds = new JdbcDataSource();
@@ -280,7 +280,7 @@ public interface DialectFactory {
 }
 ```
 
-Discovery via `ServiceLoader` (declared `provides` in dialect's `module-info.java`). Add a custom dialect by publishing a `META-INF/services/io.vidocq.mansart.data.dialect.DialectFactory` (and/or Java Modules `provides`).
+Discovery via `ServiceLoader` (declared `provides` in dialect's `module-info.java`). Add a custom dialect by publishing a `META-INF/services/io.vidocq.jakartaee.mansart.data.dialect.DialectFactory` (and/or Java Modules `provides`).
 
 | Dialect | Status | Specifics |
 | --- | --- | --- |
@@ -293,14 +293,14 @@ All modules are native Java Modules. Example application-side:
 
 ```java
 module shop {
-    requires io.vidocq.mansart.data.api;
-    requires io.vidocq.mansart.data.core;
+    requires io.vidocq.jakartaee.mansart.data.api;
+    requires io.vidocq.jakartaee.mansart.data.core;
     requires jakarta.data;
     // no requires on dialects — they are loaded by ServiceLoader
 }
 ```
 
-`mansart-data-core` declares `uses io.vidocq.mansart.data.dialect.DialectFactory`; each dialect declares `provides`.
+`mansart-data-core` declares `uses io.vidocq.jakartaee.mansart.data.dialect.DialectFactory`; each dialect declares `provides`.
 
 ## Build, tests, TCK
 

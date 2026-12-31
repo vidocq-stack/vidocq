@@ -85,9 +85,9 @@ a milestone.
    `bench` (JMH, and the brokers and the client Tassis is measured beside). Neither is ever
    published nor part of the default build, and `tassis-bench` has no module descriptor: its
    benchmarks run from one shaded jar, on the class path.
-2. **`io.vidocq.tassis.core` is the only package exported to applications**, and holds only
+2. **`io.vidocq.jakartaee.tassis.core` is the only package exported to applications**, and holds only
    what an application must name (the administered objects, and `TassisBroker`). Everything
-   else lives under `io.vidocq.tassis.core.internal.*`; some of those packages are exported
+   else lives under `io.vidocq.jakartaee.tassis.core.internal.*`; some of those packages are exported
    to `tassis-amqp`, `tassis-server` and `tassis-pool` by name, and to nobody else. Likewise
    `tassis-server` exports one package with one class, `TassisServer`, and `tassis-pool` one
    with `TassisConnectionPool`.
@@ -242,7 +242,7 @@ Contexts created from one another share a connection, closed with the last of th
 
 ## CDI injection (`tassis-cdi-vauban`)
 
-`io.vidocq.tassis.cdi` exports `TassisCdi` only; the rest is in `io.vidocq.tassis.cdi.internal`.
+`io.vidocq.jakartaee.tassis.cdi` exports `TassisCdi` only; the rest is in `io.vidocq.jakartaee.tassis.cdi.internal`.
 `@Inject JMSContext` gives an `InjectedJMSContext`: a facade that asks `RequestContexts`, a
 request-scoped bean, for the real context at each call. A `ContextKey` (factory name,
 credentials, session mode, read from the annotations of the injection point) says which one;
@@ -252,7 +252,7 @@ equal keys share a context within a request. Rules:
   forbids. A new `JMSContext` method is one delegation there.
 - **CDI and Vauban are `requires static`**, and the beans are wired by the generated
   `_VaubanComponents`: no reflection, no `opens`. The tests' own beans live in the package
-  `io.vidocq.tassis.cdi.app`, the only one surefire opens.
+  `io.vidocq.jakartaee.tassis.cdi.app`, the only one surefire opens.
 - **A request may run on several threads** (structured subtasks inherit its scope):
   `RequestContexts` guards its map with a lock, and its `@PreDestroy` logs instead of throwing.
 - **Factory resolution is in `SettingsFactories.resolve`**: a `ConnectionFactory` bean of the
@@ -452,10 +452,10 @@ its evaluation, where `null` is SQL's NULL / unknown. A subscription filters at 
 
 ## Conventions
 
-- **Maven groupId**: `io.vidocq.tassis`. Version `0.6.0-SNAPSHOT`, parent
+- **Maven groupId**: `io.vidocq.jakartaee.tassis`. Version `0.6.0-SNAPSHOT`, parent
   `io.vidocq:vidocq-parent:0.6.0-SNAPSHOT`.
-- **Java modules**: `io.vidocq.tassis.api`, `io.vidocq.tassis.core`, `io.vidocq.tassis.amqp`,
-  `io.vidocq.tassis.server`, `io.vidocq.tassis.pool`, `io.vidocq.tassis.cdi.vauban`, `io.vidocq.tassis.jta`.
+- **Java modules**: `io.vidocq.jakartaee.tassis.api`, `io.vidocq.jakartaee.tassis.core`, `io.vidocq.jakartaee.tassis.amqp`,
+  `io.vidocq.jakartaee.tassis.server`, `io.vidocq.jakartaee.tassis.pool`, `io.vidocq.jakartaee.tassis.cdi.vauban`, `io.vidocq.jakartaee.tassis.jta`.
 - **Licence header** on every Java file (`etc/license-header.txt`, checked by the build).
 
 ## TDD — Test-Driven Development (mandatory)

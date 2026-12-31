@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>io.vidocq.noether</groupId>
+        <groupId>io.vidocq.jakartaee.noether</groupId>
         <artifactId>noether-it-other-containers</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -39,7 +39,7 @@
             noether-jpa-core declares at compile scope is excluded from the WAR.
         -->
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-core</artifactId>
             <version>${project.version}</version>
             <exclusions>
@@ -51,12 +51,12 @@
         </dependency>
         <!-- The JTA bridge of a Jakarta EE server: java:comp/TransactionSynchronizationRegistry. -->
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-jta</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-dialect-h2</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -113,7 +113,7 @@
                     <!-- The entity accessors are generated at build time, as for any application. -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.noether</groupId>
+                            <groupId>io.vidocq.jakartaee.noether</groupId>
                             <artifactId>noether-jpa-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -122,7 +122,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.noether</groupId>
+                        <groupId>io.vidocq.jakartaee.noether</groupId>
                         <artifactId>noether-jpa-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

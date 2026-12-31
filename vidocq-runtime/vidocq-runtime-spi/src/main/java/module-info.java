@@ -23,7 +23,7 @@ module io.vidocq.runtime.spi {
     requires transitive jakarta.cdi;
     // Vauban's public API, never its implementation: what Vauban generates for the beans of a module that reads this
     // SPI, _VaubanComponents, implements its VaubanComponentProvider. The module then needs no line of its own for it.
-    requires transitive io.vidocq.vauban.api;
+    requires transitive io.vidocq.jakartaee.vauban.api;
 
     exports io.vidocq.runtime.spi;
     exports io.vidocq.runtime.spi.config;

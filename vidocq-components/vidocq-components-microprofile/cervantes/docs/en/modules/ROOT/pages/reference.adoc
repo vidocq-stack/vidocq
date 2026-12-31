@@ -10,35 +10,35 @@ This page consolidates the public surface of Cervantes: artefacts to declare, ex
 |===
 | `groupId` | `artifactId` | Role
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-mp-jwt-api`
 | MP JWT 2.2 spec repackaged into a named Java module (`org.eclipse.microprofile.jwt`). No dependency.
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-api`
 | Stable public SPI — `JwtValidator`, `JwtConfig`, `KeyResolver`, `SignatureAlgorithm`, `JwtValidationException`.
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-core`
 | Pure validation engine — JWT parsing, signature verification (RS/ES), claim validation, key loading (PEM, JWKS), JWE decryption. *No* CDI, *no* JAX-RS.
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-cdi-vauban`
 | `@RequestScoped JsonWebToken` producer, `CervantesClaimExtension` BCE for `@Claim`, `JwtAuthConfigProducer` producing the `JwtValidator`, `JwtConfigurationCheck` checking the `mp.jwt.*` configuration at container start.
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-jaxrs`
 | `JwtAuthenticationFilter` (`@PreMatching`, `AUTHENTICATION`), `RolesAllowedDynamicFeature` + `RolesAllowedRequestFilter`, `JwtSecurityContext`.
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-bench`
 | JMH benchmarks (opt-in profile `-Pcompare-smallrye` adds a reference baseline). Not for production.
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-examples`
 | Examples (`ProtectedResource` with `@RolesAllowed` + `@Claim`).
 
-| `io.vidocq.cervantes`
+| `io.vidocq.microprofile.cervantes`
 | `cervantes-tck`
 | Official MP JWT 2.2 TCK runner — in-reactor, but only under the `tck` Maven profile (a plain `mvn install` never builds it). Do not declare as an application dependency.
 |===
@@ -55,20 +55,20 @@ All versions at `{project-version}`, shared parent `io.vidocq:vidocq-parent` inc
 | `org.eclipse.microprofile.jwt`
 | Spec repackaging — annotations `@Claim`, `@LoginConfig`, interfaces `JsonWebToken`, `ClaimValue`. Only `requires static` (`jakarta.json`, `jakarta.cdi`, `jakarta.inject`).
 
-| `io.vidocq.cervantes.api`
-| `io.vidocq.cervantes.api.*` — stable SPI.
+| `io.vidocq.microprofile.cervantes.api`
+| `io.vidocq.microprofile.cervantes.api.*` — stable SPI.
 
-| `io.vidocq.cervantes.core`
-| No unqualified export — the only export is qualified: `exports io.vidocq.cervantes.internal to io.vidocq.cervantes.cdi.vauban`. The stable SPI reaches consumers through `requires transitive io.vidocq.cervantes.api`.
+| `io.vidocq.microprofile.cervantes.core`
+| No unqualified export — the only export is qualified: `exports io.vidocq.microprofile.cervantes.internal to io.vidocq.microprofile.cervantes.cdi.vauban`. The stable SPI reaches consumers through `requires transitive io.vidocq.microprofile.cervantes.api`.
 
-| `io.vidocq.cervantes.cdi.vauban`
-| `exports io.vidocq.cervantes.cdi` (`JsonWebTokenContext`, `CervantesClaimExtension`) and `exports io.vidocq.cervantes.cdi.internal` (producers, the configuration check and generated `_VaubanComponents`). `provides BuildCompatibleExtension` and `VaubanComponentProvider`. `requires jakarta.json` — the `@Claim` resolver maps claims to JSON-P values — and `uses org.eclipse.microprofile.config.spi.ConfigProviderResolver`. `requires io.vidocq.vauban.api`: a runtime dependency under any container, see <<other-containers>>.
+| `io.vidocq.microprofile.cervantes.cdi.vauban`
+| `exports io.vidocq.microprofile.cervantes.cdi` (`JsonWebTokenContext`, `CervantesClaimExtension`) and `exports io.vidocq.microprofile.cervantes.cdi.internal` (producers, the configuration check and generated `_VaubanComponents`). `provides BuildCompatibleExtension` and `VaubanComponentProvider`. `requires jakarta.json` — the `@Claim` resolver maps claims to JSON-P values — and `uses org.eclipse.microprofile.config.spi.ConfigProviderResolver`. `requires io.vidocq.jakartaee.vauban.api`: a runtime dependency under any container, see <<other-containers>>.
 
-| `io.vidocq.cervantes.jaxrs`
-| `io.vidocq.cervantes.jaxrs.*` — filters, `SecurityContext`, `DynamicFeature`. `requires io.vidocq.vauban.api`, see <<other-containers>>.
+| `io.vidocq.microprofile.cervantes.jaxrs`
+| `io.vidocq.microprofile.cervantes.jaxrs.*` — filters, `SecurityContext`, `DynamicFeature`. `requires io.vidocq.jakartaee.vauban.api`, see <<other-containers>>.
 |===
 
-`io.vidocq.cervantes.internal` (the core engine) is exported only to `io.vidocq.cervantes.cdi.vauban` — application modules cannot read it, and any application class depending on it signals a regression to be fixed. The `io.vidocq.cervantes.cdi.internal` package, although exported for the Vauban wiring, is likewise not a supported API.
+`io.vidocq.microprofile.cervantes.internal` (the core engine) is exported only to `io.vidocq.microprofile.cervantes.cdi.vauban` — application modules cannot read it, and any application class depending on it signals a regression to be fixed. The `io.vidocq.microprofile.cervantes.cdi.internal` package, although exported for the Vauban wiring, is likewise not a supported API.
 
 [#class-path]
 === On a class path
@@ -93,7 +93,7 @@ Cervantes does not need Vauban. The jars run unchanged under another CDI contain
 | A WAR on Open Liberty 26.0.0.10, MicroProfile 7 distribution (CDI 4.0, Jakarta REST 3.1, JSON-P 2.1, MicroProfile Config 3.1), with Liberty's `mpJwt` and `appSecurity` features off: a signed token reaches a `@RolesAllowed` resource, a missing or forged token gets 401, a missing role 403, and `@PermitAll` needs no token. The same WAR on a second server, whose JVM sets an unrecognised `mp.jwt.verify.publickey.algorithm`, does not start: Liberty logs the `DeploymentException` of the start check (`SRVE0283E`) and does not start the application (`CWWKZ0012I`).
 |===
 
-Neither module is published. `vauban-api` is a runtime dependency of `cervantes-cdi-vauban` and `cervantes-jaxrs`, under any container: the Vauban build weaves a `protected` constructor taking `io.vidocq.vauban.api.ProxyLink` into each normal-scoped bean (`JsonWebTokenContext`, `JsonWebTokenProducer`, the authentication filter, the `@RolesAllowed` feature). A container that cannot load that type cannot load the bean class, and Weld drops the bean with an INFO message (`WELD-000119`) before failing the deployment (CERV-008). `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban. Its Jakarta CDI dependencies are excluded, so the container's own CDI API stays the only one.
+Neither module is published. `vauban-api` is a runtime dependency of `cervantes-cdi-vauban` and `cervantes-jaxrs`, under any container: the Vauban build weaves a `protected` constructor taking `io.vidocq.jakartaee.vauban.api.ProxyLink` into each normal-scoped bean (`JsonWebTokenContext`, `JsonWebTokenProducer`, the authentication filter, the `@RolesAllowed` feature). A container that cannot load that type cannot load the bean class, and Weld drops the bean with an INFO message (`WELD-000119`) before failing the deployment (CERV-008). `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban. Its Jakarta CDI dependencies are excluded, so the container's own CDI API stays the only one.
 
 `JwtValidator` stays `@Dependent` on purpose: with no verification key configured, the producer returns `null`, which only a `@Dependent` bean may do.
 
@@ -275,7 +275,7 @@ event=token outcome=success mechanism=MP-JWT user=alice remote=- uri=/api/orders
 event=token outcome=failure mechanism=MP-JWT user=- remote=- uri=/api/orders reason=expired
 ----
 
-The line never holds the token, a claim of a refused token, nor the validator's message. A JAX-RS filter sees no client address: `remote` is `-`. A request without a token writes nothing, and neither does a `403` of `@RolesAllowed`. Every request with a token is one line: an application that wants only the refusals writes `io.vidocq.security.audit.level=WARNING` in its logging configuration, and `OFF` turns it off. The detailed reason stays at `DEBUG` on `io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter`. Events, fields and routing to a file: xref:{page-component-version}@vidocq::security-audit-log.adoc[Security audit log].
+The line never holds the token, a claim of a refused token, nor the validator's message. A JAX-RS filter sees no client address: `remote` is `-`. A request without a token writes nothing, and neither does a `403` of `@RolesAllowed`. Every request with a token is one line: an application that wants only the refusals writes `io.vidocq.security.audit.level=WARNING` in its logging configuration, and `OFF` turns it off. The detailed reason stays at `DEBUG` on `io.vidocq.microprofile.cervantes.jaxrs.JwtAuthenticationFilter`. Events, fields and routing to a file: xref:{page-component-version}@vidocq::security-audit-log.adoc[Security audit log].
 
 == Compatibility
 
@@ -299,7 +299,7 @@ The line never holds the token, a claim of a refused token, nor the validator's 
 
 == Architecture rules
 
-`io.vidocq.cervantes:cervantes-architecture-tests` is a **test-only** module, never released. It runs Cervantes's architecture
+`io.vidocq.microprofile.cervantes:cervantes-architecture-tests` is a **test-only** module, never released. It runs Cervantes's architecture
 rules on the classes of every shipped module: the dependencies of each module (the MicroProfile JWT API, Jakarta JSON-P and the Jakarta APIs it reads, nothing else), the layers between the modules, no reflection outside the documented fallbacks of `internals.adoc`, no platform thread, no
 `ThreadLocal`. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`,
 in test scope; it brings ArchUnit (Apache-2.0), also test scope. A change that breaks a rule fails the build.

@@ -7,8 +7,8 @@ The Write tool isn't available in this session. I'll deliver the plan inline as 
 **Vidocq sub-project: MicroProfile Telemetry 2.1 implementation**
 
 Workspace path: `/Users/yblazart/projects/perso/vidocq/humboldt/`
-Maven groupId: `io.vidocq.humboldt`
-Java Modules root namespace: `io.vidocq.humboldt.*`
+Maven groupId: `io.vidocq.microprofile.humboldt`
+Java Modules root namespace: `io.vidocq.microprofile.humboldt.*`
 Forge: `https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-microprofile/humboldt`
 
 ---
@@ -96,11 +96,11 @@ Conformant to `org.eclipse.microprofile.telemetry:microprofile-telemetry-api:2.1
 
 ### 3.2 Vidocq internal dependencies (conceptual zero cost)
 
-- `io.vidocq.chappe:chappe-api`, `chappe-core` — for instrumented server HTTP filters and the **HTTP client** of the OTLP exporter
-- `io.vidocq.vauban:vauban-core`, `vauban-api`, `vauban-indexer` — CDI + APT
-- `io.vidocq.champollion:champollion-jsonp` — for OTLP/HTTP-JSON encoding (protobuf alternative)
-- `io.vidocq.ravel:ravel-api` — MP Config → OpenTelemetry `ConfigProperties` bridge
-- `io.vidocq.cassini:cassini-api` — for the `humboldt-rest` module (JAX-RS filters)
+- `io.vidocq.transport.chappe:chappe-api`, `chappe-core` — for instrumented server HTTP filters and the **HTTP client** of the OTLP exporter
+- `io.vidocq.jakartaee.vauban:vauban-core`, `vauban-api`, `vauban-indexer` — CDI + APT
+- `io.vidocq.jakartaee.champollion:champollion-jsonp` — for OTLP/HTTP-JSON encoding (protobuf alternative)
+- `io.vidocq.microprofile.ravel:ravel-api` — MP Config → OpenTelemetry `ConfigProperties` bridge
+- `io.vidocq.jakartaee.cassini:cassini-api` — for the `humboldt-rest` module (JAX-RS filters)
 
 ### 3.3 Explicitly rejected dependencies
 
@@ -126,7 +126,7 @@ Protobuf-java weighs ~1.7 MB. Two options were evaluated:
 
 ### 3.5 `chappe-grpc-client` proposal (native gRPC transport, without grpc-java or Netty)
 
-> **Delivered** (2026-11): the module is `chappe-grpc-client` (Java module `io.vidocq.chappe.grpc.client`, Vidocq/vidocq#841);
+> **Delivered** (2026-11): the module is `chappe-grpc-client` (Java module `io.vidocq.transport.chappe.grpc.client`, Vidocq/vidocq#841);
 > the server side already lived in `chappe-api` / `chappe-http`. Its client API is `GrpcClient.builder(URI)` /
 > `GrpcRequest` / `GrpcResponse`, not the sketch below. `humboldt-exporter-otlp-grpc` exports OTLP over it
 > (Vidocq/vidocq#837): an opt-in jar, `provided` in `humboldt-runtime`, brought by the Vidocq Telemetry extension.
@@ -225,7 +225,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/
+│       └── io/vidocq/microprofile/humboldt/
 │           ├── HumboldtBuilder.java
 │           ├── Humboldt.java          # static facade: Humboldt.tracer("name")
 │           └── spi/
@@ -239,7 +239,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │
 ├── humboldt-context/                  # ScopedValue-based ContextStorage
 │   ├── pom.xml
-│   └── src/main/java/{module-info.java, io/vidocq/humboldt/context/}
+│   └── src/main/java/{module-info.java, io/vidocq/microprofile/humboldt/context/}
 │       ├── ScopedValueContextStorage.java
 │       └── ScopedValueContextStorageProvider.java   # provides ContextStorageProvider
 │
@@ -247,7 +247,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/sdk/trace/
+│       └── io/vidocq/microprofile/humboldt/sdk/trace/
 │           ├── SdkTracerProvider.java
 │           ├── SdkTracer.java
 │           ├── SdkSpan.java
@@ -273,7 +273,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/sdk/metric/
+│       └── io/vidocq/microprofile/humboldt/sdk/metric/
 │           ├── SdkMeterProvider.java
 │           ├── SdkMeter.java
 │           ├── instrument/
@@ -298,7 +298,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/sdk/log/
+│       └── io/vidocq/microprofile/humboldt/sdk/log/
 │           ├── SdkLoggerProvider.java
 │           ├── SdkLogger.java
 │           ├── LogRecordImpl.java               # record
@@ -313,7 +313,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/propagator/
+│       └── io/vidocq/microprofile/humboldt/propagator/
 │           ├── W3CTraceContextPropagator.java
 │           ├── W3CBaggagePropagator.java
 │           └── B3Propagator.java                # opt-in
@@ -322,7 +322,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/resource/
+│       └── io/vidocq/microprofile/humboldt/resource/
 │           ├── ResourceImpl.java
 │           ├── ProcessRuntimeResourceProvider.java   # java.vm.* / java.runtime.*
 │           ├── HostResourceProvider.java
@@ -333,7 +333,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/exporter/otlp/http/
+│       └── io/vidocq/microprofile/humboldt/exporter/otlp/http/
 │           ├── OtlpHttpSpanExporter.java
 │           ├── OtlpHttpMetricExporter.java
 │           ├── OtlpHttpLogRecordExporter.java
@@ -345,17 +345,17 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │
 ├── humboldt-exporter-logging/                  # stdout pretty exporter (dev)
 │   ├── pom.xml
-│   └── src/main/java/{module-info.java, io/vidocq/humboldt/exporter/logging/...}
+│   └── src/main/java/{module-info.java, io/vidocq/microprofile/humboldt/exporter/logging/...}
 │
 ├── humboldt-sdk-testing/                       # InMemoryExporter + assertions
 │   ├── pom.xml
-│   └── src/main/java/{module-info.java, io/vidocq/humboldt/sdk/testing/...}
+│   └── src/main/java/{module-info.java, io/vidocq/microprofile/humboldt/sdk/testing/...}
 │
 ├── humboldt-config/
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/config/
+│       └── io/vidocq/microprofile/humboldt/config/
 │           ├── EnvVarConfigSource.java
 │           ├── SystemPropertyConfigSource.java
 │           ├── MpConfigBridgeSource.java        # bridge MP Config → OTel
@@ -365,7 +365,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/cdi/
+│       └── io/vidocq/microprofile/humboldt/cdi/
 │           ├── WithSpanInterceptor.java         # @Interceptor @Priority
 │           ├── TracerProducer.java              # @Produces Tracer
 │           ├── MeterProducer.java
@@ -377,7 +377,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/processor/
+│       └── io/vidocq/microprofile/humboldt/processor/
 │           ├── WithSpanProcessor.java           # AbstractProcessor
 │           ├── ResourceMetadataProcessor.java   # scans @SpanAttribute
 │           ├── ExporterServiceProcessor.java    # generates META-INF/services
@@ -389,7 +389,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/rest/
+│       └── io/vidocq/microprofile/humboldt/rest/
 │           ├── HumboldtServerRequestFilter.java
 │           ├── HumboldtServerResponseFilter.java
 │           ├── HumboldtClientRequestFilter.java
@@ -401,7 +401,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │   ├── pom.xml
 │   └── src/main/java/
 │       ├── module-info.java
-│       └── io/vidocq/humboldt/chappe/
+│       └── io/vidocq/microprofile/humboldt/chappe/
 │           ├── TracingFilter.java               # implements chappe Filter
 │           ├── HttpServerSemanticConventions.java
 │           └── BaggageScopedValueBridge.java
@@ -414,7 +414,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 │
 ├── humboldt-bench/                              # JMH (in the reactor)
 │   ├── pom.xml
-│   └── src/main/java/io/vidocq/humboldt/bench/
+│   └── src/main/java/io/vidocq/microprofile/humboldt/bench/
 │       ├── SpanCreationBench.java
 │       ├── BatchExportBench.java
 │       ├── HistogramRecordBench.java
@@ -423,7 +423,7 @@ Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq exten
 ├── humboldt-tck/                                # OUT OF REACTOR — standalone POM Model 4.0.0
 │   ├── pom.xml                                  # NO <parent>, NOT in <subprojects>
 │   ├── README.md                                # official TCK installation
-│   └── src/test/java/io/vidocq/humboldt/tck/
+│   └── src/test/java/io/vidocq/microprofile/humboldt/tck/
 │       ├── HumboldtTckSetup.java                # boot SDK for TCK
 │       └── arquillian.xml                       # Arquillian config
 │
@@ -484,7 +484,7 @@ flowchart TB
 
 ### 4.3 Root parent POM (`humboldt/pom.xml`)
 
-Modeled on `vidocq/pom.xml` (Model 4.1.0, `root="true"`), `<groupId>io.vidocq.humboldt</groupId>`, `<version>0.1.0-SNAPSHOT</version>`, `<packaging>pom</packaging>`, `<subprojects>` listing all modules **except** `humboldt-tck` and `humboldt-examples` (which will have its own internal `<subprojects>` but stay out of the default aggregation).
+Modeled on `vidocq/pom.xml` (Model 4.1.0, `root="true"`), `<groupId>io.vidocq.microprofile.humboldt</groupId>`, `<version>0.1.0-SNAPSHOT</version>`, `<packaging>pom</packaging>`, `<subprojects>` listing all modules **except** `humboldt-tck` and `humboldt-examples` (which will have its own internal `<subprojects>` but stay out of the default aggregation).
 
 Key properties to expose:
 
@@ -537,7 +537,7 @@ The Vidocq philosophy mandates `no runtime reflection when compile-time generati
 
 ### 5.3 ServiceLoader for providers
 
-- `ExporterServiceProcessor` (APT) automatically generates `META-INF/services/io.vidocq.humboldt.api.spi.SpanExporterProvider` for any class annotated `@HumboldtExporter("otlp")` or similar.
+- `ExporterServiceProcessor` (APT) automatically generates `META-INF/services/io.vidocq.microprofile.humboldt.api.spi.SpanExporterProvider` for any class annotated `@HumboldtExporter("otlp")` or similar.
 - Avoids human omission; aligned with the Champollion pattern (`@JsonbStatic`).
 
 ### 5.4 Propagator parsing
@@ -555,22 +555,22 @@ Modeled on `champollion-codegen-maven-plugin` — scans the classpath to apply `
 ### 6.1 `humboldt-api/src/main/java/module-info.java`
 
 ```java
-module io.vidocq.humboldt.api {
+module io.vidocq.microprofile.humboldt.api {
     requires transitive io.opentelemetry.api;
     requires transitive io.opentelemetry.context;
     requires transitive io.opentelemetry.semconv;
     requires static microprofile.telemetry.api;
     requires static microprofile.config.api;
 
-    exports io.vidocq.humboldt;
-    exports io.vidocq.humboldt.spi;
+    exports io.vidocq.microprofile.humboldt;
+    exports io.vidocq.microprofile.humboldt.spi;
 
-    uses io.vidocq.humboldt.spi.SpanExporterProvider;
-    uses io.vidocq.humboldt.spi.MetricReaderProvider;
-    uses io.vidocq.humboldt.spi.LogRecordExporterProvider;
-    uses io.vidocq.humboldt.spi.SamplerProvider;
-    uses io.vidocq.humboldt.spi.ResourceProvider;
-    uses io.vidocq.humboldt.spi.ConfigurablePropagatorProvider;
+    uses io.vidocq.microprofile.humboldt.spi.SpanExporterProvider;
+    uses io.vidocq.microprofile.humboldt.spi.MetricReaderProvider;
+    uses io.vidocq.microprofile.humboldt.spi.LogRecordExporterProvider;
+    uses io.vidocq.microprofile.humboldt.spi.SamplerProvider;
+    uses io.vidocq.microprofile.humboldt.spi.ResourceProvider;
+    uses io.vidocq.microprofile.humboldt.spi.ConfigurablePropagatorProvider;
 }
 ```
 
@@ -578,11 +578,11 @@ module io.vidocq.humboldt.api {
 
 ```java
 import io.opentelemetry.context.ContextStorageProvider;
-import io.vidocq.humboldt.context.ScopedValueContextStorageProvider;
+import io.vidocq.microprofile.humboldt.context.ScopedValueContextStorageProvider;
 
-module io.vidocq.humboldt.context {
-    requires transitive io.vidocq.humboldt.api;
-    exports io.vidocq.humboldt.context;
+module io.vidocq.microprofile.humboldt.context {
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    exports io.vidocq.microprofile.humboldt.context;
     provides ContextStorageProvider with ScopedValueContextStorageProvider;
 }
 ```
@@ -590,99 +590,99 @@ module io.vidocq.humboldt.context {
 ### 6.3 `humboldt-sdk-trace/src/main/java/module-info.java`
 
 ```java
-module io.vidocq.humboldt.sdk.trace {
-    requires transitive io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.context;
-    requires io.vidocq.humboldt.resource;
-    requires io.vidocq.humboldt.config;
+module io.vidocq.microprofile.humboldt.sdk.trace {
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.context;
+    requires io.vidocq.microprofile.humboldt.resource;
+    requires io.vidocq.microprofile.humboldt.config;
 
-    exports io.vidocq.humboldt.sdk.trace;
-    exports io.vidocq.humboldt.sdk.trace.processor;
-    exports io.vidocq.humboldt.sdk.trace.sampler;
+    exports io.vidocq.microprofile.humboldt.sdk.trace;
+    exports io.vidocq.microprofile.humboldt.sdk.trace.processor;
+    exports io.vidocq.microprofile.humboldt.sdk.trace.sampler;
 
     // SPI reserves: no public API on internal
-    // exports io.vidocq.humboldt.sdk.trace.internal; — NO
+    // exports io.vidocq.microprofile.humboldt.sdk.trace.internal; — NO
 }
 ```
 
 ### 6.4 `humboldt-exporter-otlp-http/src/main/java/module-info.java`
 
 ```java
-import io.vidocq.humboldt.exporter.otlp.http.OtlpSpanExporterProvider;
-import io.vidocq.humboldt.exporter.otlp.http.OtlpMetricExporterProvider;
-import io.vidocq.humboldt.exporter.otlp.http.OtlpLogRecordExporterProvider;
+import io.vidocq.microprofile.humboldt.exporter.otlp.http.OtlpSpanExporterProvider;
+import io.vidocq.microprofile.humboldt.exporter.otlp.http.OtlpMetricExporterProvider;
+import io.vidocq.microprofile.humboldt.exporter.otlp.http.OtlpLogRecordExporterProvider;
 
-module io.vidocq.humboldt.exporter.otlp.http {
-    requires io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.sdk.trace;
-    requires io.vidocq.humboldt.sdk.metric;
-    requires io.vidocq.humboldt.sdk.log;
+module io.vidocq.microprofile.humboldt.exporter.otlp.http {
+    requires io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.sdk.trace;
+    requires io.vidocq.microprofile.humboldt.sdk.metric;
+    requires io.vidocq.microprofile.humboldt.sdk.log;
     requires java.net.http;          // standard JDK HTTP client (or switch to chappe-client)
     requires com.google.protobuf;    // 4.x est Java Modules-friendly
 
-    provides io.vidocq.humboldt.spi.SpanExporterProvider       with OtlpSpanExporterProvider;
-    provides io.vidocq.humboldt.spi.MetricReaderProvider       with OtlpMetricExporterProvider;
-    provides io.vidocq.humboldt.spi.LogRecordExporterProvider  with OtlpLogRecordExporterProvider;
+    provides io.vidocq.microprofile.humboldt.spi.SpanExporterProvider       with OtlpSpanExporterProvider;
+    provides io.vidocq.microprofile.humboldt.spi.MetricReaderProvider       with OtlpMetricExporterProvider;
+    provides io.vidocq.microprofile.humboldt.spi.LogRecordExporterProvider  with OtlpLogRecordExporterProvider;
 }
 ```
 
 ### 6.5 `humboldt-cdi/src/main/java/module-info.java`
 
 ```java
-module io.vidocq.humboldt.cdi {
-    requires transitive io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.sdk.trace;
-    requires io.vidocq.humboldt.sdk.metric;
-    requires io.vidocq.humboldt.sdk.log;
+module io.vidocq.microprofile.humboldt.cdi {
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.sdk.trace;
+    requires io.vidocq.microprofile.humboldt.sdk.metric;
+    requires io.vidocq.microprofile.humboldt.sdk.log;
     requires jakarta.cdi;
     requires jakarta.interceptor;
     requires jakarta.annotation;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
 
-    exports io.vidocq.humboldt.cdi;
-    opens io.vidocq.humboldt.cdi to jakarta.cdi;  // for Vauban CDI proxy
+    exports io.vidocq.microprofile.humboldt.cdi;
+    opens io.vidocq.microprofile.humboldt.cdi to jakarta.cdi;  // for Vauban CDI proxy
 }
 ```
 
 ### 6.6 `humboldt-rest/src/main/java/module-info.java`
 
 ```java
-module io.vidocq.humboldt.rest {
-    requires transitive io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.sdk.trace;
-    requires io.vidocq.humboldt.propagator;
+module io.vidocq.microprofile.humboldt.rest {
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.sdk.trace;
+    requires io.vidocq.microprofile.humboldt.propagator;
     requires jakarta.ws.rs;
 
-    exports io.vidocq.humboldt.rest;
-    provides jakarta.ws.rs.core.Feature with io.vidocq.humboldt.rest.HumboldtRestFeature;
+    exports io.vidocq.microprofile.humboldt.rest;
+    provides jakarta.ws.rs.core.Feature with io.vidocq.microprofile.humboldt.rest.HumboldtRestFeature;
 }
 ```
 
 ### 6.7 `humboldt-chappe/src/main/java/module-info.java`
 
 ```java
-module io.vidocq.humboldt.chappe {
-    requires transitive io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.sdk.trace;
-    requires io.vidocq.humboldt.propagator;
-    requires io.vidocq.chappe.api;
+module io.vidocq.microprofile.humboldt.chappe {
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.sdk.trace;
+    requires io.vidocq.microprofile.humboldt.propagator;
+    requires io.vidocq.transport.chappe.api;
 
-    exports io.vidocq.humboldt.chappe;
+    exports io.vidocq.microprofile.humboldt.chappe;
 }
 ```
 
 ### 6.8 `humboldt-processor/src/main/java/module-info.java`
 
 ```java
-module io.vidocq.humboldt.processor {
+module io.vidocq.microprofile.humboldt.processor {
     requires java.compiler;          // javax.annotation.processing
     requires jdk.compiler;           // tools
     // Class-File API (JEP 484) — standard JDK 25 module
     // No export — this is an APT processor consumed as tooling.
     provides javax.annotation.processing.Processor with
-        io.vidocq.humboldt.processor.WithSpanProcessor,
-        io.vidocq.humboldt.processor.ResourceMetadataProcessor,
-        io.vidocq.humboldt.processor.ExporterServiceProcessor;
+        io.vidocq.microprofile.humboldt.processor.WithSpanProcessor,
+        io.vidocq.microprofile.humboldt.processor.ResourceMetadataProcessor,
+        io.vidocq.microprofile.humboldt.processor.ExporterServiceProcessor;
 }
 ```
 
@@ -696,15 +696,15 @@ module io.vidocq.runtime.ext.humboldt {
     requires transitive io.vidocq.runtime.spi;
     requires io.vidocq.runtime.ext.chappe;
     requires io.vidocq.runtime.ext.rest.cassini;
-    requires io.vidocq.vauban.core;
-    requires io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.sdk.trace;
-    requires io.vidocq.humboldt.sdk.metric;
-    requires io.vidocq.humboldt.sdk.log;
-    requires io.vidocq.humboldt.exporter.otlp.http;
-    requires io.vidocq.humboldt.cdi;
-    requires io.vidocq.humboldt.rest;
-    requires io.vidocq.humboldt.chappe;
+    requires io.vidocq.jakartaee.vauban.core;
+    requires io.vidocq.microprofile.humboldt.api;
+    requires io.vidocq.microprofile.humboldt.sdk.trace;
+    requires io.vidocq.microprofile.humboldt.sdk.metric;
+    requires io.vidocq.microprofile.humboldt.sdk.log;
+    requires io.vidocq.microprofile.humboldt.exporter.otlp.http;
+    requires io.vidocq.microprofile.humboldt.cdi;
+    requires io.vidocq.microprofile.humboldt.rest;
+    requires io.vidocq.microprofile.humboldt.chappe;
 
     exports io.vidocq.runtime.ext.humboldt;
     provides io.vidocq.runtime.spi.VidocqExtension with HumboldtBootstrapExtension;
@@ -753,7 +753,7 @@ The official OTel SDK uses `ThreadLocal<Context>` in `ThreadLocalContextStorage`
 
 Module `humboldt-chappe` :
 
-- `TracingFilter implements io.vidocq.chappe.api.Filter` (existing chappe interface)
+- `TracingFilter implements io.vidocq.transport.chappe.api.Filter` (existing chappe interface)
 - For each incoming request:
   1. Extract `Context` from headers via `W3CTraceContextPropagator.extract(...)`
   2. Create `SpanBuilder` with `kind=SERVER`, attributes `http.request.method`, `url.path`, `url.scheme`, `server.address`, `server.port`, `network.protocol.version`, `user_agent.original`, etc. (semantic conventions HTTP 1.27)
@@ -962,7 +962,7 @@ Modeled on `champollion/champollion-tck/pom.xml` :
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>io.vidocq.humboldt</groupId>
+  <groupId>io.vidocq.microprofile.humboldt</groupId>
   <artifactId>humboldt-tck</artifactId>
   <version>0.1.0-SNAPSHOT</version>
   <packaging>jar</packaging>
@@ -979,7 +979,7 @@ Modeled on `champollion/champollion-tck/pom.xml` :
   <dependencies>
     <!-- Humboldt implementation under test -->
     <dependency>
-      <groupId>io.vidocq.humboldt</groupId>
+      <groupId>io.vidocq.microprofile.humboldt</groupId>
       <artifactId>humboldt-sdk-trace</artifactId>
       <version>${humboldt.version}</version>
     </dependency>
@@ -1181,8 +1181,8 @@ The most critical files to start implementation, in order of importance:
 
 - `/Users/yblazart/projects/perso/vidocq/humboldt/pom.xml` — parent reactor Model 4.1.0, version properties, BOM-style dependencyManagement
 - `/Users/yblazart/projects/perso/vidocq/humboldt/humboldt-api/src/main/java/module-info.java` — Java Modules foundation, `uses` SPIs, `requires transitive` OTel API
-- `/Users/yblazart/projects/perso/vidocq/humboldt/humboldt-context/src/main/java/io/vidocq/humboldt/context/ScopedValueContextStorageProvider.java` — virtual-threads-friendly pivot, first real differentiation
-- `/Users/yblazart/projects/perso/vidocq/humboldt/humboldt-sdk-trace/src/main/java/io/vidocq/humboldt/sdk/trace/SdkTracerProvider.java` — SDK core
+- `/Users/yblazart/projects/perso/vidocq/humboldt/humboldt-context/src/main/java/io/vidocq/microprofile/humboldt/context/ScopedValueContextStorageProvider.java` — virtual-threads-friendly pivot, first real differentiation
+- `/Users/yblazart/projects/perso/vidocq/humboldt/humboldt-sdk-trace/src/main/java/io/vidocq/microprofile/humboldt/sdk/trace/SdkTracerProvider.java` — SDK core
 - `/Users/yblazart/projects/perso/vidocq/humboldt/humboldt-tck/pom.xml` — standalone POM Model 4.0.0, ShrinkWrap constraint, quality gate
 
 Existing workspace files that must be read before each implementation task:

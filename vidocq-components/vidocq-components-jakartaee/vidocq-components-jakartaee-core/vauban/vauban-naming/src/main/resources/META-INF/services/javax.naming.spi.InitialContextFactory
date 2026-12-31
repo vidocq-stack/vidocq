@@ -1,1 +1,1 @@
-io.vidocq.vauban.naming.CdiInitialContextFactory
+io.vidocq.jakartaee.vauban.naming.CdiInitialContextFactory

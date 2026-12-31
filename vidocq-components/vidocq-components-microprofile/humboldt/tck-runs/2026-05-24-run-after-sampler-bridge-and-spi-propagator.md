@@ -28,7 +28,7 @@
 ## Items delivered
 
 ### 1. OtelSamplerBridge (humboldt-tck)
-- New `OtelSamplerBridge` class that adapts `io.opentelemetry.sdk.trace.samplers.Sampler` → `io.vidocq.humboldt.sdk.trace.samplers.Sampler`
+- New `OtelSamplerBridge` class that adapts `io.opentelemetry.sdk.trace.samplers.Sampler` → `io.vidocq.microprofile.humboldt.sdk.trace.samplers.Sampler`
 - 1:1 delegation: maps humboldt `LinkData` → OTel + calls `delegate.shouldSample()` + maps `SamplingDecision` → `SamplingResult.Decision`
 - Allows using any custom OTel Sampler (conditional, ratio, parent-based, etc.) without reimplementing the logic on the humboldt side
 

@@ -74,36 +74,36 @@ A complete `pom.xml`:
     <dependencies>
         <!-- The document and /openapi; brings grimm-core and the MicroProfile OpenAPI API -->
         <dependency>
-            <groupId>io.vidocq.grimm</groupId>
+            <groupId>io.vidocq.microprofile.grimm</groupId>
             <artifactId>grimm-cdi-vauban</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- MicroProfile Config: Grimm reads its mp.openapi.* keys through it -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- The CDI container -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- The REST server -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi-vauban</artifactId>
             <version>{project-version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- JSON, for your resources -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -125,22 +125,22 @@ A complete `pom.xml`:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.grimm</groupId>
+                            <groupId>io.vidocq.microprofile.grimm</groupId>
                             <artifactId>grimm-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.grimm</groupId>
+                            <groupId>io.vidocq.microprofile.grimm</groupId>
                             <artifactId>grimm-cdi-vauban</artifactId>
                             <version>{project-version}</version>
                         </path>
@@ -243,7 +243,7 @@ public class PetResource {
 ----
 package com.example;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.ws.rs.SeBootstrap;
 import jakarta.ws.rs.core.Application;
 

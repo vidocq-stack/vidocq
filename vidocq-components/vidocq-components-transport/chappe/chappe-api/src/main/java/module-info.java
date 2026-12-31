@@ -23,16 +23,16 @@
  * Defines the main interfaces: {@code Server}, {@code Handler},
  * {@code Request}, {@code Response}, {@code Router}.
  */
-module io.vidocq.chappe.api {
-    exports io.vidocq.chappe.api;
+module io.vidocq.transport.chappe.api {
+    exports io.vidocq.transport.chappe.api;
     // ChappeSettings and what reads them: listeners, TLS, trusted proxies, limits, mounts.
-    exports io.vidocq.chappe.api.settings;
+    exports io.vidocq.transport.chappe.api.settings;
     // Header field syntax shared with the transport (CHAPPE-008); not public API.
-    exports io.vidocq.chappe.api.internal to
-            io.vidocq.chappe.core,
-            io.vidocq.chappe.http,
-            io.vidocq.chappe.websocket,
-            io.vidocq.chappe.grpc;
+    exports io.vidocq.transport.chappe.api.internal to
+            io.vidocq.transport.chappe.core,
+            io.vidocq.transport.chappe.http,
+            io.vidocq.transport.chappe.websocket,
+            io.vidocq.transport.chappe.grpc;
 
-    uses io.vidocq.chappe.api.ServerProvider;
+    uses io.vidocq.transport.chappe.api.ServerProvider;
 }

@@ -27,7 +27,7 @@ This installs the `{project-version}` artifacts into your local Maven repository
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.tassis</groupId>
+    <groupId>io.vidocq.jakartaee.tassis</groupId>
     <artifactId>tassis-core</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -42,17 +42,17 @@ This version is **not released**: it exists only in the local repository of whoe
 [source,java]
 ----
 module com.acme.orders {
-    requires io.vidocq.tassis.core;
+    requires io.vidocq.jakartaee.tassis.core;
 }
 ----
 
-`io.vidocq.tassis.core` declares `requires transitive io.vidocq.tassis.api`, which declares `requires transitive jakarta.messaging`. One `requires` therefore lets your module read both the Tassis classes (package `io.vidocq.tassis.core`) and the Jakarta Messaging API (package `jakarta.jms`).
+`io.vidocq.jakartaee.tassis.core` declares `requires transitive io.vidocq.jakartaee.tassis.api`, which declares `requires transitive jakarta.messaging`. One `requires` therefore lets your module read both the Tassis classes (package `io.vidocq.jakartaee.tassis.core`) and the Jakarta Messaging API (package `jakarta.jms`).
 
 == Step 4: send and receive with the simplified API
 
 [source,java]
 ----
-import io.vidocq.tassis.core.TassisConnectionFactory;
+import io.vidocq.jakartaee.tassis.core.TassisConnectionFactory;
 import jakarta.jms.ConnectionFactory;
 import jakarta.jms.JMSContext;
 import jakarta.jms.Queue;
@@ -80,7 +80,7 @@ What happens:
 
 [source,java]
 ----
-import io.vidocq.tassis.core.TassisConnectionFactory;
+import io.vidocq.jakartaee.tassis.core.TassisConnectionFactory;
 import jakarta.jms.Connection;
 import jakarta.jms.ConnectionFactory;
 import jakarta.jms.MessageConsumer;
@@ -143,7 +143,7 @@ try (TassisServer server = TassisServer.forBroker("orders").port(0).start()) {
 }
 ----
 
-The host needs the artifact `tassis-server` and `requires io.vidocq.tassis.server;`. A process that only connects needs `tassis-amqp` and `requires io.vidocq.tassis.amqp;`. Nothing is encrypted unless the server is given a TLS context: see xref:usage.adoc#network[Opening a broker to the network].
+The host needs the artifact `tassis-server` and `requires io.vidocq.jakartaee.tassis.server;`. A process that only connects needs `tassis-amqp` and `requires io.vidocq.jakartaee.tassis.amqp;`. Nothing is encrypted unless the server is given a TLS context: see xref:usage.adoc#network[Opening a broker to the network].
 
 == Step 8: keep the connections open
 
@@ -165,7 +165,7 @@ try (TassisConnectionPool pool = TassisConnectionPool.over(factory).maxSize(4).b
 }
 ----
 
-It needs the artifact `tassis-pool` and `requires io.vidocq.tassis.pool;`. See xref:usage.adoc#pool[Pooling the connections].
+It needs the artifact `tassis-pool` and `requires io.vidocq.jakartaee.tassis.pool;`. See xref:usage.adoc#pool[Pooling the connections].
 
 == Next steps
 

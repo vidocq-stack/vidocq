@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
   <access>FIELD</access>
-  <entity class="io.vidocq.noether.jpa.core.session.SecondaryBusinessKeyToOneTest$Part" name="SecondaryPart" metadata-complete="true">
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.SecondaryBusinessKeyToOneTest$Part" name="SecondaryPart" metadata-complete="true">
     <table name="sb_part">
       <unique-constraint><column-name>part_code</column-name><column-name>revision</column-name></unique-constraint>
     </table>

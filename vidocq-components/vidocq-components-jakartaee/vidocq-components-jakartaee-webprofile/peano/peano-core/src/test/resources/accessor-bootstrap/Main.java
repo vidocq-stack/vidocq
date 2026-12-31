@@ -17,14 +17,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.peano.accessorconsumer;
+package io.vidocq.jakartaee.peano.accessorconsumer;
 
 import java.util.Collection;
 import java.util.List;
 import jakarta.el.*;
-import io.vidocq.peano.spi.AccessorProvider;
-import io.vidocq.peano.spi.AccessorTable;
-import io.vidocq.peano.accessorconsumer.exported.PublicItem;
+import io.vidocq.jakartaee.peano.spi.AccessorProvider;
+import io.vidocq.jakartaee.peano.spi.AccessorTable;
+import io.vidocq.jakartaee.peano.accessorconsumer.exported.PublicItem;
 
 /** The fixture supplies direct tables in a package with no exports or opens. */
 public final class Main {

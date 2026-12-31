@@ -22,7 +22,7 @@ package io.vidocq.runtime.extensions.microprofile.knock.dev;
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.VidocqConfig;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 /**
  * The context {@link HealthLivePanel#start} needs: a started container, and nothing else.

@@ -38,13 +38,13 @@ class PeanoAccessorRegistrationTest {
         Path source=classes.resolveSibling("sources"); Files.createDirectories(source);
         Files.writeString(source.resolve("module-info.java"),"""
                 module consumer.peano {
-                    requires io.vidocq.peano.api;
+                    requires io.vidocq.jakartaee.peano.api;
                     requires jakarta.el;
                 }
                 """);
         Files.writeString(source.resolve("Model.java"),"""
                 package example;
-                @io.vidocq.peano.annotation.ELAccessible
+                @io.vidocq.jakartaee.peano.annotation.ELAccessible
                 public record Model(String name) {}
                 """);
         Files.writeString(source.resolve("Main.java"),"""
@@ -59,21 +59,21 @@ class PeanoAccessorRegistrationTest {
                     }
                 }
                 """);
-        String api=location(io.vidocq.peano.annotation.ELAccessible.class)+File.pathSeparator+location(jakarta.el.ExpressionFactory.class);
-        String apt=location(Class.forName("io.vidocq.peano.processor.internal.PeanoAccessorProcessor",false,getClass().getClassLoader()));
+        String api=location(io.vidocq.jakartaee.peano.annotation.ELAccessible.class)+File.pathSeparator+location(jakarta.el.ExpressionFactory.class);
+        String apt=location(Class.forName("io.vidocq.jakartaee.peano.processor.internal.PeanoAccessorProcessor",false,getClass().getClassLoader()));
         run(List.of(binary("javac"),"--module-path",api,"--processor-module-path",apt+File.pathSeparator+api,
                 "-d",classes.toString(),source.resolve("module-info.java").toString(),source.resolve("Model.java").toString(),source.resolve("Main.java").toString()));
-        String core=location(Class.forName("io.vidocq.peano.core.internal.PeanoExpressionFactory",false,getClass().getClassLoader()));
+        String core=location(Class.forName("io.vidocq.jakartaee.peano.core.internal.PeanoExpressionFactory",false,getClass().getClassLoader()));
         Path beforeLog=classes.resolveSibling("before-registration.log");
         var before=new ProcessBuilder(binary("java"),"-Dpeano.reflection=deny","--module-path",
-                api+File.pathSeparator+core+File.pathSeparator+classes,"--add-modules","io.vidocq.peano.core",
+                api+File.pathSeparator+core+File.pathSeparator+classes,"--add-modules","io.vidocq.jakartaee.peano.core",
                 "--module","consumer.peano/example.Main").redirectErrorStream(true).redirectOutput(beforeLog.toFile()).start();
         assertTrue(before.waitFor(60,TimeUnit.SECONDS));
         assertNotEquals(0,before.exitValue(),"Unregistered generated table unexpectedly discovered");
         assertTrue(Files.readString(beforeLog).contains("Reflection fallback denied"),Files.readString(beforeLog));
         assertEquals(1,PeanoAccessorRegistration.apply(classes));
         for (String mode:List.of("allow","deny")) assertTrue(run(List.of(binary("java"),"-Dpeano.reflection="+mode,
-                "--module-path",api+File.pathSeparator+core+File.pathSeparator+classes,"--add-modules","io.vidocq.peano.core",
+                "--module-path",api+File.pathSeparator+core+File.pathSeparator+classes,"--add-modules","io.vidocq.jakartaee.peano.core",
                 "--module","consumer.peano/example.Main")).contains("PEANO_GENERATED_RUNTIME_OK"));
     }
     private String location(Class<?> type) throws Exception { return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString(); }
@@ -94,7 +94,7 @@ class PeanoAccessorRegistrationTest {
     }
     private void fragment(String provider) throws Exception {
         Path directory=classes.resolve("META-INF/peano/accessor-providers"); Files.createDirectories(directory);
-        Files.writeString(directory.resolve(provider+".txt"),"provides io.vidocq.peano.spi.AccessorProvider with "+provider+";\n");
+        Files.writeString(directory.resolve(provider+".txt"),"provides io.vidocq.jakartaee.peano.spi.AccessorProvider with "+provider+";\n");
         Path file=classes.resolve(provider.replace('.','/')+".class"); Files.createDirectories(file.getParent());
         Files.write(file,ClassFile.of().build(ClassDesc.of(provider),b->{}));
     }
@@ -104,8 +104,8 @@ class PeanoAccessorRegistrationTest {
         byte[] bytes=Files.readAllBytes(classes.resolve("module-info.class"));
         var module=ModuleDescriptor.read(java.nio.ByteBuffer.wrap(bytes));
         assertEquals(Set.of("example.Generated"),new HashSet<>(module.provides().stream()
-                .filter(p->p.service().equals("io.vidocq.peano.spi.AccessorProvider")).findFirst().orElseThrow().providers()));
-        assertTrue(module.requires().stream().anyMatch(r->r.name().equals("io.vidocq.peano.api")));
+                .filter(p->p.service().equals("io.vidocq.jakartaee.peano.spi.AccessorProvider")).findFirst().orElseThrow().providers()));
+        assertTrue(module.requires().stream().anyMatch(r->r.name().equals("io.vidocq.jakartaee.peano.api")));
         assertTrue(module.uses().contains("java.lang.Runnable"));
         assertEquals(Set.of("example"),module.exports().stream().map(ModuleDescriptor.Exports::source).collect(java.util.stream.Collectors.toSet()));
         assertTrue(module.opens().isEmpty());

@@ -37,9 +37,9 @@ A change to how an event stream, a status, a header or a body is read keeps them
   method calls intercepted via `CyranoInvocationHandler` →
   `CyranoHttpTransport` (JDK HttpClient, virtual thread) →
   response deserialized via Jakarta JSON-B (champollion).
-- The exported runtime SPI is `io.vidocq.cyrano.spi.*`:
+- The exported runtime SPI is `io.vidocq.microprofile.cyrano.spi.*`:
   `TransportAdapter`, `ResponseExceptionMapper`, client interceptors.
-  Adapters (`cyrano-cdi-vauban`) must never depend on `io.vidocq.cyrano.internal.*`.
+  Adapters (`cyrano-cdi-vauban`) must never depend on `io.vidocq.microprofile.cyrano.internal.*`.
 
 ## Boundaries Not to Break
 
@@ -52,7 +52,7 @@ A change to how an event stream, a status, a header or a body is read keeps them
 - **No `java.lang.reflect.Proxy`**: generated-source proxies first (cyrano-processor),
   Class-File API for the runtime fallback only.
   Use the `classfile-codegen` agent for any review of the bytecode fallback generator.
-- Keep `io.vidocq.cyrano.internal.*` unexported; all extensions go through the SPI.
+- Keep `io.vidocq.microprofile.cyrano.internal.*` unexported; all extensions go through the SPI.
 - No `synchronized`, no `ThreadLocal` — virtual-thread-friendly.
   `CyranoProxyCache` uses `ConcurrentHashMap.computeIfAbsent`.
 - No `setAccessible(true)` in production — use `MethodHandles.privateLookupIn`
@@ -186,7 +186,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

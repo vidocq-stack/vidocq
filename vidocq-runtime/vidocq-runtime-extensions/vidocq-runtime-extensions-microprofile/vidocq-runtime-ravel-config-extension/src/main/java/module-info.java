@@ -29,7 +29,7 @@
 module io.vidocq.runtime.extensions.microprofile.ravel {
     requires io.vidocq.runtime.spi;
     // Transitive so that a module that requires this one uses @Inject @ConfigProperty without another requires.
-    requires transitive io.vidocq.ravel.cdi.vauban;
+    requires transitive io.vidocq.microprofile.ravel.cdi.vauban;
 
     // Not exported: the runtime finds the release as a service.
     provides io.vidocq.runtime.spi.config.LayerConfigRelease

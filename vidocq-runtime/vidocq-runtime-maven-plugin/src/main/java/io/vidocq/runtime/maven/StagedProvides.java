@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.classloader.VaubanLayerFactory;
+import io.vidocq.jakartaee.vauban.classloader.VaubanLayerFactory;
 
 import java.io.IOException;
 import java.lang.classfile.Attributes;

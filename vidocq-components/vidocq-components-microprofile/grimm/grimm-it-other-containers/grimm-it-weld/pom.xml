@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>io.vidocq.grimm</groupId>
+    <groupId>io.vidocq.microprofile.grimm</groupId>
     <artifactId>grimm-it-other-containers</artifactId>
     <version>0.6.0-SNAPSHOT</version>
   </parent>
@@ -28,12 +28,12 @@
     asserts. The test sources are compiled without grimm-processor: the document comes from the
     classes the extension sees, as in an application built without it. grimm-it-openliberty covers
     the processor's contributions. Ravel supplies MicroProfile Config.
-    The test classes live in io.vidocq.it.grimm: Grimm leaves its own io.vidocq.grimm.* classes out
+    The test classes live in io.vidocq.it.grimm: Grimm leaves its own io.vidocq.microprofile.grimm.* classes out
     of the document.
   -->
   <dependencies>
     <dependency>
-      <groupId>io.vidocq.grimm</groupId>
+      <groupId>io.vidocq.microprofile.grimm</groupId>
       <artifactId>grimm-cdi-vauban</artifactId>
       <version>${project.version}</version>
       <scope>test</scope>
@@ -44,7 +44,7 @@
       <scope>test</scope>
     </dependency>
     <dependency>
-      <groupId>io.vidocq.ravel</groupId>
+      <groupId>io.vidocq.microprofile.ravel</groupId>
       <artifactId>ravel-core</artifactId>
       <version>${ravel.version}</version>
       <scope>test</scope>

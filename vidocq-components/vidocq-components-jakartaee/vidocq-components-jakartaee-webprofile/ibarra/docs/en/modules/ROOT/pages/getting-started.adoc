@@ -52,12 +52,12 @@ Add the three last lines to `module-info.java`:
 [source,java]
 ----
 module com.acme.my.pages {
-    requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;
-    requires io.vidocq.runtime.extensions.jakartaee.core.peano;
+    requires io.vidocq.runtime.extensions.jakartaee.ibarra;
+    requires io.vidocq.jakartaee.ibarra.api;
+    requires io.vidocq.jakartaee.peano.api;
+    requires io.vidocq.runtime.extensions.jakartaee.peano;
 
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
     requires jakarta.cdi;
     requires jakarta.inject;
 }
@@ -134,42 +134,42 @@ The complete `pom.xml`. `ibarra-maven-plugin` compiles the pages after the Java 
     <dependencies>
         <!-- read by the compiled pages -->
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-api</artifactId>
             <version>${vidocq.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-api</artifactId>
             <version>${vidocq.version}</version>
         </dependency>
         <!-- the Servlet container, on the Chappe HTTP server -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-chappe</artifactId>
             <version>${vidocq.version}</version>
         </dependency>
         <!-- found when the application starts: Foy and Chappe, Ibarra in Foy, the expressions -->
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-core</artifactId>
             <version>${vidocq.version}</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${vidocq.version}</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-foy</artifactId>
             <version>${vidocq.version}</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-core</artifactId>
             <version>${vidocq.version}</version>
             <scope>runtime</scope>
@@ -179,7 +179,7 @@ The complete `pom.xml`. `ibarra-maven-plugin` compiles the pages after the Java 
     <build>
         <plugins>
             <plugin>
-                <groupId>io.vidocq.ibarra</groupId>
+                <groupId>io.vidocq.jakartaee.ibarra</groupId>
                 <artifactId>ibarra-maven-plugin</artifactId>
                 <version>${vidocq.version}</version>
                 <executions>
@@ -215,10 +215,10 @@ The pages are compiled into your module, so the project is a Java module:
 [source,java]
 ----
 module com.example.pages {
-    requires io.vidocq.ibarra.api;      // read by the compiled pages
-    requires io.vidocq.peano.api;       // read by the expressions of the pages
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.foy.chappe;
+    requires io.vidocq.jakartaee.ibarra.api;      // read by the compiled pages
+    requires io.vidocq.jakartaee.peano.api;       // read by the expressions of the pages
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.jakartaee.foy.chappe;
 }
 ----
 
@@ -227,8 +227,8 @@ module com.example.pages {
 ----
 package com.example.pages;
 
-import io.vidocq.chappe.api.Server;
-import io.vidocq.foy.chappe.FoyChappeBoot;
+import io.vidocq.transport.chappe.api.Server;
+import io.vidocq.jakartaee.foy.chappe.FoyChappeBoot;
 
 public class Main {
 
@@ -275,7 +275,7 @@ shows tags written in Java.
 
 == Parsing a source (implemented)
 
-On the module path, require `io.vidocq.ibarra.compiler` and use:
+On the module path, require `io.vidocq.jakartaee.ibarra.compiler` and use:
 
 [source,java]
 ----
@@ -283,7 +283,7 @@ var page = new PageParser().parse("/hello.jsp", "<p>Hello, ${name}!</p>");
 var nodes = page.nodes();
 ----
 
-`PageParser` is in `io.vidocq.ibarra.compiler`. This parses source structure; it
+`PageParser` is in `io.vidocq.jakartaee.ibarra.compiler`. This parses source structure; it
 does not compile or render the page. See xref:internals.adoc[Internals] for scope.
 
 == Generating a servlet source (initial I3)

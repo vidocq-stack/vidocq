@@ -19,7 +19,7 @@ Each module has a `Main.java` launchable from IntelliJ or via:
 
 ```bash
 mvn -pl cassini-examples/cassini-examples-{chappe,jdkhttp,vauban} \
-    exec:java -Dexec.mainClass=io.vidocq.cassini.examples.{chappe,jdkhttp,vauban}.Main
+    exec:java -Dexec.mainClass=io.vidocq.jakartaee.cassini.examples.{chappe,jdkhttp,vauban}.Main
 ```
 
 The `.http` files in `src/test/resources/http/` allow testing via the IntelliJ HTTP Client.
@@ -65,7 +65,7 @@ In practice, an application uses only **one** transport: include only one of the
 
 ## `BeanProvider` discovery (DI integration)
 
-Cassini exposes a public SPI `io.vidocq.cassini.spi.bean.BeanProvider` allowing a DI container (Vauban CDI, Weld, OpenWebBeans, or any other mechanism) to provide managed instances of JAX-RS resources and providers, **without `cassini-api` or `cassini-core` depending on `jakarta.cdi`**.
+Cassini exposes a public SPI `io.vidocq.jakartaee.cassini.spi.bean.BeanProvider` allowing a DI container (Vauban CDI, Weld, OpenWebBeans, or any other mechanism) to provide managed instances of JAX-RS resources and providers, **without `cassini-api` or `cassini-core` depending on `jakarta.cdi`**.
 
 ```
 CassiniStack.builder()
@@ -78,7 +78,7 @@ Factory.create() → BeanProvider
 
 | Adapter | Container | Priority |
 |---|---|---|
-| `cassini-cdi-vauban` | Vauban CDI (`io.vidocq.vauban`) | 100 |
+| `cassini-cdi-vauban` | Vauban CDI (`io.vidocq.jakartaee.vauban`) | 100 |
 | (future) `cassini-cdi-weld` | Weld | — |
 | (future) `cassini-cdi-owb` | OpenWebBeans | — |
 
@@ -95,8 +95,8 @@ When a `BeanProvider` is active:
 For cases where **`SeBootstrap` is not desired** (e.g., to fine-tune the transport, integrate into an existing framework, or in a test pipeline), manual bootstrapping is available:
 
 ```java
-import io.vidocq.cassini.spi.http.CassiniStack;
-import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
+import io.vidocq.jakartaee.cassini.spi.http.CassiniStack;
+import io.vidocq.jakartaee.cassini.spi.http.CassiniHttpAdapter;
 
 var stack = CassiniStack.builder()
     .application(new MyApplication())
@@ -169,7 +169,7 @@ No manual singleton list: `VaubanBeanProvider.getResourceClasses()` iterates the
    example ───┼─ cassini-jdk-http ──→ requires cassini-api + cassini-core
               │     provides RuntimeDelegate with JdkHttpRuntimeDelegate
               │
-   example ───┴─ cassini-cdi-vauban ──→ requires cassini-api + io.vidocq.vauban.core
+   example ───┴─ cassini-cdi-vauban ──→ requires cassini-api + io.vidocq.jakartaee.vauban.core
                     provides BeanProvider.Factory with VaubanBeanProviderFactory
 ```
 

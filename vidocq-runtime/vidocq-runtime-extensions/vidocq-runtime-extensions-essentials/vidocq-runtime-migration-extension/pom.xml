@@ -34,7 +34,7 @@
     <dependencies>
         <!-- The tests read real configurations: Ravel's implementation of MicroProfile Config. -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <scope>test</scope>
         </dependency>
@@ -43,13 +43,13 @@
             <artifactId>vidocq-runtime-spi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <!-- Same caveat as the other extensions: vauban-core's module-info requires (non-static)
              classloader-spi, mandatory at module-path resolution even though optional in vauban-core's pom. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>runtime</scope>
         </dependency>

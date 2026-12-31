@@ -1,7 +1,7 @@
 # JSON-B / JSON-P — current state and in-house implementation roadmap
 
 > **STATUS 2026-05-04 (final): RESOLVED.** Cassini now uses **Champollion**
-> (`io.vidocq.champollion:{champollion-api,champollion-jsonp,champollion-jsonb}:0.1.0-SNAPSHOT`)
+> (`io.vidocq.jakartaee.champollion:{champollion-api,champollion-jsonp,champollion-jsonb}:0.1.0-SNAPSHOT`)
 > instead of Yasson + Parsson. All documented friction points below are now addressed.
 >
 > - **JSON-P 2.1**: 178/179 PASS on the official TCK (99.4%).
@@ -199,19 +199,19 @@ These invariants come directly from the friction observed with Yasson + Parsson 
 ### 4.5 Java module — `module-info.java`
 
 ```java
-module io.vidocq.cassini.jsonp {
+module io.vidocq.jakartaee.cassini.jsonp {
     requires transitive jakarta.json;
-    exports io.vidocq.cassini.jsonp;            // if public API beyond the SPI
+    exports io.vidocq.jakartaee.cassini.jsonp;            // if public API beyond the SPI
     provides jakarta.json.spi.JsonProvider
-        with io.vidocq.cassini.jsonp.CassiniJsonProvider;
+        with io.vidocq.jakartaee.cassini.jsonp.CassiniJsonProvider;
 }
 
-module io.vidocq.cassini.jsonb {
+module io.vidocq.jakartaee.cassini.jsonb {
     requires transitive jakarta.json.bind;
-    requires io.vidocq.cassini.jsonp;
-    exports io.vidocq.cassini.jsonb;            // same, to minimize
+    requires io.vidocq.jakartaee.cassini.jsonp;
+    exports io.vidocq.jakartaee.cassini.jsonb;            // same, to minimize
     provides jakarta.json.bind.spi.JsonbProvider
-        with io.vidocq.cassini.jsonb.CassiniJsonbProvider;
+        with io.vidocq.jakartaee.cassini.jsonb.CassiniJsonbProvider;
 }
 ```
 
@@ -241,7 +241,7 @@ module io.vidocq.cassini.jsonb {
 
 ## 5. Decisions to make
 
-- [ ] **Module path**: `io.vidocq.cassini.jsonp` and `io.vidocq.cassini.jsonb`
+- [ ] **Module path**: `io.vidocq.jakartaee.cassini.jsonp` and `io.vidocq.jakartaee.cassini.jsonb`
       or `io.vidocq.jsonp`/`io.vidocq.jsonb` (potentially useful outside
       Cassini)?
 - [ ] **Optional or default**: does Yasson remain a supported fallback

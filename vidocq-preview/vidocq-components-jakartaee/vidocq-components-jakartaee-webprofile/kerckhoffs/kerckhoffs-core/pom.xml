@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.kerckhoffs</groupId>
+        <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
         <artifactId>kerckhoffs-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -38,12 +38,12 @@
             <artifactId>jakarta.el-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-core</artifactId>
             <scope>test</scope>
         </dependency>
@@ -64,7 +64,7 @@
                          in the module of the application, which the expression engine reads. -->
                     <argLine>
                         @{argLine}
-                        --add-exports io.vidocq.kerckhoffs.core/io.vidocq.kerckhoffs.core.internal.expression=jakarta.el
+                        --add-exports io.vidocq.jakartaee.kerckhoffs.core/io.vidocq.jakartaee.kerckhoffs.core.internal.expression=jakarta.el
                     </argLine>
                 </configuration>
             </plugin>

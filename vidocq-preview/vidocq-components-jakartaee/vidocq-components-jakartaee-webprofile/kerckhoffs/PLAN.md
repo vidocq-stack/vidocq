@@ -76,11 +76,11 @@ branch name in Foy and Kerckhoffs** (companion branches; `docs/changes-across-re
 
 | Module | Artifact | Content | Scaffold |
 |---|---|---|---|
-| `io.vidocq.kerckhoffs.core` | `kerckhoffs-core` | Identity store handler, built-in stores, mechanism logic, `SecurityContext`, hashing. `requires transitive jakarta.security`. No dependency on any container. | yes, empty |
-| `io.vidocq.kerckhoffs.cdi` | `kerckhoffs-cdi` | The CDI wiring as a **build compatible extension**: finds `*Definition` annotations and registers the built-in beans, interceptors and `Principal` bean; carries data as parameters (never as fields) | K1 |
-| `io.vidocq.kerckhoffs.authentication` | `kerckhoffs-authentication` | Jakarta Authentication 3.1: Servlet Container Profile first (`ServerAuthContext` driving an `HttpAuthenticationMechanism`), then `AuthConfigFactory` and the rest of the spec. `requires transitive jakarta.security.auth.message`, API `provided`. No dependency on Servlet containers beyond the API | K2 (minimal), K3+ |
-| `io.vidocq.kerckhoffs.authorization` | `kerckhoffs-authorization` | Jakarta Authorization 3.0: `Policy`, `PolicyConfiguration`, `PolicyFactory`, web permissions; `hasAccessToWebResource` ends in `Policy.implies`. API `provided` | K3 |
-| `io.vidocq.kerckhoffs.foy` | `kerckhoffs-foy` | Adapter from the neutral Foy hook (§3) to the two modules above. Depends on Foy, never the reverse | K2 |
+| `io.vidocq.jakartaee.kerckhoffs.core` | `kerckhoffs-core` | Identity store handler, built-in stores, mechanism logic, `SecurityContext`, hashing. `requires transitive jakarta.security`. No dependency on any container. | yes, empty |
+| `io.vidocq.jakartaee.kerckhoffs.cdi` | `kerckhoffs-cdi` | The CDI wiring as a **build compatible extension**: finds `*Definition` annotations and registers the built-in beans, interceptors and `Principal` bean; carries data as parameters (never as fields) | K1 |
+| `io.vidocq.jakartaee.kerckhoffs.authentication` | `kerckhoffs-authentication` | Jakarta Authentication 3.1: Servlet Container Profile first (`ServerAuthContext` driving an `HttpAuthenticationMechanism`), then `AuthConfigFactory` and the rest of the spec. `requires transitive jakarta.security.auth.message`, API `provided`. No dependency on Servlet containers beyond the API | K2 (minimal), K3+ |
+| `io.vidocq.jakartaee.kerckhoffs.authorization` | `kerckhoffs-authorization` | Jakarta Authorization 3.0: `Policy`, `PolicyConfiguration`, `PolicyFactory`, web permissions; `hasAccessToWebResource` ends in `Policy.implies`. API `provided` | K3 |
+| `io.vidocq.jakartaee.kerckhoffs.foy` | `kerckhoffs-foy` | Adapter from the neutral Foy hook (§3) to the two modules above. Depends on Foy, never the reverse | K2 |
 | (tests) | `kerckhoffs-it-other-containers` | Open Liberty WAR with the exact exclusions of the Reference "Deploying on an application server" block | K6 |
 | (tests) | `kerckhoffs-tck` | Runner of the official TCK, `tck` profile, unpublished | scaffolded empty |
 
@@ -236,7 +236,7 @@ container and on the assembled runtime, `app-mem-policy*` (Jakarta Authorization
 
 1. **§3: option A'**: Authentication 3.1 and Authorization 3.0 are modules of this repository, on top of a neutral Foy hook; dependencies go one way, Kerckhoffs → Foy.
 2. **Extension aggregator**: `vidocq-runtime-extensions/*-jakartaee-web` (Security is a Web Profile 11 spec), next to Ibarra, Peano and Bodoni.
-3. **Foy adapter**: `kerckhoffs-foy` (`io.vidocq.kerckhoffs.foy`), an engine adapter like `cassini-chappe`.
+3. **Foy adapter**: `kerckhoffs-foy` (`io.vidocq.jakartaee.kerckhoffs.foy`), an engine adapter like `cassini-chappe`.
 4. **Release line**: one version for Security, Authentication and Authorization (`0.x`, then one line).
 5. **Jakarta Security 5.0** (Jakarta EE 12, milestones only): decided after 4.0 has a solid TCK baseline. Nothing is planned for it now.
 

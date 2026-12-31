@@ -19,12 +19,12 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Headers;
-import io.vidocq.chappe.api.HttpMethod;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Headers;
+import io.vidocq.transport.chappe.api.HttpMethod;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.StatusCode;
 import io.vidocq.runtime.spi.devconsole.PanelLanguage;
 
 import java.util.List;

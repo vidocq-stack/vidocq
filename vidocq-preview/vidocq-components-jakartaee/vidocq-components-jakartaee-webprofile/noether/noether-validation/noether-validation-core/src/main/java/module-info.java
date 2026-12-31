@@ -22,12 +22,12 @@
  * {@link java.util.ServiceLoader}; the validation engine itself is built milestone by milestone
  * (see {@code ROADMAP.md}).
  */
-module io.vidocq.noether.validation.core {
+module io.vidocq.jakartaee.noether.validation.core {
     requires transitive jakarta.validation;
     requires java.xml;
 
-    exports io.vidocq.noether.validation.core;
+    exports io.vidocq.jakartaee.noether.validation.core;
 
     provides jakarta.validation.spi.ValidationProvider
-        with io.vidocq.noether.validation.core.NoetherValidationProvider;
+        with io.vidocq.jakartaee.noether.validation.core.NoetherValidationProvider;
 }

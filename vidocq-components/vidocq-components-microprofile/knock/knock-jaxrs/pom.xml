@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,7 +16,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-cdi-vauban</artifactId>
         </dependency>
         <!-- Jakarta REST API only - implementation provided by Cassini at runtime -->
@@ -45,26 +45,26 @@
              carries the pre-generated adapter but does not pull Cassini at runtime (requires static in
              module-info), so knock-jaxrs stays runtime-agnostic. -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
             <version>${cassini.version}</version>
             <scope>provided</scope>
         </dependency>
         <!-- Runtime for integration tests: Cassini + Weld -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Runtime dependency, under any CDI container: the Vauban build weaves a
-             `protected <init>(io.vidocq.vauban.api.ProxyLink)` entry constructor into every
+             `protected <init>(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into every
              normal-scoped bean, so the bean class cannot be loaded without this jar — Weld, for one,
              then skips the bean silently (WELD-000119). API types only, no code runs outside Vauban
              (vidocq-workspace#15, knock-it-weld). The Jakarta CDI APIs it declares are excluded: like
              every Jakarta API here they come from the container (`provided`), and a CDI 4.0 server
              (Open Liberty, MicroProfile 7) must not find CDI 4.1 API jars in the application. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <exclusions>
                 <exclusion>
@@ -78,12 +78,12 @@
             </exclusions>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -104,7 +104,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -113,7 +113,7 @@
                              finds the pre-generated adapter — no runtime adapter generation, no opens,
                              and no build-time repackaging needed by the consuming app. -->
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${cassini.version}</version>
                         </path>
@@ -139,14 +139,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${cassini.version}</version>
                         <type>pom</type>

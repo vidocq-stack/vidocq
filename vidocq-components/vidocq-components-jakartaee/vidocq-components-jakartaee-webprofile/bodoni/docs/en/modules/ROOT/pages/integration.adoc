@@ -65,7 +65,7 @@ It writes the dependency in the `pom.xml`:
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-bodoni-jstl-extension</artifactId>
 </dependency>
 ----
@@ -74,10 +74,10 @@ and these lines in `module-info.java`:
 
 [source,java]
 ----
-requires io.vidocq.runtime.extensions.jakartaee.web.bodoni;
-requires io.vidocq.bodoni.core;  // the tags the compiled pages call
-requires io.vidocq.ibarra.api;
-requires io.vidocq.peano.api;
+requires io.vidocq.runtime.extensions.jakartaee.bodoni;
+requires io.vidocq.jakartaee.bodoni.core;  // the tags the compiled pages call
+requires io.vidocq.jakartaee.ibarra.api;
+requires io.vidocq.jakartaee.peano.api;
 ----
 
 The extension brings the Pages extension, the Servlet extension and the Expression Language extension: you declare this one only. One exception: a page that reads a CDI bean, `<c:forEach items="${cart.items}" ...>`, also needs `vidocq extension add el-peano`. Without it the request is a `500`: xref:{page-component-version}@ibarra::vidocq-extension.adoc#cdi-beans[CDI beans in a page].
@@ -102,7 +102,7 @@ Start from the project of xref:{page-component-version}@ibarra::getting-started.
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.bodoni</groupId>
+    <groupId>io.vidocq.jakartaee.bodoni</groupId>
     <artifactId>bodoni-core</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -112,7 +112,7 @@ and to its `module-info.java`:
 
 [source,java]
 ----
-requires io.vidocq.bodoni.core;     // the tags the pages call
+requires io.vidocq.jakartaee.bodoni.core;     // the tags the pages call
 ----
 
 With the page of xref:getting-started.adoc#first-page[Getting started] in `src/main/webapp/names.jsp`:
@@ -128,7 +128,7 @@ $ curl http://localhost:8080/names.jsp
 </ul>
 ----
 
-NOTE: With `-Dpeano.reflection=deny`, the same page is a `500` and the log says `Reflection fallback denied for jakarta.servlet.jsp.jstl.core.LoopTagSupport$1Status`. Add `io.vidocq.bodoni:bodoni-peano` too: xref:reference.adoc#bod-001[why]. Vidocq's extension brings it.
+NOTE: With `-Dpeano.reflection=deny`, the same page is a `500` and the log says `Reflection fallback denied for jakarta.servlet.jsp.jstl.core.LoopTagSupport$1Status`. Add `io.vidocq.jakartaee.bodoni:bodoni-peano` too: xref:reference.adoc#bod-001[why]. Vidocq's extension brings it.
 
 [#tomcat]
 == Tomcat
@@ -141,7 +141,7 @@ Tomcat has a Pages engine and no tags. One dependency in the WAR:
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.bodoni</groupId>
+        <groupId>io.vidocq.jakartaee.bodoni</groupId>
         <artifactId>bodoni-core</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -170,7 +170,7 @@ The same WAR, without the JSTL API, which Liberty has:
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.bodoni</groupId>
+    <groupId>io.vidocq.jakartaee.bodoni</groupId>
     <artifactId>bodoni-core</artifactId>
     <version>{project-version}</version>
     <exclusions>

@@ -18,10 +18,10 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** Public contracts for application-owned accessor tables and compiled value expressions. */
-module io.vidocq.peano.api {
+module io.vidocq.jakartaee.peano.api {
     requires transitive jakarta.el;
-    exports io.vidocq.peano.spi;
-    exports io.vidocq.peano.annotation;
-    uses io.vidocq.peano.spi.AccessorProvider;
+    exports io.vidocq.jakartaee.peano.spi;
+    exports io.vidocq.jakartaee.peano.annotation;
+    uses io.vidocq.jakartaee.peano.spi.AccessorProvider;
 }
 

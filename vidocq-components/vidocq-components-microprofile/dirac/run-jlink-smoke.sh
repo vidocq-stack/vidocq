@@ -34,7 +34,7 @@ rm -rf "$output_dir"
 echo "==> M9 smoke: jlink attempt"
 jlink \
   --module-path "$JAVA_HOME/jmods:$module_path" \
-  --add-modules io.vidocq.dirac.core \
+  --add-modules io.vidocq.microprofile.dirac.core \
   --output "$output_dir" \
   >"$repo_root/target/jlink-smoke.out" 2>&1
 

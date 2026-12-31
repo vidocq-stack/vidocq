@@ -20,14 +20,14 @@
 /**
  * Pure JWT validation engine (no CDI, no JAX-RS).
  *
- * <p>{@code io.vidocq.cervantes.internal} is exported in a qualified way to
- * {@code io.vidocq.cervantes.cdi.vauban} and {@code io.vidocq.cervantes.jaxrs}.</p>
+ * <p>{@code io.vidocq.microprofile.cervantes.internal} is exported in a qualified way to
+ * {@code io.vidocq.microprofile.cervantes.cdi.vauban} and {@code io.vidocq.microprofile.cervantes.jaxrs}.</p>
  */
-module io.vidocq.cervantes.core {
-    requires transitive io.vidocq.cervantes.api;
-    requires io.vidocq.champollion.api; // jakarta.json (transitive)
+module io.vidocq.microprofile.cervantes.core {
+    requires transitive io.vidocq.microprofile.cervantes.api;
+    requires io.vidocq.jakartaee.champollion.api; // jakarta.json (transitive)
     requires java.net.http;             // remote JWKS fetch
 
     //Internal implementation consumed by CDI (M3) and JAX-RS (M4).
-    exports io.vidocq.cervantes.internal to io.vidocq.cervantes.cdi.vauban;
+    exports io.vidocq.microprofile.cervantes.internal to io.vidocq.microprofile.cervantes.cdi.vauban;
 }

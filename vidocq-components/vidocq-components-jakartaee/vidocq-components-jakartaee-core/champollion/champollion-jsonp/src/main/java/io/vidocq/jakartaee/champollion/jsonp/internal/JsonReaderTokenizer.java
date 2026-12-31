@@ -1,0 +1,373 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.jakartaee.champollion.jsonp.internal;
+
+import jakarta.json.JsonException;
+import jakarta.json.stream.JsonParsingException;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.math.BigDecimal;
+
+/**
+ * RFC 8259 JSON tokenizer that reads a {@link Reader} through a pre-allocated
+ * {@code char[BUF_SIZE]} buffer (P1).
+ *
+ * <p>P10.2 — {@link #next()} and all helpers ({@code skipWhitespace},
+ * {@code readKeyword}, {@code readString}, {@code readEscape},
+ * {@code readNumber}…) are duplicated locally (not in the abstract parent) so
+ * calls to {@link #read()}/{@link #peekRead()} remain <em>statically resolved</em>
+ * in the same final class, and therefore HotSpot-inlineable without virtual
+ * dispatch.</p>
+ *
+ * <p>P12 — lazy pending value: scalar scans record a {@code buf} range (fast
+ * path) or accumulate into the scratch (escapes / boundary crossings) instead
+ * of materializing a String. {@link #refill()} <em>promotes</em> a live
+ * un-materialized range into the scratch before clobbering {@code buf}, so the
+ * pending value survives separator/keyword/whitespace scans across buffer
+ * boundaries (the parser's look-ahead case). See the contract on
+ * {@link JsonTokenizer}.</p>
+ */
+// java:S3776 on skipWhitespace (P11) and readString (P11/P12): hand-tuned in-buffer scans on the hot path of every read, with position tracking inlined and the string range recorded without allocation; a split needs a JMH run recorded in BENCH.md
+@SuppressWarnings("java:S3776")
+public final class JsonReaderTokenizer extends JsonTokenizer {
+
+    /** Size of the read {@code char[]} buffer. */
+    public static final int BUF_SIZE = 512;
+
+    /** The result of a number scan that reached the end of the buffer, where the literal may go on. */
+    private static final int SPANS_BUFFER = -2;
+
+    private final Reader reader;
+    private final char[] buf = new char[BUF_SIZE];
+    private int bufPos = 0;
+    private int bufEnd = 0;
+    private boolean eof = false;
+
+    public JsonReaderTokenizer(Reader reader) {
+        if (reader == null) throw new IllegalArgumentException("reader is null");
+        this.reader = reader;
+    }
+
+    @Override
+    void close() {
+        try {
+            reader.close();
+        } catch (IOException e) {
+            throw new JsonException("I/O error closing reader", e);
+        }
+    }
+
+    @Override
+    protected char rangeChar(int i) {
+        return buf[valStart + i];
+    }
+
+    @Override
+    protected String materializeRange() {
+        return new String(buf, valStart, valLen);
+    }
+
+    @Override
+    protected BigDecimal rangeBigDecimal() {
+        return new BigDecimal(buf, valStart, valLen);
+    }
+
+    @Override
+    int read() {
+        if (peek != NO_PEEK) {
+            int c = peek;
+            peek = NO_PEEK;
+            track(c);
+            return c;
+        }
+        if (bufPos >= bufEnd) {
+            if (eof) return -1;
+            refill();
+            if (bufEnd == 0) return -1;
+        }
+        int c = buf[bufPos++];
+        track(c);
+        return c;
+    }
+
+    @Override
+    int peekRead() {
+        if (peek != NO_PEEK) return peek;
+        if (bufPos >= bufEnd) {
+            if (eof) return -1;
+            refill();
+            if (bufEnd == 0) { peek = -1; return -1; }
+        }
+        peek = buf[bufPos++];
+        return peek;
+    }
+
+    private void refill() {
+        // P12 — promote a live un-materialized pending range into the scratch
+        // before the buffer content is overwritten. Never fires during a
+        // slow-path scalar scan (those run in scratch mode already).
+        if (valStart >= 0 && !valScratch && valMaterialized == null) {
+            buffer.setLength(0);
+            buffer.append(buf, valStart, valLen);
+            valStart = -1;
+            valScratch = true;
+        }
+        try {
+            int n = reader.read(buf, 0, BUF_SIZE);
+            if (n <= 0) { eof = true; bufEnd = 0; bufPos = 0; }
+            else { bufEnd = n; bufPos = 0; }
+        } catch (IOException e) {
+            throw new JsonException("I/O error reading JSON", e);
+        }
+    }
+
+    @Override
+    public JsonToken next() {
+        int c = skipWhitespace();
+        return switch (c) {
+            case -1 -> JsonToken.EOF;
+            case '{' -> JsonToken.START_OBJECT;
+            case '}' -> JsonToken.END_OBJECT;
+            case '[' -> JsonToken.START_ARRAY;
+            case ']' -> JsonToken.END_ARRAY;
+            case ':' -> JsonToken.NAME_SEPARATOR;
+            case ',' -> JsonToken.VALUE_SEPARATOR;
+            case '"' -> readString();
+            case 't' -> readKeyword("true", JsonToken.TRUE);
+            case 'f' -> readKeyword("false", JsonToken.FALSE);
+            case 'n' -> readKeyword("null", JsonToken.NULL);
+            default -> {
+                if (c == '-' || (c >= '0' && c <= '9')) {
+                    yield readNumber(c);
+                }
+                throw error("Unexpected character: " + describe(c));
+            }
+        };
+    }
+
+    /**
+     * P11 — in-buffer scan: whitespace is consumed directly from {@code buf}
+     * in a tight loop with inlined position tracking, instead of one
+     * {@code read()} call (peek check + bounds check + {@code track()}) per
+     * character. The pending peek slot is honoured on entry.
+     */
+    private int skipWhitespace() {
+        if (peek != NO_PEEK) {
+            int c = consumePeek();
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return c;
+        }
+        while (true) {
+            while (bufPos < bufEnd) { // NOSONAR java:S135 - the newline and blank cases continue the in-buffer scan; a flag would slow this hot loop (P11)
+                char ch = buf[bufPos++];
+                offset++;
+                if (ch == '\n') {
+                    line++;
+                    column = 0;
+                    continue;
+                }
+                column++;
+                if (ch == ' ' || ch == '\t' || ch == '\r') continue;
+                return ch;
+            }
+            if (eof) return -1;
+            refill();
+            if (bufEnd == 0) return -1;
+        }
+    }
+
+    private JsonToken readKeyword(String expected, JsonToken token) {
+        for (int i = 1; i < expected.length(); i++) {
+            int c = read();
+            if (c != expected.charAt(i)) {
+                throw error("Expected '" + expected + "', mismatch at character " + (i + 1));
+            }
+        }
+        return token;
+    }
+
+    /**
+     * P11/P12 — in-buffer fast path: scans {@code buf} directly until the
+     * closing quote. When the whole string sits in the current buffer with no
+     * escape, the value is recorded as a buffer <em>range</em> — zero
+     * allocation until {@code currentString()} is actually called. Position
+     * tracking is bulk-applied: a JSON string cannot contain a raw newline
+     * (control characters are rejected), so {@code column}/{@code offset}
+     * advance by the scanned length exactly. Escapes and buffer-boundary
+     * crossings fall back to the per-char loop below, accumulating in the
+     * scratch.
+     */
+    private JsonToken readString() {
+        // Fast path requires direct buffer indexing: a pending peek (only set
+        // by number scanning, never active here after next()'s read()) or an
+        // exhausted buffer goes straight to the slow loop.
+        if (peek == NO_PEEK) {
+            int start = bufPos;
+            int p = start;
+            int end = bufEnd;
+            char[] b = buf;
+            while (p < end) {
+                char ch = b[p];
+                if (ch == '"') {
+                    int consumed = p - start + 1;
+                    offset += consumed;
+                    column += consumed;
+                    bufPos = p + 1;
+                    valueRange(start, p - start);
+                    return JsonToken.STRING;
+                }
+                if (ch == '\\' || ch < 0x20) break;
+                p++;
+            }
+            // Slow path: keep the already-scanned clean prefix.
+            valueScratchStart();
+            buffer.append(b, start, p - start);
+            offset += p - start;
+            column += p - start;
+            bufPos = p;
+        } else {
+            valueScratchStart();
+        }
+        while (true) {
+            int c = read();
+            if (c == -1) throw error("Unterminated string literal");
+            if (c == '"') {
+                valueScratchEnd();
+                return JsonToken.STRING;
+            }
+            if (c == '\\') { buffer.append(readEscape()); continue; }
+            if (c < 0x20) {
+                throw error("Unescaped control character U+" + String.format("%04X", c) + " in string");
+            }
+            buffer.append((char) c);
+        }
+    }
+
+    private char readEscape() {
+        int c = read();
+        return switch (c) {
+            case '"' -> '"';
+            case '\\' -> '\\';
+            case '/' -> '/';
+            case 'b' -> '\b';
+            case 'f' -> '\f';
+            case 'n' -> '\n';
+            case 'r' -> '\r';
+            case 't' -> '\t';
+            case 'u' -> readUnicodeEscape();
+            case -1 -> throw error("Unterminated escape sequence");
+            default -> throw error("Invalid escape character: " + describe(c));
+        };
+    }
+
+    private char readUnicodeEscape() {
+        int code = 0;
+        for (int i = 0; i < 4; i++) {
+            int c = read();
+            if (c == -1) throw error("Unterminated unicode escape");
+            int d = hexDigit(c);
+            if (d < 0) throw error("Invalid hex digit in unicode escape: " + describe(c));
+            code = (code << 4) | d;
+        }
+        return (char) code;
+    }
+
+    /**
+     * P11/P12/P13 — in-buffer fast path: when the whole literal lies in the
+     * current buffer (its terminator included), the literal is scanned by
+     * RFC 8259 §6 grammar phases (int / frac / exp) in a SINGLE pass and
+     * recorded as a buffer range; no String until a number accessor is
+     * actually called. Buffer boundaries (any phase hitting {@code bufEnd},
+     * and the rare pending-peek case) fall back to {@link #accumulateNumber},
+     * which also owns the precise error messages for literals spanning a
+     * refill.
+     */
+    private JsonToken readNumber(int first) {
+        // 'first' always comes from this buffer when no refill intervened:
+        // both the direct read and the peek path took it at buf[bufPos-1].
+        if (peek == NO_PEEK && bufPos > 0 && buf[bufPos - 1] == first) {
+            int start = bufPos - 1;
+            int end = scanNumber(first);
+            if (end == INVALID_NUMBER) throw invalidNumber(start);
+            if (end != SPANS_BUFFER) {
+                numberRange(start, end, bufPos);
+                bufPos = end;
+                return JsonToken.NUMBER;
+            }
+        }
+        return accumulateNumber(first);
+    }
+
+    /**
+     * Scans the literal whose first character, {@code first}, stands just before {@code bufPos}. Returns the index
+     * of the character that ends it, {@link #INVALID_NUMBER}, or {@link #SPANS_BUFFER}.
+     */
+    private int scanNumber(int first) {
+        int q = exponentEnd(fractionEnd(integerEnd(first, bufPos)));
+        if (q < 0) return q;
+        if (q >= bufEnd) return SPANS_BUFFER; // terminator unknown
+        // The grammar is complete: one more number character makes the whole run invalid ("01", "1.2.3").
+        return isNumberChar(buf[q]) ? INVALID_NUMBER : q;
+    }
+
+    // Each phase takes the index it starts at and returns the one that follows it, or a negative scan result,
+    // which the next phases hand on.
+
+    private int integerEnd(int first, int q) {
+        if (first == '0') return q;
+        if (first != '-') return digitsEnd(q);
+        if (q < bufEnd && buf[q] == '0') return q + 1;
+        return requiredDigitsEnd(q);
+    }
+
+    private int fractionEnd(int q) {
+        if (q < 0 || q >= bufEnd || buf[q] != '.') return q;
+        return requiredDigitsEnd(q + 1);
+    }
+
+    private int exponentEnd(int q) {
+        if (q < 0 || q >= bufEnd || (buf[q] != 'e' && buf[q] != 'E')) return q;
+        int digits = q + 1;
+        if (digits < bufEnd && (buf[digits] == '+' || buf[digits] == '-')) digits++;
+        return requiredDigitsEnd(digits);
+    }
+
+    private int requiredDigitsEnd(int q) {
+        if (q >= bufEnd) return SPANS_BUFFER;
+        return isDigit(buf[q]) ? digitsEnd(q + 1) : INVALID_NUMBER;
+    }
+
+    private int digitsEnd(int from) {
+        char[] b = buf;
+        int end = bufEnd;
+        int q = from;
+        while (q < end && isDigit(b[q])) q++;
+        return q;
+    }
+
+    /** The error of an invalid literal starting at {@code start}, quoting its run of number characters. */
+    private JsonParsingException invalidNumber(int start) {
+        int end = start + 1;
+        while (end < bufEnd && isNumberChar(buf[end])) end++;
+        checkNumberLength(end - start); // the message quotes the run
+        return error("Invalid JSON number: " + new String(buf, start, end - start));
+    }
+
+}

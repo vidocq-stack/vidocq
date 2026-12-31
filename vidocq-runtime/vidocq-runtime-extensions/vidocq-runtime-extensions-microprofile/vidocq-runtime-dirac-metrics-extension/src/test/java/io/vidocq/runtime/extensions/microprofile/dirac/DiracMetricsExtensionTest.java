@@ -19,10 +19,10 @@
  */
 package io.vidocq.runtime.extensions.microprofile.dirac;
 
-import io.vidocq.dirac.cdi.internal.MetricRegistryProducerBean;
+import io.vidocq.microprofile.dirac.cdi.internal.MetricRegistryProducerBean;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import org.junit.jupiter.api.AfterEach;

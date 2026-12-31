@@ -33,7 +33,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.heisenberg</groupId>
+        <groupId>io.vidocq.microprofile.heisenberg</groupId>
         <artifactId>heisenberg-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -92,15 +92,15 @@
     <dependencies>
         <!-- Heisenberg (managed by heisenberg-parent at ${project.version}) -->
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-cdi-vauban</artifactId>
         </dependency>
 
@@ -112,13 +112,13 @@
 
         <!-- Vauban CDI container -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 
         <!-- Ravel Config -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
         </dependency>
 
@@ -202,7 +202,7 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testExcludes>
-                                <exclude>io/vidocq/heisenberg/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/heisenberg/tck/arquillian/**</exclude>
                             </testExcludes>
                         </configuration>
                     </plugin>
@@ -212,7 +212,7 @@
                         <configuration>
                             <useModulePath>false</useModulePath>
                             <excludes>
-                                <exclude>io/vidocq/heisenberg/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/heisenberg/tck/arquillian/**</exclude>
                             </excludes>
                         </configuration>
                     </plugin>
@@ -287,14 +287,14 @@
                 </dependency>
 
                 <dependency>
-                    <groupId>io.vidocq.dirac</groupId>
+                    <groupId>io.vidocq.microprofile.dirac</groupId>
                     <artifactId>dirac-cdi-vauban</artifactId>
                     <version>0.6.0-SNAPSHOT</version>
                     <scope>test</scope>
                 </dependency>
 
                 <dependency>
-                    <groupId>io.vidocq.humboldt</groupId>
+                    <groupId>io.vidocq.microprofile.humboldt</groupId>
                     <artifactId>humboldt-cdi</artifactId>
                     <version>${humboldt.version}</version>
                     <scope>test</scope>

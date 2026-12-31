@@ -12,7 +12,7 @@
         <relativePath>../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-parent</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -86,7 +86,7 @@
             `smoke` profile is activeByDefault. `-Ptck` alone would therefore pass on a subset while
             reporting success — the vacuous gate this campaign exists to remove.
 
-            This became possible only once knock-tck stopped depending on io.vidocq.cassini:
+            This became possible only once knock-tck stopped depending on io.vidocq.jakartaee.cassini:
             cassini-tck, which is published nowhere, and took the harness from the published
             cassini-testing instead (Vidocq/cassini#36). Measured against a clean local repository,
             the state of a CI runner, the suite previously failed in one second on an unresolvable
@@ -129,7 +129,7 @@
         <dependencies>
             <!-- MicroProfile Health API (Vidocq fork with module-info) -->
             <dependency>
-                <groupId>io.vidocq.knock</groupId>
+                <groupId>io.vidocq.microprofile.knock</groupId>
                 <artifactId>knock-mp-health-api</artifactId>
                 <version>${microprofile.health.api.version}</version>
             </dependency>
@@ -168,44 +168,44 @@
             <!-- Runtime implementations (Vidocq) - versions via properties so
                  the cross-repo PR mechanism can override them. -->
             <dependency>
-                <groupId>io.vidocq.champollion</groupId>
+                <groupId>io.vidocq.jakartaee.champollion</groupId>
                 <artifactId>champollion-jsonp</artifactId>
                 <version>${champollion.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.cassini</groupId>
+                <groupId>io.vidocq.jakartaee.cassini</groupId>
                 <artifactId>cassini-core</artifactId>
                 <version>${cassini.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-api</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-core</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-classloader-spi</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
 
             <!-- Internal Knock modules -->
             <dependency>
-                <groupId>io.vidocq.knock</groupId>
+                <groupId>io.vidocq.microprofile.knock</groupId>
                 <artifactId>knock-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.knock</groupId>
+                <groupId>io.vidocq.microprofile.knock</groupId>
                 <artifactId>knock-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.knock</groupId>
+                <groupId>io.vidocq.microprofile.knock</groupId>
                 <artifactId>knock-cdi-vauban</artifactId>
                 <version>${project.version}</version>
             </dependency>

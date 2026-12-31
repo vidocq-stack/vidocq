@@ -17,7 +17,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cervantes</groupId>
+        <groupId>io.vidocq.microprofile.cervantes</groupId>
         <artifactId>cervantes-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
@@ -53,82 +53,82 @@
     <dependencies>
         <!-- Cervantes implementation modules -->
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-mp-jwt-api</artifactId>
             <version>${cervantes.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-api</artifactId>
             <version>${cervantes.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-core</artifactId>
             <version>${cervantes.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-cdi-vauban</artifactId>
             <version>${cervantes.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-jaxrs</artifactId>
             <version>${cervantes.version}</version>
         </dependency>
 
         <!-- Cassini (JAX-RS runtime) -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <!-- cassini-cdi-vauban: VaubanBeanProvider + VaubanRequestScopeFilter (request scope per HTTP request) -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi-vauban</artifactId>
             <version>${cassini.version}</version>
         </dependency>
 
         <!-- Chappe HTTP server -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
             <version>${chappe.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${chappe.version}</version>
         </dependency>
 
         <!-- Vauban CDI -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
         </dependency>
 
         <!-- Ravel MP Config -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <version>${ravel.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
             <version>${ravel.version}</version>
         </dependency>
         <!-- ravel-cdi-vauban: ConfigCdiExtension (BCE @ConfigProperty producers for CDI injection) -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
             <version>${ravel.version}</version>
         </dependency>
@@ -136,12 +136,12 @@
         <!-- Champollion JSON-P, and JSON-B for the TCK's JAX-RS endpoints: cassini-core depends
              on the JSON-B API only (vidocq-workspace#17), so the runner picks the implementation. -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <version>${champollion.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>${champollion.version}</version>
         </dependency>
@@ -233,7 +233,7 @@
                         <artifactId>maven-compiler-plugin</artifactId>
                         <configuration>
                             <testExcludes>
-                                <exclude>io/vidocq/cervantes/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/cervantes/tck/arquillian/**</exclude>
                             </testExcludes>
                         </configuration>
                     </plugin>
@@ -243,7 +243,7 @@
                         <configuration>
                             <useModulePath>false</useModulePath>
                             <excludes>
-                                <exclude>io/vidocq/cervantes/tck/arquillian/**</exclude>
+                                <exclude>io/vidocq/microprofile/cervantes/tck/arquillian/**</exclude>
                             </excludes>
                         </configuration>
                     </plugin>

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,7 +16,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
         </dependency>
         <dependency>
@@ -37,7 +37,7 @@
         <!-- Compile-only (optional at runtime): supplies the VaubanComponentProvider service type
              named in module-info `provides`. Non-transitive; absent under non-Vauban containers. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
             <scope>provided</scope>
@@ -48,13 +48,13 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>
@@ -69,7 +69,7 @@
                 the main compile it generates _ClientProxy/_Factory, META-INF/vauban-beans.list
                 (runtime discovery on the module path), and one _VaubanComponents per package
                 (in-module instantiation / field-injection / producer & observer invocation, no
-                `opens … to io.vidocq.vauban.core`). Build-time only: adds no compile/runtime
+                `opens … to io.vidocq.jakartaee.vauban.core`). Build-time only: adds no compile/runtime
                 dependency on Vauban, and the output stays inert for a standard CDI container (Weld).
             -->
             <plugin>
@@ -79,7 +79,7 @@
                     <!-- Vauban APT processes this module's own beans at compile time. -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -100,7 +100,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
@@ -119,8 +119,8 @@
                          vauban-core. -->
                     <argLine>
                         @{argLine}
-                        --add-opens io.vidocq.ravel.cdi.vauban/io.vidocq.ravel.cdi=io.vidocq.vauban.core
-                        --add-reads io.vidocq.ravel.cdi.vauban=io.vidocq.vauban.core
+                        --add-opens io.vidocq.microprofile.ravel.cdi.vauban/io.vidocq.microprofile.ravel.cdi=io.vidocq.jakartaee.vauban.core
+                        --add-reads io.vidocq.microprofile.ravel.cdi.vauban=io.vidocq.jakartaee.vauban.core
                     </argLine>
                 </configuration>
             </plugin>

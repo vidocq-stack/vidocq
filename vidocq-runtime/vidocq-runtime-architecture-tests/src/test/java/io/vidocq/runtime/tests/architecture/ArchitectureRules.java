@@ -74,13 +74,13 @@ final class ArchitectureRules {
             new String[] {CORE},
             Packages.of(
                     Jdk.RUNTIME,
-                    "io.vidocq.vauban..",
+                    "io.vidocq.jakartaee.vauban..",
                     "jakarta.enterprise..",
                     "jakarta.inject..",
                     "jakarta.annotation..",
                     "io.vidocq.runtime.dev.agent..",
                     "org.eclipse.microprofile.config..",
-                    "io.vidocq.ravel.spi..",
+                    "io.vidocq.microprofile.ravel.spi..",
                     SPI,
                     CORE),
             "module-info.java of vidocq-runtime-core; CLAUDE.md, zero third-party runtime dependency in the core");
@@ -155,25 +155,25 @@ final class ArchitectureRules {
                     + " (com.sun.management, an optional JDK module)"),
             Map.entry("io.vidocq.runtime.extensions.microprofile.humboldt.HumboldtExtension", OPTIONAL_CLASS
                     + ": MicroProfile Config, read by reflection when it is on the module path"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.RepositoryReader", CONTAINER_TYPES),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.CatalogueBuilder", CONTAINER_TYPES),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.TypeNames", TYPE_CURRENCY),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.RepositoryActions",
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.RepositoryReader", CONTAINER_TYPES),
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.CatalogueBuilder", CONTAINER_TYPES),
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.TypeNames", TYPE_CURRENCY),
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.dev.RepositoryActions",
                     "dev console only: runs the methods of a repository the page names"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.RepositoryMethods",
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.dev.RepositoryMethods",
                     "dev console only: lists the methods of a repository the page offers"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.ResultJson",
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.dev.ResultJson",
                     "dev console only: prints a result array"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.Signature",
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.dev.Signature",
                     "dev console only: describes a repository method's parameters"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.WriteKinds",
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.dev.WriteKinds",
                     "dev console only: tells which repository methods write"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.web.mansart.data.dev.CatalogueLivePanel",
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.mansart.data.dev.CatalogueLivePanel",
                     "dev console only: carries java.lang.reflect.Method to run a repository action"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.core.cassini.ApplicationPaths", "reads @ApplicationPath"
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.cassini.ApplicationPaths", "reads @ApplicationPath"
                     + " off an Application bean, the source for classes compiled without cassini-processor"
                     + " (Vidocq/vidocq#219)"),
-            Map.entry("io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMount", "reads the annotations of the"
+            Map.entry("io.vidocq.runtime.extensions.jakartaee.cassini.live.RestMount", "reads the annotations of the"
                     + " mounted resource classes to describe them in the startup report and the dev console"));
 
     static final ArchRule NO_REFLECTION = VidocqArchRules.noReflection(

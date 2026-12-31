@@ -78,12 +78,12 @@ was not bundled in the TCK ShrinkWrap archives and even if it had been, Weld onl
 
 - `ConfigCdiExtension` adds a `@Synthesis` phase that registers, for each `@ConfigProperty` IP type
   collected during `@Registration`, a `SyntheticBean` with the creator
-  `ConfigPropertySyntheticCreator` (see `ravel-cdi-vauban/src/main/java/io/vidocq/ravel/cdi`).
+  `ConfigPropertySyntheticCreator` (see `ravel-cdi-vauban/src/main/java/io/vidocq/microprofile/ravel/cdi`).
 - A synthetic `Config @Default` bean is also registered for `@Inject Config` in the TCK
   (the ShrinkWrap archive does not bundle `RavelConfigProducer`).
 - Primitive types are auto-boxed (`int → Integer`, etc.) to avoid `WELD-001409`.
 - `@ConfigProperty` resolution was extracted into `RavelConfigPropertyResolver`
-  (package `io.vidocq.ravel.cdi.internal`) consumed by both the legacy producer and the
+  (package `io.vidocq.microprofile.ravel.cdi.internal`) consumed by both the legacy producer and the
   synthetic creator.
 - Specific support for `ConfigValue`, `OptionalInt/Long/Double`, `Optional<T>`, `Provider<T>`,
   `Supplier<T>`.

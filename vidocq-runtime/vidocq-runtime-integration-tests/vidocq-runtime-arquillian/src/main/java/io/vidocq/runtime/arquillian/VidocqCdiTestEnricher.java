@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.arquillian;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.inject.Inject;
 import jakarta.inject.Qualifier;
 import org.jboss.arquillian.test.spi.TestEnricher;

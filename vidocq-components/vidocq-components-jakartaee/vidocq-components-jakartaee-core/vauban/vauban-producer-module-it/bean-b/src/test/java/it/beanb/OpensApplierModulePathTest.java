@@ -19,7 +19,7 @@
  */
 package it.beanb;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import it.liba.Gadget;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.MethodOrderer;
@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /**
  * Stage 3b (issue #42): an ineligible produced type ({@code it.liba.Gadget} has a package-private
  * method) cannot get a build-time proxy, so it falls back to runtime generation, which needs
- * {@code opens it.liba to io.vidocq.vauban.core}. The container can open it at boot
+ * {@code opens it.liba to io.vidocq.jakartaee.vauban.core}. The container can open it at boot
  * ({@code OpensApplier} + {@code Instrumentation.redefineModule}), driven by the APT-written
  * {@code META-INF/vauban/required-opens.list} — resolving on the MODULE PATH with no hand-written
  * {@code --add-opens} and no jar rewrite.
@@ -50,7 +50,7 @@ class OpensApplierModulePathTest {
 
     /**
      * The opt-in switch, spelled exactly as a user would on the command line. Referenced as a
-     * literal rather than through the constant because {@code io.vidocq.vauban.core.opens} is not
+     * literal rather than through the constant because {@code io.vidocq.jakartaee.vauban.core.opens} is not
      * an exported package — and a test is not a reason to widen a module's API.
      */
     private static final String AUTO_OPEN = "vauban.opens.auto";

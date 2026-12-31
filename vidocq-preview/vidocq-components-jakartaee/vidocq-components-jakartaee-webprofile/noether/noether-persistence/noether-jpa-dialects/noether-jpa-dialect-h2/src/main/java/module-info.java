@@ -18,8 +18,8 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** The H2 dialect of Noether JPA, found with ServiceLoader. */
-module io.vidocq.noether.jpa.dialect.h2 {
-    requires io.vidocq.noether.jpa.dialect.spi;
+module io.vidocq.jakartaee.noether.jpa.dialect.h2 {
+    requires io.vidocq.jakartaee.noether.jpa.dialect.spi;
 
-    provides io.vidocq.noether.jpa.dialect.DialectFactory with io.vidocq.noether.jpa.dialect.h2.H2DialectFactory;
+    provides io.vidocq.jakartaee.noether.jpa.dialect.DialectFactory with io.vidocq.jakartaee.noether.jpa.dialect.h2.H2DialectFactory;
 }

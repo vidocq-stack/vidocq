@@ -432,17 +432,17 @@ class ProjectDoctorTest {
         Path project = create(dir, Set.of("rest-cassini"), false);
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
         String text = Files.readString(moduleInfo);
-        Files.writeString(moduleInfo, text.lines().filter(l -> !l.contains("io.vidocq.runtime.extensions.jakartaee.core.cassini"))
+        Files.writeString(moduleInfo, text.lines().filter(l -> !l.contains("io.vidocq.runtime.extensions.jakartaee.cassini"))
                 .collect(Collectors.joining("\n", "", "\n")));
 
         Diagnostic directives = check(project).get("Module directives");
         assertEquals(Diagnostic.Status.FAIL, directives.status());
-        assertTrue(directives.detail().contains("rest-cassini: requires io.vidocq.runtime.extensions.jakartaee.core.cassini"), directives.detail());
+        assertTrue(directives.detail().contains("rest-cassini: requires io.vidocq.runtime.extensions.jakartaee.cassini"), directives.detail());
         assertTrue(directives.fixable());
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
-        assertTrue(Files.readString(moduleInfo).contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"),
+        assertTrue(Files.readString(moduleInfo).contains("requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini"),
                 Files.readString(moduleInfo));
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }

@@ -22,9 +22,9 @@
  * static sites without an application-specific Java launcher. Configuration via in-house mini-YAML
  * and CLI flags. Zero dependencies outside the JDK.
  */
-module io.vidocq.chappe.cli {
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.chappe.core;
-    requires io.vidocq.chappe.files;
+module io.vidocq.transport.chappe.cli {
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.transport.chappe.core;
+    requires io.vidocq.transport.chappe.files;
     requires java.net.http;
 }

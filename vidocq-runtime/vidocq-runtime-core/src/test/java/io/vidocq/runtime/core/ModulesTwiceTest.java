@@ -72,7 +72,7 @@ class ModulesTwiceTest {
     @DisplayName("a test layer whose module the layer below holds records it twice, and the start says the test JVM")
     void aTestLayerOverTheModulePathIsReported() throws Exception {
         ModuleLayer resolved = resolvedProbe().getModule().getLayer();
-        var testLayer = io.vidocq.vauban.classloader.VaubanLayerFactory.createAppLayer(
+        var testLayer = io.vidocq.jakartaee.vauban.classloader.VaubanLayerFactory.createAppLayer(
                 List.of(dir.resolve("acme.app")), resolved, ClassLoader.getSystemClassLoader(),
                 VidocqAppLayer.pluginContext());
         ClassLoader before = Thread.currentThread().getContextClassLoader();
@@ -98,7 +98,7 @@ class ModulesTwiceTest {
     @DisplayName("a test layer over a layer without its module records nothing twice")
     void aTestLayerOverTheClassPathIsNotReported() throws Exception {
         resolvedProbe();
-        var testLayer = io.vidocq.vauban.classloader.VaubanLayerFactory.createAppLayer(
+        var testLayer = io.vidocq.jakartaee.vauban.classloader.VaubanLayerFactory.createAppLayer(
                 List.of(dir.resolve("acme.app")), ModuleLayer.boot(), ClassLoader.getSystemClassLoader(),
                 VidocqAppLayer.pluginContext());
         ClassLoader before = Thread.currentThread().getContextClassLoader();

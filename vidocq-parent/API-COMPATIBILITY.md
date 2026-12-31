@@ -122,7 +122,7 @@ The `japicmp:cmp` goal fails on the module, naming every incompatible element an
 ```
 [ERROR] Failed to execute goal com.github.siom79.japicmp:japicmp-maven-plugin:0.26.3:cmp (api-compatibility)
   on project vidocq-runtime-migration-extension: There is at least one incompatibility:
-  io.vidocq.runtime.extensions.essentials.migration.MigrationExtension.beforeStart(io.vidocq.vauban.core.container.VaubanContainerBuilder):METHOD_REMOVED,
+  io.vidocq.runtime.extensions.essentials.migration.MigrationExtension.beforeStart(io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder):METHOD_REMOVED,
   io.vidocq.runtime.extensions.essentials.migration.MigrationExtension.configure(io.vidocq.runtime.spi.VidocqConfiguration):METHOD_REMOVED
 ```
 
@@ -143,8 +143,8 @@ An incompatible change is allowed in 1.x for one of two reasons, nothing else.
 
    ```
    # element | reason | date (yyyy-MM-dd)
-   io.vidocq.foy.spi.cdi.BeanProvider | removed: forRemoval since 1.2.0 (#1234), 2.0 | 2027-03-01
-   io.vidocq.foy.spi.session.SessionStore#legacy(java.lang.String) | package-private since 1.3.0, never documented (#1301) | 2027-03-02
+   io.vidocq.jakartaee.foy.spi.cdi.BeanProvider | removed: forRemoval since 1.2.0 (#1234), 2.0 | 2027-03-01
+   io.vidocq.jakartaee.foy.spi.session.SessionStore#legacy(java.lang.String) | package-private since 1.3.0, never documented (#1301) | 2027-03-02
    ```
 
    - The element is what japicmp's `<exclude>` reads: `pkg.Class` (the class and its nested types), `pkg.Class$Nested`

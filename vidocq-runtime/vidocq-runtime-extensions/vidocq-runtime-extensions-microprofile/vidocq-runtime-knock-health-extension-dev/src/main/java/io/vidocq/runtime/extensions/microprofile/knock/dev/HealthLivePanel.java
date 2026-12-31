@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock.dev;
 
-import io.vidocq.knock.spi.HealthCheckRegistry;
+import io.vidocq.microprofile.knock.spi.HealthCheckRegistry;
 import io.vidocq.runtime.extensions.microprofile.knock.live.KnockLiveBean;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.devconsole.Chart;

@@ -81,8 +81,8 @@ public class Main {
     }
     static void check(boolean condition,String message) { if (!condition) throw new AssertionError(message); }
     public static void main(String[] args) throws Exception {
-        check(ModuleLayer.boot().findModule("io.vidocq.peano.core").isEmpty()
-                && ModuleLayer.boot().findModule("io.vidocq.peano.compiler").isEmpty(),"Build modules resolved");
+        check(ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.core").isEmpty()
+                && ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.compiler").isEmpty(),"Build modules resolved");
         var context=new Context();
         context.values.put("value",null);
         var root=new Root(Object.class);

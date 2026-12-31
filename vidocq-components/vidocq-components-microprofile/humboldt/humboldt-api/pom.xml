@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -28,14 +28,14 @@
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
                 <includes>
-                    <include>io/vidocq/humboldt/version.properties</include>
+                    <include>io/vidocq/microprofile/humboldt/version.properties</include>
                 </includes>
             </resource>
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>false</filtering>
                 <excludes>
-                    <exclude>io/vidocq/humboldt/version.properties</exclude>
+                    <exclude>io/vidocq/microprofile/humboldt/version.properties</exclude>
                 </excludes>
             </resource>
         </resources>

@@ -86,7 +86,7 @@ Stack assembled by the runner:
 | `grimm-core` + `grimm-cdi-vauban`
 
 | CDI container
-| Vauban (`io.vidocq.vauban.core`), embedded mode
+| Vauban (`io.vidocq.jakartaee.vauban.core`), embedded mode
 
 | Arquillian container
 | `GrimmDeployableContainer` — deploys the archive and boots the Vidocq runtime on it
@@ -98,7 +98,7 @@ Stack assembled by the runner:
 | `vidocq-runtime-ravel-config-extension` (MicroProfile Config)
 
 | HTTP transport
-| Chappe (`io.vidocq.chappe.http`) on a random port (`grimm.tck.port=0`)
+| Chappe (`io.vidocq.transport.chappe.http`) on a random port (`grimm.tck.port=0`)
 
 | Test framework
 | TestNG (upstream constraint — not JUnit)

@@ -38,10 +38,10 @@
  *       {@code CircuitBreakerConfig}, {@code BulkheadConfig} (records).</li>
  * </ul>
  */
-module io.vidocq.heisenberg.api {
+module io.vidocq.microprofile.heisenberg.api {
     requires transitive microprofile.fault.tolerance.api;
 
-    exports io.vidocq.heisenberg.api;
+    exports io.vidocq.microprofile.heisenberg.api;
     // Read by the companions the Heisenberg processor generates in application modules.
-    exports io.vidocq.heisenberg.spi.gen;
+    exports io.vidocq.microprofile.heisenberg.spi.gen;
 }

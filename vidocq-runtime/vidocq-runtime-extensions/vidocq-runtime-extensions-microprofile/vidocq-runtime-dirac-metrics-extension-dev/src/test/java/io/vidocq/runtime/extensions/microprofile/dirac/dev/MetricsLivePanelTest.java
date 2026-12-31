@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.microprofile.dirac.dev;
 
-import io.vidocq.dirac.cdi.internal.MetricRegistryProducerBean;
+import io.vidocq.microprofile.dirac.cdi.internal.MetricRegistryProducerBean;
 import io.vidocq.runtime.extensions.microprofile.dirac.live.DiracLiveBean;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.context.spi.Context;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;

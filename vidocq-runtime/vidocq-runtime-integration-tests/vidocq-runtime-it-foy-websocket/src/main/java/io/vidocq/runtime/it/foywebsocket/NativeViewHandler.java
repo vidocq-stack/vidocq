@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.it.foywebsocket;
 
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.websocket.WebSocket;
-import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.websocket.WebSocket;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
 import jakarta.enterprise.context.ApplicationScoped;
 
 /**

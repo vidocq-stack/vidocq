@@ -254,7 +254,7 @@ add `cassini-servlet` next to the REST, Servlet and Security extensions.
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-servlet</artifactId>
 </dependency>
 ----

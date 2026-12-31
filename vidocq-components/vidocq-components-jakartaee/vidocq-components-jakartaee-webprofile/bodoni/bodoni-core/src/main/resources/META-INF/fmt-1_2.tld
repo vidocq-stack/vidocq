@@ -9,13 +9,13 @@
   <short-name>fmt</short-name>
   <uri>http://java.sun.com/jsp/jstl/fmt</uri>
   <validator>
-    <validator-class>io.vidocq.bodoni.core.tags.fmt.FmtTagLibraryValidator</validator-class>
+    <validator-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.FmtTagLibraryValidator</validator-class>
   </validator>
 
   <tag>
     <description>Sets the request character encoding.</description>
     <name>requestEncoding</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.RequestEncodingTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.RequestEncodingTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>Name of the character encoding (charset) to be applied when decoding request parameters.</description>
@@ -29,7 +29,7 @@
   <tag>
     <description>Stores the specified locale in the locale configuration variable.</description>
     <name>setLocale</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.SetLocaleTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.SetLocaleTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>A String or a java.util.Locale. A String is the printable representation of a locale.</description>
@@ -57,7 +57,7 @@
   <tag>
     <description>Specifies the time zone in which time information is formatted or parsed in its body content.</description>
     <name>timeZone</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.TimeZoneTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.TimeZoneTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The time zone: a String time zone ID or a java.util.TimeZone.</description>
@@ -71,7 +71,7 @@
   <tag>
     <description>Stores the specified time zone in a scoped variable or the time zone configuration variable.</description>
     <name>setTimeZone</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.SetTimeZoneTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.SetTimeZoneTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>The time zone: a String time zone ID or a java.util.TimeZone.</description>
@@ -99,7 +99,7 @@
   <tag>
     <description>Creates an i18n localization context to be used by its body content.</description>
     <name>bundle</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.BundleTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.BundleTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Resource bundle base name.</description>
@@ -120,7 +120,7 @@
   <tag>
     <description>Creates an i18n localization context and stores it in a scoped variable or the localization context configuration variable.</description>
     <name>setBundle</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.SetBundleTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.SetBundleTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>Resource bundle base name.</description>
@@ -148,7 +148,7 @@
   <tag>
     <description>Looks up a localized message in a resource bundle.</description>
     <name>message</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.MessageTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.MessageTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Message key to be looked up.</description>
@@ -183,7 +183,7 @@
   <tag>
     <description>Supplies a single parameter for parametric replacement to a containing message action.</description>
     <name>param</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.ParamTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.ParamTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Argument used for parametric replacement.</description>
@@ -197,7 +197,7 @@
   <tag>
     <description>Formats a numeric value as a number, currency or percentage.</description>
     <name>formatNumber</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.FormatNumberTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.FormatNumberTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Numeric value to be formatted: a String or a Number.</description>
@@ -288,7 +288,7 @@
   <tag>
     <description>Parses the string representation of a number, currency or percentage.</description>
     <name>parseNumber</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.ParseNumberTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.ParseNumberTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>String to be parsed.</description>
@@ -344,7 +344,7 @@
   <tag>
     <description>Formats dates and times in a locale-sensitive or customized manner.</description>
     <name>formatDate</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.FormatDateTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.FormatDateTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>Date and/or time to be formatted.</description>
@@ -407,7 +407,7 @@
   <tag>
     <description>Parses the string representation of a date and/or time.</description>
     <name>parseDate</name>
-    <tag-class>io.vidocq.bodoni.core.tags.fmt.ParseDateTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.fmt.ParseDateTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Date string to be parsed.</description>

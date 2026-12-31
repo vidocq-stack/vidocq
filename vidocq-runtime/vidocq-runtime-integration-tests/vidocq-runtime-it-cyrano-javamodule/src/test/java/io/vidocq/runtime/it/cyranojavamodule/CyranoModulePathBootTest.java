@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * (instantiated reflectively by vauban-core's {@code BceProcessor}) without an
  * {@code IllegalAccessException}, a failure invisible on the class path. The
  * wrapper used to republish that extension through a subclass of its own, which
- * needed an {@code opens ... to io.vidocq.vauban.core}; cyrano-cdi-vauban declares
+ * needed an {@code opens ... to io.vidocq.jakartaee.vauban.core}; cyrano-cdi-vauban declares
  * it itself, in an exported package, so the wrapper now adds neither.
  */
 class CyranoModulePathBootTest {

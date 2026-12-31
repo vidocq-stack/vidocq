@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.mansart</groupId>
+        <groupId>io.vidocq.jakartaee.mansart</groupId>
         <artifactId>mansart-jakarta-data</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>

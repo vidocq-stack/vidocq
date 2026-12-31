@@ -167,7 +167,7 @@ They all compile with `heisenberg-processor`, which reads the annotations at bui
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.heisenberg</groupId>
+                <groupId>io.vidocq.microprofile.heisenberg</groupId>
                 <artifactId>heisenberg-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -182,13 +182,13 @@ They all compile with `heisenberg-processor`, which reads the annotations at bui
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.heisenberg</groupId>
+    <groupId>io.vidocq.microprofile.heisenberg</groupId>
     <artifactId>heisenberg-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
 <!-- MicroProfile Config: without it, the keys are ignored -->
 <dependency>
-    <groupId>io.vidocq.ravel</groupId>
+    <groupId>io.vidocq.microprofile.ravel</groupId>
     <artifactId>ravel-core</artifactId>
     <version>{project-version}</version>
     <scope>runtime</scope>
@@ -231,12 +231,12 @@ Tomcat has neither CDI nor MicroProfile Config: the WAR brings Weld and Ravel.
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.heisenberg</groupId>
+        <groupId>io.vidocq.microprofile.heisenberg</groupId>
         <artifactId>heisenberg-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-core</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -315,7 +315,7 @@ Quarkus finds the beans and the extension of Heisenberg by itself: one dependenc
     <artifactId>quarkus-undertow</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.heisenberg</groupId>
+    <groupId>io.vidocq.microprofile.heisenberg</groupId>
     <artifactId>heisenberg-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>

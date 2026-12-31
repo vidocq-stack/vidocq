@@ -3,7 +3,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
 
-  <groupId>io.vidocq.grimm</groupId>
+  <groupId>io.vidocq.microprofile.grimm</groupId>
   <artifactId>grimm-tck</artifactId>
   <version>0.6.0-SNAPSHOT</version>
   <packaging>jar</packaging>
@@ -27,12 +27,12 @@
 
   <dependencies>
     <dependency>
-      <groupId>io.vidocq.grimm</groupId>
+      <groupId>io.vidocq.microprofile.grimm</groupId>
       <artifactId>grimm-core</artifactId>
       <version>${grimm.version}</version>
     </dependency>
     <dependency>
-      <groupId>io.vidocq.grimm</groupId>
+      <groupId>io.vidocq.microprofile.grimm</groupId>
       <artifactId>grimm-cdi-vauban</artifactId>
       <version>${grimm.version}</version>
     </dependency>
@@ -46,7 +46,7 @@
     <!-- MicroProfile Config API (Vidocq repackage) — used by TckGrimmSupportProducer
          to read `org.eclipse.microprofile.config.Config` / `ConfigProvider`. -->
     <dependency>
-      <groupId>io.vidocq.ravel</groupId>
+      <groupId>io.vidocq.microprofile.ravel</groupId>
       <artifactId>ravel-mp-config-api</artifactId>
       <version>${ravel.version}</version>
       <scope>test</scope>
@@ -126,7 +126,7 @@
           <scope>test</scope>
         </dependency>
         <dependency>
-          <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+          <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
           <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
           <version>${vidocq.version}</version>
           <scope>test</scope>

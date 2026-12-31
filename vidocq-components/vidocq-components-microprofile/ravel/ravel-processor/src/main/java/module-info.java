@@ -20,11 +20,11 @@
 
 /**
  * Ravel's annotation processor: generates the {@code @ConfigProperties} factories and the implicit converters of
- * an application at build time (see {@code io.vidocq.ravel.spi.GeneratedConfigProperties} and
+ * an application at build time (see {@code io.vidocq.microprofile.ravel.spi.GeneratedConfigProperties} and
  * {@code GeneratedConverters}). It only writes source text, so it reads no Ravel module.
  */
-module io.vidocq.ravel.processor {
+module io.vidocq.microprofile.ravel.processor {
     requires java.compiler;
 
-    provides javax.annotation.processing.Processor with io.vidocq.ravel.processor.RavelProcessor;
+    provides javax.annotation.processing.Processor with io.vidocq.microprofile.ravel.processor.RavelProcessor;
 }

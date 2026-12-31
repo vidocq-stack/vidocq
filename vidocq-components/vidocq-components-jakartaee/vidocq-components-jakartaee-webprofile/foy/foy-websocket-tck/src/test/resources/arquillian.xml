@@ -7,7 +7,7 @@
         <configuration>
             <!-- The client and the application share no class, and a war may bring its own ContainerProvider. -->
             <property name="isolated">true</property>
-            <property name="initializers">io.vidocq.foy.websocket.WebSocketInitializer</property>
+            <property name="initializers">io.vidocq.jakartaee.foy.websocket.WebSocketInitializer</property>
             <!-- Foy stops an application whose endpoint it refuses: its negative tests then get no answer. -->
             <property name="expectedRefusal">jakarta.websocket.DeploymentException</property>
         </configuration>

@@ -30,8 +30,8 @@ import javax.lang.model.SourceVersion;
 
 /** Registers Peano APT fragments in application descriptors at process-classes. */
 final class PeanoAccessorRegistration {
-    private static final String SERVICE="io.vidocq.peano.spi.AccessorProvider";
-    private static final String API="io.vidocq.peano.api";
+    private static final String SERVICE="io.vidocq.jakartaee.peano.spi.AccessorProvider";
+    private static final String API="io.vidocq.jakartaee.peano.api";
     private static final String PREFIX="provides "+SERVICE+" with ";
     private PeanoAccessorRegistration() {}
 

@@ -35,14 +35,14 @@ The default producer (`MansartRuntimeProducer`) can be disabled by excluding it 
 ## Java module
 
 ```java
-module io.vidocq.mansart.data.cdi {
-    requires io.vidocq.mansart.data.core;
+module io.vidocq.jakartaee.mansart.data.cdi {
+    requires io.vidocq.jakartaee.mansart.data.core;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires java.sql;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-        with io.vidocq.mansart.data.cdi.MansartDataExtension;
+        with io.vidocq.jakartaee.mansart.data.cdi.MansartDataExtension;
 }
 ```
 

@@ -25,7 +25,7 @@ java -p mods -m app/app.Main
 ----
 
 The module that holds the beans declares the classes Vauban generates,
-`provides io.vidocq.vauban.api.VaubanComponentProvider with app._VaubanComponents;`, one per package that has beans.
+`provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with app._VaubanComponents;`, one per package that has beans.
 
 Everything sits on the module path, in the *boot layer*, loaded by the platform's application
 class loader. For beans you compile, and for producers of fully-public third-party types, nothing
@@ -69,9 +69,9 @@ tells you exactly what is missing:
 
 [source,text]
 ----
-Vauban needs [it.liba] of it.liba opened to io.vidocq.vauban.core for a runtime producer
+Vauban needs [it.liba] of it.liba opened to io.vidocq.jakartaee.vauban.core for a runtime producer
 proxy, and will not do it on its own. Pick one: start the application through
-io.vidocq.vauban.classloader.Launch (in a Vauban layer the loader defines the shipped proxy
+io.vidocq.jakartaee.vauban.classloader.Launch (in a Vauban layer the loader defines the shipped proxy
 inside the package itself — zero opens, no agent); …
 ----
 
@@ -82,7 +82,7 @@ The first remedy is the launcher.
 [source,shell]
 ----
 java -p mods --add-modules ALL-MODULE-PATH \
-     -m io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch app/app.Main [args]
+     -m io.vidocq.jakartaee.vauban.classloader/io.vidocq.jakartaee.vauban.classloader.Launch app/app.Main [args]
 ----
 
 `--add-modules ALL-MODULE-PATH` is required. With `-m`, the launcher's module is the only root
@@ -101,7 +101,7 @@ placement manifest `META-INF/vauban/required-opens.list`), and the loader *defin
 package*. A loader may define classes in a package it owns; `opens` governs reflective access
 across modules and has nothing to say here. **Zero `opens`, no agent, no rewritten jar** — the
 library is used exactly as its author shipped it, signature intact. The library must still
-`export` that package: the container instantiates the placed proxy from `io.vidocq.vauban.core`.
+`export` that package: the container instantiates the placed proxy from `io.vidocq.jakartaee.vauban.core`.
 
 No double construction::
 The loader weaves the side-effect-free `(ProxyLink)` entry constructor into the produced type as
@@ -122,8 +122,8 @@ Every module of the boot layer with a `file:` location, except those that must s
 layer — the re-layered modules then read them from there:
 
 * the platform (`java.*`, `jdk.*`), Jakarta (`jakarta.*`) and the Vauban container modules
-  (`io.vidocq.vauban.api`, `.core`, `.indexer`, `.weaver`, `.classloader`, `.classloader.spi`,
-  `.sjar`, `.processor`, `.junit`) — application code of your own under `io.vidocq.vauban.*` is
+  (`io.vidocq.jakartaee.vauban.api`, `.core`, `.indexer`, `.weaver`, `.classloader`, `.classloader.spi`,
+  `.sjar`, `.processor`, `.junit`) — application code of your own under `io.vidocq.jakartaee.vauban.*` is
   re-layered like any other;
 * automatic modules: re-layered, an automatic module would read its own boot-layer twin, and
   resolution would fail;
@@ -238,7 +238,7 @@ types to or from re-layered code.
 
 An exported package::
 Placement replaces the `opens`, never the `exports`. The container instantiates the placed proxy
-from `io.vidocq.vauban.core`, so the produced type's package must be exported to it. A library that
+from `io.vidocq.jakartaee.vauban.core`, so the produced type's package must be exported to it. A library that
 exports nothing falls back to the bare-boot-layer levers, and the boot-time warning says so rather
 than failing later at the injection point.
 

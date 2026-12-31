@@ -23,7 +23,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -63,17 +63,17 @@
              but other bricks need it too and this module is never deployed — so it
              moved to the published cassini-testing. See cassini#36. -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-testing</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <version>${cassini.version}</version>
         </dependency>
@@ -81,22 +81,22 @@
              (Vidocq/vidocq-workspace#17), so the runner picks them, as the Vidocq REST
              extension does. -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>${champollion.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <version>${champollion.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
             <version>${chappe.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${chappe.version}</version>
         </dependency>
@@ -183,12 +183,12 @@
                     <release>25</release>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${cassini.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-api</artifactId>
                             <version>${cassini.version}</version>
                         </path>
@@ -202,14 +202,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${cassini.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-api</artifactId>
                         <version>${cassini.version}</version>
                         <type>pom</type>
@@ -222,12 +222,12 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- Without tck-official the tests run on the module path, patched into
-                         io.vidocq.cassini.tck: cassini-core's ResourceScanner opens each resource
+                         io.vidocq.jakartaee.cassini.tck: cassini-core's ResourceScanner opens each resource
                          method (setAccessible) and cassini-testing instantiates the resource, so the
                          test package must be open to both, as an application's resource package is.
                          tck-official runs on the class path and sets its own argLine.
                          @{argLine} keeps the JaCoCo agent. -->
-                    <argLine>@{argLine} --add-opens io.vidocq.cassini.tck/io.vidocq.cassini.tck=io.vidocq.cassini.core,io.vidocq.cassini.testing</argLine>
+                    <argLine>@{argLine} --add-opens io.vidocq.jakartaee.cassini.tck/io.vidocq.jakartaee.cassini.tck=io.vidocq.jakartaee.cassini.core,io.vidocq.jakartaee.cassini.testing</argLine>
                 </configuration>
             </plugin>
             <plugin>
@@ -254,7 +254,7 @@
                         adapters are picked up without invoking the runtime Class-File generator.
                     -->
                     <plugin>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-maven-plugin</artifactId>
                         <version>${cassini.version}</version>
                         <executions>
@@ -390,7 +390,7 @@
                                      reads the plain one); both are set so the signature test resolves the API
                                      jar plus the JDK modules it extracts into jimage.dir. -->
                                 <signature.sigTestClasspath>${project.build.directory}/signature-api/jakarta.ws.rs-api.jar${path.separator}${project.build.directory}/jimage/java.base${path.separator}${project.build.directory}/jimage/java.xml</signature.sigTestClasspath>
-                                <jakarta.ws.rs.ext.RuntimeDelegate>io.vidocq.cassini.chappe.ChappeRuntimeDelegate</jakarta.ws.rs.ext.RuntimeDelegate>
+                                <jakarta.ws.rs.ext.RuntimeDelegate>io.vidocq.jakartaee.cassini.chappe.ChappeRuntimeDelegate</jakarta.ws.rs.ext.RuntimeDelegate>
                             </systemPropertyVariables>
                             <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                             <argLine>@{argLine} -Djdk.httpclient.allowRestrictedHeaders=host,connection,content-length,expect,upgrade,origin,date,via,cookie</argLine>

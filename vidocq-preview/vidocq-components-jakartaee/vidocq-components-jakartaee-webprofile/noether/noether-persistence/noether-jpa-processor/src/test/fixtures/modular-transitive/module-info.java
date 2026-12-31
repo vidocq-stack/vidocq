@@ -2,5 +2,5 @@
 module app {
     requires lib;
 
-    provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with app._NoetherJpaAccess;
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider with app._NoetherJpaAccess;
 }

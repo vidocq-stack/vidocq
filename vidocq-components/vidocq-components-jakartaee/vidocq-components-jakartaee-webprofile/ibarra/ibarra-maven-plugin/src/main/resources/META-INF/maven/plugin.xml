@@ -6,7 +6,7 @@
 <plugin>
   <name>Ibarra :: Maven precompiler</name>
   <description>Build-only modular page precompilation and page-index packaging</description>
-  <groupId>io.vidocq.ibarra</groupId>
+  <groupId>io.vidocq.jakartaee.ibarra</groupId>
   <artifactId>ibarra-maven-plugin</artifactId>
   <version>@project.version@</version>
   <goalPrefix>ibarra</goalPrefix>
@@ -26,7 +26,7 @@
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
       <phase>process-classes</phase>
-      <implementation>io.vidocq.ibarra.maven.PrecompileMojo</implementation>
+      <implementation>io.vidocq.jakartaee.ibarra.maven.PrecompileMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>

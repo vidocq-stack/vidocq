@@ -9,13 +9,13 @@
   <short-name>sql_rt</short-name>
   <uri>http://java.sun.com/jstl/sql_rt</uri>
   <validator>
-    <validator-class>io.vidocq.bodoni.core.tags.sql.SqlTagLibraryValidator</validator-class>
+    <validator-class>io.vidocq.jakartaee.bodoni.core.tags.sql.SqlTagLibraryValidator</validator-class>
   </validator>
 
   <tag>
     <description>Groups nested query and update actions into one database transaction.</description>
     <name>transaction</name>
-    <tag-class>io.vidocq.bodoni.core.tags.sql.TransactionTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.sql.TransactionTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Data source associated with the database to access: a DataSource, a JNDI relative path or JDBC parameters.</description>
@@ -36,7 +36,7 @@
   <tag>
     <description>Queries a database and saves the result in a scoped variable.</description>
     <name>query</name>
-    <tag-class>io.vidocq.bodoni.core.tags.sql.QueryTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.sql.QueryTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>SQL query statement.</description>
@@ -85,7 +85,7 @@
   <tag>
     <description>Executes an SQL INSERT, UPDATE or DELETE statement, or a statement that returns nothing.</description>
     <name>update</name>
-    <tag-class>io.vidocq.bodoni.core.tags.sql.UpdateTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.sql.UpdateTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>SQL update statement.</description>
@@ -120,7 +120,7 @@
   <tag>
     <description>Sets the value of a parameter marker in the SQL statement of the enclosing action.</description>
     <name>param</name>
-    <tag-class>io.vidocq.bodoni.core.tags.sql.ParamTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.sql.ParamTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Parameter value; the body content when absent.</description>
@@ -134,7 +134,7 @@
   <tag>
     <description>Sets the value of a parameter marker for a java.util.Date value.</description>
     <name>dateParam</name>
-    <tag-class>io.vidocq.bodoni.core.tags.sql.DateParamTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.sql.DateParamTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>Parameter value for a DATE, TIME or TIMESTAMP column.</description>
@@ -155,7 +155,7 @@
   <tag>
     <description>Exports a data source, as a scoped variable or as the default data source configuration variable.</description>
     <name>setDataSource</name>
-    <tag-class>io.vidocq.bodoni.core.tags.sql.SetDataSourceTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.sql.SetDataSourceTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>Data source: a DataSource, a JNDI relative path or JDBC parameters.</description>

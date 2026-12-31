@@ -9,7 +9,7 @@
     <uri>urn:bodoni:it:probe</uri>
     <tag>
         <name>parent</name>
-        <tag-class>io.vidocq.bodoni.it.openliberty.ParentHandlerTag</tag-class>
+        <tag-class>io.vidocq.jakartaee.bodoni.it.openliberty.ParentHandlerTag</tag-class>
         <body-content>empty</body-content>
     </tag>
 </taglib>

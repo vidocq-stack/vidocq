@@ -108,14 +108,14 @@ class CervantesJwtIntegrationTest {
                 // the isolated Arquillian deployment (they are on the classpath via Maven deps,
                 // but Vidocq Arquillian scoping requires their explicit presence —
                 // same pattern as vidocq-runtime-it-humboldt-cassini).
-                .addClass(io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter.class)
-                .addClass(io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature.class)
-                .addClass(io.vidocq.cervantes.jaxrs.CervantesLocatorGuard.class)
-                .addClass(io.vidocq.cervantes.cdi.JsonWebTokenContext.class)
-                .addClass(io.vidocq.cervantes.cdi.internal.JsonWebTokenProducer.class)
-                .addClass(io.vidocq.cervantes.cdi.internal.JwtAuthConfigProducer.class)
+                .addClass(io.vidocq.microprofile.cervantes.jaxrs.JwtAuthenticationFilter.class)
+                .addClass(io.vidocq.microprofile.cervantes.jaxrs.RolesAllowedDynamicFeature.class)
+                .addClass(io.vidocq.microprofile.cervantes.jaxrs.CervantesLocatorGuard.class)
+                .addClass(io.vidocq.microprofile.cervantes.cdi.JsonWebTokenContext.class)
+                .addClass(io.vidocq.microprofile.cervantes.cdi.internal.JsonWebTokenProducer.class)
+                .addClass(io.vidocq.microprofile.cervantes.cdi.internal.JwtAuthConfigProducer.class)
                 // The check of the mp.jwt.* configuration at start, a Startup observer since cervantes#52.
-                .addClass(io.vidocq.cervantes.cdi.internal.JwtConfigurationCheck.class);
+                .addClass(io.vidocq.microprofile.cervantes.cdi.internal.JwtConfigurationCheck.class);
     }
 
     // ============================================================

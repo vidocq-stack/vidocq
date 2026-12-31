@@ -50,24 +50,24 @@ persistence.
 ## Module Architecture (target)
 
 ```
-noether-validation-core        io.vidocq.noether.validation.core
+noether-validation-core        io.vidocq.jakartaee.noether.validation.core
   requires transitive jakarta.validation
   provides jakarta.validation.spi.ValidationProvider with …NoetherValidationProvider
   → bootstrap (validation.xml), ValidatorFactory, Validator, constraint model,
     validation engine (groups, group sequences, composition), message interpolation,
     built-in constraints, ConstraintViolation model, container element validation
 
-noether-validation-processor   io.vidocq.noether.validation.processor   (APT, RELEASE_25)
+noether-validation-processor   io.vidocq.jakartaee.noether.validation.processor   (APT, RELEASE_25)
   → per-type metadata + accessors generated for application sources, method validation
     entry points, validator lookup tables
 
 noether-validation-maven-plugin
   → same generation for constrained types located in dependency jars
 
-noether-validation-el          io.vidocq.noether.validation.el      (OPTIONAL — D2, D5)
+noether-validation-el          io.vidocq.jakartaee.noether.validation.el      (OPTIONAL — D2, D5)
   → evaluator for `${…}` message expressions, discovered by ServiceLoader
 
-noether-validation-cdi         io.vidocq.noether.validation.cdi
+noether-validation-cdi         io.vidocq.jakartaee.noether.validation.cdi
   requires jakarta.cdi
   → BuildCompatibleExtension: injectable Validator / ValidatorFactory,
     CDI-managed ConstraintValidator instances, method validation interception
@@ -220,10 +220,10 @@ Recorded before implementation; each entry: date, decision, reason.
 
 | # | Date | Decision | Status |
 |---|---|---|---|
-| D1 | 2026-10-07 | Brick named `noether-validation`, inside Noether; Java modules `io.vidocq.noether.validation.*`. Born from persistence decision D6. | Actioned |
+| D1 | 2026-10-07 | Brick named `noether-validation`, inside Noether; Java modules `io.vidocq.jakartaee.noether.validation.*`. Born from persistence decision D6. | Actioned |
 | D2 | 2026-10-07 | Message interpolation: `${…}` expressions are normative (spec §6.3.2 "Message expressions", `tck-testable`) and exercised by `ExpressionLanguageMessageInterpolationTest` (arithmetic, parentheses, `groups[0].simpleName`, `formatter.format(…)`, unchanged text on error). They are isolated behind an **optional module** `noether-validation-el`: `noether-validation-core` implements parameter interpolation (`{param}`, bundles) and leaves `${…}` unchanged when no evaluator is present (like Hibernate Validator's `ParameterMessageInterpolator`); the evaluator is a `ServiceLoader` SPI. The module is on the classpath of both TCK runners. Implementation of the module (in-house EL subset vs. `jakarta.el-api` + user-provided implementation): open, see D5. | Decided (optional module) |
 | D5 | 2026-10-07 | `noether-validation-el` is an **in-house evaluator** for the subset the spec and TCK require (arithmetic with parentheses, member access with indexing, method call on `formatter`, literals, `validatedValue` and constraint attributes in scope). No dependency on `jakarta.el-api` or any EL implementation, no reflection (AOT-compatible). Anything outside the subset fails explicitly and leaves the `${…}` text unchanged (spec: errors keep the expression as is). Rejected alternative: `jakarta.el-api` + application-supplied implementation (third-party implementation in the TCK runners, reflection-based). | Decided |
-| D3 | 2026-10-08 | Constrained types in opaque archives (the TCK jar, any pre-compiled library): **the class bytes are read at bootstrap with the Class-File API** (annotations, members, generic signatures) and values are reached through **`MethodHandle`s** (`findGetter` / `findVirtual`), never `java.lang.reflect`. Annotation instances handed to `ConstraintValidator.initialize` are classes generated with the Class-File API, not dynamic proxies. The APT (later) produces the *same metadata model* at compile time. In a named module the constrained package must be opened to `io.vidocq.noether.validation.core` (always true on the class path). | Decided |
+| D3 | 2026-10-08 | Constrained types in opaque archives (the TCK jar, any pre-compiled library): **the class bytes are read at bootstrap with the Class-File API** (annotations, members, generic signatures) and values are reached through **`MethodHandle`s** (`findGetter` / `findVirtual`), never `java.lang.reflect`. Annotation instances handed to `ConstraintValidator.initialize` are classes generated with the Class-File API, not dynamic proxies. The APT (later) produces the *same metadata model* at compile time. In a named module the constrained package must be opened to `io.vidocq.jakartaee.noether.validation.core` (always true on the class path). | Decided |
 | D4 | — | `ExecutableValidator` interception for non-CDI objects, given no dynamic proxies. | Open |
 
 ## Out of Scope

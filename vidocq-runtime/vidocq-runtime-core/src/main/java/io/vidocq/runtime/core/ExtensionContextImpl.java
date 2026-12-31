@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import io.vidocq.runtime.spi.DevHandover;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;

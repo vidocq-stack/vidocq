@@ -27,7 +27,7 @@ LOCAL_REPOSITORY="${TCK_LOCAL_REPOSITORY:-$(cd ../.. && pwd)/.tck-repository}"
 REPOSITORY_ARGS=("-Dmaven.repo.local=$LOCAL_REPOSITORY" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
 
 # Verify the Mansart reactor is installed.
-if [ ! -f "$LOCAL_REPOSITORY/io/vidocq/mansart/mansart-data-core/1.0.0-SNAPSHOT/mansart-data-core-1.0.0-SNAPSHOT.jar" ]; then
+if [ ! -f "$LOCAL_REPOSITORY/io/vidocq/jakartaee/mansart/mansart-data-core/1.0.0-SNAPSHOT/mansart-data-core-1.0.0-SNAPSHOT.jar" ]; then
     echo "[INFO] Mansart reactor not yet installed in $LOCAL_REPOSITORY — running 'mvn install -DskipTests' from ../"
     (cd .. && mvn -ntp "${REPOSITORY_ARGS[@]}" install -DskipTests)
 fi

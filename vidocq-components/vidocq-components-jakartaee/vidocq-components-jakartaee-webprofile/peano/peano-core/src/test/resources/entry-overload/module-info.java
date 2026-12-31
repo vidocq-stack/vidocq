@@ -19,5 +19,5 @@
  */
 module peano.entryoverload {
     requires jakarta.el;
-    exports io.vidocq.peano.entryoverload to jakarta.el;
+    exports io.vidocq.jakartaee.peano.entryoverload to jakarta.el;
 }

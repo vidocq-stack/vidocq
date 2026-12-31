@@ -46,7 +46,7 @@ sdk env
 
 Grimm is a **MicroProfile OpenAPI 4.2** implementation with zero implementation dependencies:
 only the MicroProfile OpenAPI API, required Jakarta specs, and the Vidocq modular repackage
-`io.vidocq.ravel:ravel-mp-config-api` are compiled.
+`io.vidocq.microprofile.ravel:ravel-mp-config-api` are compiled.
 
 ```
 grimm-core         ← Scanner, OASFactory impl, model POJOs, JSON/YAML serializer, model merger,
@@ -83,7 +83,7 @@ reads from `GrimmModelCache` and serves the document as `application/json` or `a
 ## Architecture Constraints — Do Not Violate
 
 1. **Zero implementation imports in `grimm-core`** — only `microprofile-openapi-api`,
-   `io.vidocq.ravel:ravel-mp-config-api`, `jakarta.ws.rs-api`, `jakarta.annotation-api`.
+   `io.vidocq.microprofile.ravel:ravel-mp-config-api`, `jakarta.ws.rs-api`, `jakarta.annotation-api`.
    No CDI, no Vauban, no Cassini, no Chappe.
 2. **No `synchronized` blocks, no `ThreadLocal`** — virtual-thread-friendly.
    Use `ReentrantLock`, `ConcurrentHashMap`, `ScopedValue` where shared state is needed.
@@ -100,12 +100,12 @@ reads from `GrimmModelCache` and serves the document as `application/json` or `a
 
 - **Explicit Java modules**: every sub-module has a `module-info.java`.
 - **Packages**:
-  - `io.vidocq.grimm.api.*` — public stable SPI (`GrimmConfig`, `GrimmModelCache` interface,
+  - `io.vidocq.microprofile.grimm.api.*` — public stable SPI (`GrimmConfig`, `GrimmModelCache` interface,
     `ScanConfig`)
-  - `io.vidocq.grimm.internal.*` — internal code, not exported (scanner, serializer, merger,
+  - `io.vidocq.microprofile.grimm.internal.*` — internal code, not exported (scanner, serializer, merger,
     reader)
-  - `io.vidocq.grimm.cdi.*` — CDI integration (BCE, endpoint, config producer)
-- **Maven groupId**: `io.vidocq.grimm`
+  - `io.vidocq.microprofile.grimm.cdi.*` — CDI integration (BCE, endpoint, config producer)
+- **Maven groupId**: `io.vidocq.microprofile.grimm`
 - **Records**: immutable records for configuration (`ScanConfig`, `FilterConfig`, `ServerConfig`)
 - **Sealed interfaces**: `ModelSource` sealed interface (`StaticFileSource`, `AnnotationSource`,
   `ReaderSource`) used by `ModelMerger`
@@ -157,7 +157,7 @@ org.eclipse.microprofile.openapi:microprofile-openapi-api:4.2
 jakarta.ws.rs:jakarta.ws.rs-api:4.0                            (provided)
 jakarta.enterprise:jakarta.enterprise.cdi-api:4.1              (provided)
 jakarta.annotation:jakarta.annotation-api:3.0                   (provided)
-io.vidocq.ravel:ravel-mp-config-api:0.4.0-SNAPSHOT              (provided)
+io.vidocq.microprofile.ravel:ravel-mp-config-api:0.4.0-SNAPSHOT              (provided)
 org.junit:junit-bom:6.0.3                                       (test, BOM)
 ```
 
@@ -240,7 +240,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

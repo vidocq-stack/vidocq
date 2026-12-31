@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.maven.module.JavaNames;
+import io.vidocq.jakartaee.vauban.maven.module.JavaNames;
 
 /**
  * The entry names of a dependency jar, turned into package names and quoted in the build log.

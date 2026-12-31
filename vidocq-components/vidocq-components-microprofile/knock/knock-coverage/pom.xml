@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -36,27 +36,27 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-api</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-core</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-cdi-vauban</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-jaxrs</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-it-weld</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

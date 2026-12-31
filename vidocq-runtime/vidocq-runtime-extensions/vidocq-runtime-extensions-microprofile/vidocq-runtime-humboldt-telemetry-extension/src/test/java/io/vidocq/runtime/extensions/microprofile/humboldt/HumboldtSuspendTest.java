@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.microprofile.humboldt;
 
-import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
-import io.vidocq.humboldt.runtime.EnvConfig;
-import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+import io.vidocq.microprofile.humboldt.runtime.AutoConfiguredHumboldt;
+import io.vidocq.microprofile.humboldt.runtime.EnvConfig;
+import io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure;
 import io.vidocq.runtime.spi.Suspendable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,7 +50,7 @@ class HumboldtSuspendTest {
 
     /** The logger of Humboldt's OTLP sender, which warns when a released exporter drops a batch. */
     private static final Logger SENDER_LOG =
-            Logger.getLogger("io.vidocq.humboldt.exporter.otlp.http.internal.OtlpHttpSender");
+            Logger.getLogger("io.vidocq.microprofile.humboldt.exporter.otlp.http.internal.OtlpHttpSender");
 
     private final List<String> warnings = new CopyOnWriteArrayList<>();
     private final Handler recorder = new Handler() {

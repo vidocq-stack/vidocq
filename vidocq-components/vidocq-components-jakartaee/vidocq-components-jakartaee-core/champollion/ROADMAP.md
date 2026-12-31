@@ -148,7 +148,7 @@ via ServiceLoader. The reflective runtime (M4) remains the **fallback** when no 
 |---|---|
 | `champollion-codegen-apt`: `Processor` for `@JsonbStatic` | `javax.annotation.processing.Processor`; ServiceLoader `META-INF/services` |
 | Generation of `<FQN>$$Binding.java` (writer + reader) | Pure Java code, no bytecode, readable and debuggable |
-| Generation of the `BindingFactoryProvider` ServiceLoader file source | `META-INF/services/io.vidocq.champollion.jsonb.spi.BindingFactoryProvider` |
+| Generation of the `BindingFactoryProvider` ServiceLoader file source | `META-INF/services/io.vidocq.jakartaee.champollion.jsonb.spi.BindingFactoryProvider` |
 | `champollion-codegen-maven-plugin` `generate` Mojo | Bound to `generate-sources`; `<targets>`/`<excludes>` parameter |
 | The Mojo delegates 100% to `champollion-codegen-apt` | No duplication — the plugin is an orchestrator |
 | Runtime fallback: `BindingFactoryProvider` not found → M4 introspection | Logged at INFO; `champollion.jsonb.warn-on-fallback=true` flag for audit |

@@ -14,7 +14,7 @@ A bean with a scope, `@ApplicationScoped` for instance, is not given to the expr
 [#module-declaration]
 == Nothing to declare in your Java module
 
-Without Vidocq, `module-info.java` lists every generated accessor (`provides io.vidocq.peano.spi.AccessorProvider with ...`). Here the build adds that line to the compiled module, at each build, and leaves your source as it is. Your packages need no `opens` and no `exports` for the classes that have an accessor.
+Without Vidocq, `module-info.java` lists every generated accessor (`provides io.vidocq.jakartaee.peano.spi.AccessorProvider with ...`). Here the build adds that line to the compiled module, at each build, and leaves your source as it is. Your packages need no `opens` and no `exports` for the classes that have an accessor.
 
 [#el-provider]
 == Which engine is used
@@ -28,12 +28,12 @@ The extension adds Peano to the application and changes no global setting: `Expr
 ----
 el            Expression Language (Peano) | 0 ms
   Jakarta EL 6.0
-  provider module    io.vidocq.peano.core
+  provider module    io.vidocq.jakartaee.peano.core
   reflection policy  allow
   max number digits  1000
 ----
 
-* `provider module`: the Java module of the engine chosen at the start. Anything else than `io.vidocq.peano.core` means another engine won.
+* `provider module`: the Java module of the engine chosen at the start. Anything else than `io.vidocq.jakartaee.peano.core` means another engine won.
 * `reflection policy`: the value of xref:configuration.adoc#reflection-explained[`peano.reflection`].
 * `max number digits` [.tag-new]#NEW#: the bound of xref:configuration.adoc#max-number-digits-explained[`peano.maxNumberDigits`], or `invalid: "..."` for a value that is not a positive integer, which stops the start.
 

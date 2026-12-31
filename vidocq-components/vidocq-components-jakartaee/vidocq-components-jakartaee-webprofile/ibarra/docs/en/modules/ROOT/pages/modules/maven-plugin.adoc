@@ -1,10 +1,10 @@
 = Maven precompiler
 :description: Build-time page compilation, module index registration and Maven dependencies.
 
-The `io.vidocq.ibarra:ibarra-maven-plugin` artifact supplies the `precompile` goal,
+The `io.vidocq.jakartaee.ibarra:ibarra-maven-plugin` artifact supplies the `precompile` goal,
 bound by default to `process-classes`. It runs after application Java compilation
 and before JAR packaging. The application must be a named Java module requiring
-`io.vidocq.ibarra.api`; automatic dependency modules are rejected.
+`io.vidocq.jakartaee.ibarra.api`; automatic dependency modules are rejected.
 
 == Goal and parameters
 
@@ -32,7 +32,7 @@ to build tooling; application compilation and runtime execution use Java Modules
 [cols="2,1,3",options="header"]
 |===
 | Dependency | Scope/version | Purpose
-| `io.vidocq.ibarra:ibarra-compiler` | Compile, project version | Page translation, strict byte decoding and modular packaging
+| `io.vidocq.jakartaee.ibarra:ibarra-compiler` | Compile, project version | Page translation, strict byte decoding and modular packaging
 | `org.apache.maven:maven-plugin-api` | Provided, 3.9.16 | Standard Mojo lifecycle, logging and build failures
 | `org.apache.maven:maven-core` | Provided, 3.9.16 | Project model and resolved compile dependency paths
 | `org.apache.maven.plugin-tools:maven-plugin-annotations` | Provided, 3.15.2 | Goal/parameter metadata, which the test of the hand-written plugin descriptor compares with it
@@ -47,7 +47,7 @@ to share path validation; it introduces no third-party runtime implementation.
 == Current boundary
 
 This is initial I4 packaging. Default generation compiles EL through Peano into
-the application module. Add `peano-api` and `requires io.vidocq.peano.api` when
+the application module. Add `peano-api` and `requires io.vidocq.jakartaee.peano.api` when
 pages use EL. Startup interpretation cannot be enabled by packaging.
 Initial classic/simple TLD handlers, fixed-arity TLD functions, root
 `jsp-config/taglib` mappings and Foy deployment are implemented. Tag files are

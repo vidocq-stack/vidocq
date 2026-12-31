@@ -47,7 +47,7 @@ written in an unambiguous notation and evaluated mechanically.
                                       │  jakarta.el API only
                                       ▼
         ┌───────────────────────────────────────────────────────────┐
-        │ peano-core   (module io.vidocq.peano.core)                │
+        │ peano-core   (module io.vidocq.jakartaee.peano.core)                │
         │  provides jakarta.el.ExpressionFactory                    │
         │  lexer → parser → AST → interpreter (reference oracle)    │
         │  coercions, ELContext glue, stream resolver, lambdas      │
@@ -109,7 +109,7 @@ an application module at all. Peano adds a resolver that does not reflect:
   names + arities → direct calls, record components → accessor calls. Because the
   generated class lives in the user's module, it needs no export and no `opens`.
 - The table registers through `ServiceLoader`: the user module declares
-  `provides io.vidocq.peano.spi.AccessorProvider with ...` (generated
+  `provides io.vidocq.jakartaee.peano.spi.AccessorProvider with ...` (generated
   `module-info` fragment documented, like Vauban's generated factories).
 - **`GeneratedAccessorELResolver`** (in `peano-core`) consults the tables and is
   placed *before* `BeanELResolver` in every chain Peano builds (`ELProcessor`,
@@ -386,7 +386,7 @@ are rebuilt rather than serialized. Captured object values must be serializable.
 Selected application functional interfaces now receive build-time adapters;
 no runtime proxies or bytecode generation are used.
 
-P6 runtime foundation (2026-10-10): peano-api exports only io.vidocq.peano.spi.
+P6 runtime foundation (2026-10-10): peano-api exports only io.vidocq.jakartaee.peano.spi.
 AccessorProvider contributes AccessorTable instances (ELResolver subclasses), keyed
 by class or interface. Instance bases select by supertype lookup (exact class, superclasses,
 then interfaces breadth-first; ELClass bases stay exact) since Vidocq/bodoni BOD-001; core
@@ -402,7 +402,7 @@ No APT generation or generated method metadata is claimed by this first slice.
 ### P6 processor property generation (selection approved 2026-10-10)
 
 The maintainer approved the opt-in SOURCE-retained TYPE annotation
-`io.vidocq.peano.annotation.ELAccessible` and explicit
+`io.vidocq.jakartaee.peano.annotation.ELAccessible` and explicit
 `-Apeano.accessorTypes=pkg.Type,pkg.Other` for integrating builds.
 The processor now implements both selections without a class-file scan.
 It processes one named application module per javac invocation and rejects foreign
@@ -445,10 +445,10 @@ Inaccessible metadata types and specialized inherited generic parameters receive
 
 | Module (artefact) | Java module | Kind | Requires | Exports |
 |---|---|---|---|---|
-| `peano-api` | `io.vidocq.peano.api` | runtime | `transitive jakarta.el` | `io.vidocq.peano.spi` and `io.vidocq.peano.annotation` (SOURCE ELAccessible) |
-| `peano-core` | `io.vidocq.peano.core` | runtime | `transitive jakarta.el`, `io.vidocq.peano.api` | nothing — `provides jakarta.el.ExpressionFactory`, `uses io.vidocq.peano.spi.AccessorProvider` |
-| `peano-processor` | `io.vidocq.peano.processor` | build | `java.compiler`, `io.vidocq.peano.api` | nothing — `provides javax.annotation.processing.Processor` |
-| `peano-compiler` | `io.vidocq.peano.compiler` | build | `io.vidocq.peano.core` (parser/AST via a qualified export `to io.vidocq.peano.compiler`) | `io.vidocq.peano.compiler` |
+| `peano-api` | `io.vidocq.jakartaee.peano.api` | runtime | `transitive jakarta.el` | `io.vidocq.jakartaee.peano.spi` and `io.vidocq.jakartaee.peano.annotation` (SOURCE ELAccessible) |
+| `peano-core` | `io.vidocq.jakartaee.peano.core` | runtime | `transitive jakarta.el`, `io.vidocq.jakartaee.peano.api` | nothing — `provides jakarta.el.ExpressionFactory`, `uses io.vidocq.jakartaee.peano.spi.AccessorProvider` |
+| `peano-processor` | `io.vidocq.jakartaee.peano.processor` | build | `java.compiler`, `io.vidocq.jakartaee.peano.api` | nothing — `provides javax.annotation.processing.Processor` |
+| `peano-compiler` | `io.vidocq.jakartaee.peano.compiler` | build | `io.vidocq.jakartaee.peano.core` (parser/AST via a qualified export `to io.vidocq.jakartaee.peano.compiler`) | `io.vidocq.jakartaee.peano.compiler` |
 | `peano-tck` | — | test, `-Ptck` | `peano-core` | — |
 | `peano-bench` | — | JMH, not deployed | `peano-core`, Expressly (bench scope only) | — |
 
@@ -602,7 +602,7 @@ Two named-consumer proofs now cover the existing architecture:
   raises ELException, and the integration works in deny mode without core member lookup.
 
 Approved implementation (2026-10-11): the opt-in `beans-compat` Maven profile builds
-peano-beans-compat (`io.vidocq.peano.beans.compat`). Only that module requires java.desktop
+peano-beans-compat (`io.vidocq.jakartaee.peano.beans.compat`). Only that module requires java.desktop
 and discovers PropertyEditorManager registrations. Core uses the API TypeConversionProvider
 service after built-in conversions and before the unsupported-target empty-text fallback.
 Providers run by descending priority, then class name; the legacy provider has lowest

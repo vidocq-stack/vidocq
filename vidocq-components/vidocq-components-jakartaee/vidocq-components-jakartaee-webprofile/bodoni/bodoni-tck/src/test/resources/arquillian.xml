@@ -8,7 +8,7 @@
                  H2 JDBC driver of the TCK database (an automatic module, runtime-only). One
                  class loader holds them all, so the TCK's Class.forName("org.h2.Driver")
                  and DriverManager see H2. -->
-            <property name="applicationLibraries">io.vidocq.bodoni.core,io.vidocq.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
+            <property name="applicationLibraries">io.vidocq.jakartaee.bodoni.core,io.vidocq.jakartaee.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database</property>
             <!-- JDK modules the host boot layer does not reach on its own: java.sql and
                  java.naming are required by Bodoni and the JSTL API, java.net.http by
                  Bodoni's c:import, and jdk.localedata is a locale-data service provider

@@ -40,7 +40,7 @@ Knock needs an **explicit** Java module for `microprofile.health.api` so that:
 ### Fork MicroProfile Health API
 
 Create a minimal fork **within the repo** under the Maven module
-`io.vidocq.knock:knock-mp-health-api`:
+`io.vidocq.microprofile.knock:knock-mp-health-api`:
 
 - Sources copied from `microprofile-health-api:4.0.1` (sources JAR).
 - Added a `module-info.java` with the name **`microprofile.health.api`**.
@@ -89,7 +89,7 @@ named modules on the module-path.
 
 **The chosen solution is compatible with `jlink`.**
 
-The `io.vidocq.knock:knock-mp-health-api` fork is an **explicit module**
+The `io.vidocq.microprofile.knock:knock-mp-health-api` fork is an **explicit module**
 (`microprofile.health.api`). The jlink image therefore contains **no automatic modules**.
 
 Example command:
@@ -97,7 +97,7 @@ Example command:
 ```bash
 jlink \
   --module-path "${JAVA_HOME}/jmods:${project.build.directory}/javamodules" \
-  --add-modules io.vidocq.knock.api \
+  --add-modules io.vidocq.microprofile.knock.api \
   --output knock-runtime
 ```
 

@@ -20,8 +20,8 @@
 
 /** Forked Foy-over-Chappe host for the precompiled test application (compiled by CorePagesIT). */
 module bodoni.it.host {
-    requires io.vidocq.foy.core;
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.ibarra.foy;
-    requires io.vidocq.peano.core;
+    requires io.vidocq.jakartaee.foy.core;
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.jakartaee.ibarra.foy;
+    requires io.vidocq.jakartaee.peano.core;
 }

@@ -8,7 +8,7 @@ This is the simplest use case: a standalone JAX-RS application bootstrapped via 
 
 ```bash
 mvn -pl cassini-examples/cassini-examples-chappe \
-    exec:java -Dexec.mainClass=io.vidocq.cassini.examples.chappe.Main
+    exec:java -Dexec.mainClass=io.vidocq.jakartaee.cassini.examples.chappe.Main
 ```
 
 or launch `Main.java` directly from IntelliJ.

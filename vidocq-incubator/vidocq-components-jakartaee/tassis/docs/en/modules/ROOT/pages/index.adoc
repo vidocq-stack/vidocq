@@ -42,7 +42,7 @@ The post horn of the logo is the emblem of that post, and the dotted circle arou
 |===
 | Implemented spec | https://jakarta.ee/specifications/messaging/3.1/jakarta-messaging-spec-3.1.html[Jakarta Messaging 3.1]
 | Java | 25
-| Java modules | `io.vidocq.tassis.api`, `io.vidocq.tassis.core`, `io.vidocq.tassis.cdi.vauban` for the injection of `JMSContext`, `io.vidocq.tassis.server` to open a broker to the network, and `io.vidocq.tassis.pool` to pool the connections.
+| Java modules | `io.vidocq.jakartaee.tassis.api`, `io.vidocq.jakartaee.tassis.core`, `io.vidocq.jakartaee.tassis.cdi.vauban` for the injection of `JMSContext`, `io.vidocq.jakartaee.tassis.server` to open a broker to the network, and `io.vidocq.jakartaee.tassis.pool` to pool the connections.
 | Runtime dependencies | None beyond the `jakarta.messaging` API module
 | Broker | In the JVM of the application, entirely in memory: nothing is written to the file system, by design. It can be opened to the network with AMQP 1.0.
 | Status | In development, not released
@@ -53,7 +53,7 @@ The post horn of the logo is the emblem of that post, and the dotted circle arou
 
 . **Zero third-party dependency.** `tassis-core` compiles against `jakarta.jms-api` and nothing else: no CDI, no JNDI, no library. The message selector parser is written by hand.
 . **A broker of its own.** Tassis is not a client for another product's broker. Queues, topics, subscriptions, acknowledgement, local transactions and redelivery are implemented in `tassis-core`.
-. **Strict Java Modules and virtual threads.** `io.vidocq.tassis.core` exports one package, which holds the three classes an application names. Message listeners and completion listeners run on virtual threads.
+. **Strict Java Modules and virtual threads.** `io.vidocq.jakartaee.tassis.core` exports one package, which holds the three classes an application names. Message listeners and completion listeners run on virtual threads.
 
 == Position in the ecosystem
 

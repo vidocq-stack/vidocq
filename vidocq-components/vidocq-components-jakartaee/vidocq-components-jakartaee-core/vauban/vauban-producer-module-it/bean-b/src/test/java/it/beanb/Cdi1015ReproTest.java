@@ -19,7 +19,7 @@
  */
 package it.beanb;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import it.liba.Foo;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * <p>Desired behaviour (Stage 1, #42): the {@code @ApplicationScoped} producer of the fully-public
  * {@code it.liba.Foo} resolves through a BUILD-TIME proxy placed in {@code it.beanb}, with zero
  * {@code opens} and zero runtime {@code defineClass}. Until Stage 1 lands this FAILS at runtime
- * with "Cannot reflectively access ... opens it.liba to io.vidocq.vauban.core".</p>
+ * with "Cannot reflectively access ... opens it.liba to io.vidocq.jakartaee.vauban.core".</p>
  */
 @DisplayName("cdi#1015 — class-typed cross-module producer resolves with zero opens")
 class Cdi1015ReproTest {

@@ -1,7 +1,7 @@
 [
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -56,7 +56,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -111,7 +111,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -166,7 +166,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -221,7 +221,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jacksonJr_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -276,7 +276,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jacksonJr_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -331,7 +331,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jacksonJr_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -386,7 +386,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -441,7 +441,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -496,7 +496,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -551,7 +551,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -606,7 +606,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -661,7 +661,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -716,7 +716,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.yasson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -771,7 +771,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.yasson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -826,7 +826,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.yasson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -881,7 +881,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -936,7 +936,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -991,7 +991,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1046,7 +1046,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1101,7 +1101,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1156,7 +1156,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1211,7 +1211,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1266,7 +1266,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1321,7 +1321,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1376,7 +1376,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1431,7 +1431,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1486,7 +1486,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1541,7 +1541,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1596,7 +1596,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1651,7 +1651,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1706,7 +1706,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1761,7 +1761,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1816,7 +1816,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_pojo",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1871,7 +1871,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1926,7 +1926,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -1981,7 +1981,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_record",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2036,7 +2036,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.champollion",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2091,7 +2091,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.champollion",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2146,7 +2146,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.parsson",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2201,7 +2201,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.parsson",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2256,7 +2256,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.champollion",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2311,7 +2311,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.champollion",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2366,7 +2366,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.champollion",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2421,7 +2421,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.parsson",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2476,7 +2476,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.parsson",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2531,7 +2531,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.parsson",
         "mode" : "thrpt",
         "threads" : 1,
         "forks" : 1,
@@ -2586,7 +2586,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2641,7 +2641,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2696,7 +2696,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2751,7 +2751,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.champollion_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2806,7 +2806,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jacksonJr_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2861,7 +2861,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jacksonJr_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2916,7 +2916,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jacksonJr_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -2971,7 +2971,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3026,7 +3026,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3081,7 +3081,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3136,7 +3136,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3191,7 +3191,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3246,7 +3246,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.jackson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3301,7 +3301,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.yasson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3356,7 +3356,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.yasson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3411,7 +3411,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbReadBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbReadBench.yasson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3466,7 +3466,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3521,7 +3521,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3576,7 +3576,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3631,7 +3631,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3686,7 +3686,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3741,7 +3741,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.champollion_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.champollion_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3796,7 +3796,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3851,7 +3851,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3906,7 +3906,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jacksonJr_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -3961,7 +3961,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4016,7 +4016,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4071,7 +4071,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4126,7 +4126,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4181,7 +4181,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4236,7 +4236,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.jackson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.jackson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4291,7 +4291,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4346,7 +4346,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4401,7 +4401,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_pojo",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_pojo",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4456,7 +4456,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4511,7 +4511,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4566,7 +4566,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonbWriteBench.yasson_record",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonbWriteBench.yasson_record",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4621,7 +4621,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.champollion",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4676,7 +4676,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.champollion",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4731,7 +4731,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.parsson",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4786,7 +4786,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpGenerateBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpGenerateBench.parsson",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4841,7 +4841,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.champollion",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4896,7 +4896,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.champollion",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -4951,7 +4951,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.champollion",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.champollion",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -5006,7 +5006,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.parsson",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -5061,7 +5061,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.parsson",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,
@@ -5116,7 +5116,7 @@
     },
     {
         "jmhVersion" : "1.37",
-        "benchmark" : "io.vidocq.champollion.bench.JsonpParseBench.parsson",
+        "benchmark" : "io.vidocq.jakartaee.champollion.bench.JsonpParseBench.parsson",
         "mode" : "avgt",
         "threads" : 1,
         "forks" : 1,

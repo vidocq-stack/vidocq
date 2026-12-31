@@ -86,7 +86,7 @@ public interface UserService {
 - [x] `CLAUDE.md`, `AGENTS.md`, `ROADMAP.md` (this file) ✅
 - [x] Java Modules validation: `microprofile-rest-client-api:4.0` has **neither** `Automatic-Module-Name`
       **nor** `module-info.class`. Introduced an explicit repackage module
-      `cyrano-mp-rest-client-api` (`io.vidocq.cyrano.mp.rest.client.api`) to keep
+      `cyrano-mp-rest-client-api` (`io.vidocq.microprofile.cyrano.mp.rest.client.api`) to keep
       a `jlink`-compatible Java Modules graph.
 - [x] Creation of modules with skeleton `pom.xml` + `module-info.java`:
       `cyrano-api`, `cyrano-core`, `cyrano-cdi-vauban` + `cyrano-tck` (outside reactor)
@@ -115,14 +115,14 @@ public interface UserService {
 | TDD unit tests `CyranoInterfaceScannerTest` | 6 tests — spec coverage §3 / §3.1 | [x] |
 | TDD unit tests `CyranoProxyGeneratorTest` | 4 tests — verifies class name, interface implementation, delegation to handler | [x] |
 | Integration tests with JDK `com.sun.net.httpserver.HttpServer` | 7 `CyranoEndToEndTest` tests — GET path-param, GET query-param, POST, primitive return, proxy cache | [x] |
-| SPI `RestClientBuilderResolver` + `META-INF/services` + Java Modules `provides` | `CyranoRestClientBuilderResolver` exported via `io.vidocq.cyrano.runtime` | [x] |
+| SPI `RestClientBuilderResolver` + `META-INF/services` + Java Modules `provides` | `CyranoRestClientBuilderResolver` exported via `io.vidocq.microprofile.cyrano.runtime` | [x] |
 
 **M1 decisions:**
 - `ClassFile.of().build(...)` to generate bytecode; `MethodHandles.privateLookupIn(iface, ...)`
   + `defineClass(bytes)` to load it into **the user interface module** (not
   cyrano-core), which allows implementing package-private interfaces and avoids
   inter-module visibility issues. Consequence: client modules will need to open
-  their package to `io.vidocq.cyrano.core` (documented at M3).
+  their package to `io.vidocq.microprofile.cyrano.core` (documented at M3).
 - `CyranoInvocationHandler.invoke(int methodIndex, Object[] args)`: stable signature called
   by every generated proxy; non-final to allow stubbing in tests (TDD without Mockito).
 - `HttpClient` configured with HTTP/2 (automatic HTTP/1.1 fallback) + `VirtualThreadPerTaskExecutor`.
@@ -204,10 +204,10 @@ functional exception mapping for HTTP error codes. Validated by **34/34 tests** 
   (classpath) and through `provides ... with` in `module-info.java` (strict Java Modules). A
   `META-INF/vauban-beans.list` file completes support for jlink/Java Modules environments where
   ServiceLoader classpath discovery is not enough — same pattern as ravel-cdi-vauban.
-- **compile-module-info workaround**: `exports io.vidocq.cyrano.cdi` removed because the package
+- **compile-module-info workaround**: `exports io.vidocq.microprofile.cyrano.cdi` removed because the package
   contains only `package-info.java`, which the `prepare-package`/`compile-module-info`
   phase does not see in `target/classes` (incompatible with maven-compiler-plugin 4.0.0-beta-4 on
-  a separate incremental compilation). Only `io.vidocq.cyrano.cdi.internal` is exported;
+  a separate incremental compilation). Only `io.vidocq.microprofile.cyrano.cdi.internal` is exported;
   this package can be promoted to a stable public SPI if needed in M5.
 
 **Deliverable:** `@Inject @RestClient UserService client` injected by Vauban and working

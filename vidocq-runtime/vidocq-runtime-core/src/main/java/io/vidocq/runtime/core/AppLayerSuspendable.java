@@ -20,7 +20,7 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.spi.Suspendable;
-import io.vidocq.vauban.classloader.VaubanClassLoader;
+import io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;

@@ -29,14 +29,14 @@
  * (low priority) and MicroProfile Config (Ravel, high priority,
  * {@code &lt;fqn&gt;/mp-rest/url}).</p>
  *
- * <p>Strict Java Modules: this module opens nothing to {@code io.vidocq.vauban.core}. The
+ * <p>Strict Java Modules: this module opens nothing to {@code io.vidocq.jakartaee.vauban.core}. The
  * container reaches the build compatible extension and the provider instantiator through
  * {@code provides}, and instantiates this package's beans (the producer, the synthetic
  * creators and disposers) through the APT-generated {@code _VaubanComponents} provided
  * below, from inside this module.</p>
  */
-module io.vidocq.cyrano.cdi.vauban {
-    requires transitive io.vidocq.cyrano.core;
+module io.vidocq.microprofile.cyrano.cdi.vauban {
+    requires transitive io.vidocq.microprofile.cyrano.core;
 
     requires static jakarta.cdi;
     requires static jakarta.inject;
@@ -44,23 +44,23 @@ module io.vidocq.cyrano.cdi.vauban {
     // MicroProfile Config read directly when present (Ravel in Vidocq); reflection stays the fallback without it.
     requires static org.eclipse.microprofile.config;
     // Compile-only (optional at runtime): supplies the VaubanComponentProvider service type.
-    requires static io.vidocq.vauban.api;
+    requires static io.vidocq.jakartaee.vauban.api;
 
-    exports io.vidocq.cyrano.cdi.internal;
+    exports io.vidocq.microprofile.cyrano.cdi.internal;
 
     //ECB Cyrano — exposes Vauban via ServiceLoader + Java Modules providers (spec MP Rest Client 4.0 6).
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.cyrano.cdi.internal.CyranoRestClientCdiExtension;
+            with io.vidocq.microprofile.cyrano.cdi.internal.CyranoRestClientCdiExtension;
 
     //M4-3 — ProviderInstantiator CDI-aware (outs @RegisterProvider via BeanManager).
-    provides io.vidocq.cyrano.runtime.ProviderInstantiator
-            with io.vidocq.cyrano.cdi.internal.CyranoCdiProviderInstantiator;
+    provides io.vidocq.microprofile.cyrano.runtime.ProviderInstantiator
+            with io.vidocq.microprofile.cyrano.cdi.internal.CyranoCdiProviderInstantiator;
 
     // In-module instantiation and producer invocation of this package's beans (the @Produces in
     // CyranoRestClientInstanceProducer and the synthetic creators/disposers), generated as
-    // _VaubanComponents co-located in io.vidocq.cyrano.cdi.internal — so the container needs no
-    // `opens … to io.vidocq.vauban.core`. APT-generated, inert under Weld.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.cyrano.cdi.internal._VaubanComponents;
+    // _VaubanComponents co-located in io.vidocq.microprofile.cyrano.cdi.internal — so the container needs no
+    // `opens … to io.vidocq.jakartaee.vauban.core`. APT-generated, inert under Weld.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.cyrano.cdi.internal._VaubanComponents;
 }
 

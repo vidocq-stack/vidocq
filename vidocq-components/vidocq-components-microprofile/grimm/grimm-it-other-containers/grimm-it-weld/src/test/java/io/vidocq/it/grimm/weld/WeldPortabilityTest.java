@@ -19,7 +19,7 @@
  */
 package io.vidocq.it.grimm.weld;
 
-import io.vidocq.grimm.cdi.OpenApiResource;
+import io.vidocq.microprofile.grimm.cdi.OpenApiResource;
 import org.jboss.weld.environment.se.Weld;
 import org.jboss.weld.environment.se.WeldContainer;
 import org.junit.jupiter.api.AfterAll;
@@ -57,7 +57,7 @@ class WeldPortabilityTest {
     @Test
     void vaubanIsNotOnTheClassPath() {
         assertThrows(ClassNotFoundException.class,
-                () -> Class.forName("io.vidocq.vauban.core.container.VaubanContainer"));
+                () -> Class.forName("io.vidocq.jakartaee.vauban.core.container.VaubanContainer"));
     }
 
     @Test

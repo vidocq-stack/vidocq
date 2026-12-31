@@ -14,7 +14,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -36,21 +36,21 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
         </dependency>
         <!-- StartProbe defines an application layer, as a Vidocq application does (vauban#347). -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader</artifactId>
         </dependency>
         <!-- The session context: SessionMoveModulePathTest moves a session to another container (foy#114). -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-webcontexts</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -81,7 +81,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -98,9 +98,9 @@
                                  run-time generation report through java.util.logging. -->
                             <compilerArgs combine.children="append">
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.vauban.core/io.vidocq.vauban.core.access=io.vidocq.vauban.moduleit</arg>
+                                <arg>io.vidocq.jakartaee.vauban.core/io.vidocq.jakartaee.vauban.core.access=io.vidocq.jakartaee.vauban.moduleit</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.vauban.moduleit=java.logging</arg>
+                                <arg>io.vidocq.jakartaee.vauban.moduleit=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -108,7 +108,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -131,7 +131,7 @@
                          container exports to the trusted extension modules alone; SessionMoveModulePathTest
                          reads the container's run-time generation report through java.util.logging. -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-exports io.vidocq.vauban.core/io.vidocq.vauban.core.access=io.vidocq.vauban.moduleit --add-reads io.vidocq.vauban.moduleit=java.logging</argLine>
+                    <argLine>@{argLine} --add-exports io.vidocq.jakartaee.vauban.core/io.vidocq.jakartaee.vauban.core.access=io.vidocq.jakartaee.vauban.moduleit --add-reads io.vidocq.jakartaee.vauban.moduleit=java.logging</argLine>
                     <systemPropertyVariables>
                         <vauban.annotations.reflection>forbid</vauban.annotations.reflection>
                     </systemPropertyVariables>

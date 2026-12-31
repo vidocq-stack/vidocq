@@ -11,7 +11,7 @@ keeps the upstream contract, but adds the `uses` of the requested service to `io
 
 The descriptor also exports `io.opentelemetry.context.internal.shaded` (a `WeakConcurrentMap`) to
 `opentelemetry-exporter-otlp-common` only, which caches its marshalers in it (BUG-20261004-03). As in
-humboldt-otel-api, `io.vidocq.humboldt.otel.context.layer.ContextLayerExports` extends that qualified export to an
+humboldt-otel-api, `io.vidocq.microprofile.humboldt.otel.context.layer.ContextLayerExports` extends that qualified export to an
 exporter in a child module layer, which the descriptor's export does not reach; humboldt-otel-interop calls it.
 
 ## Quick verification

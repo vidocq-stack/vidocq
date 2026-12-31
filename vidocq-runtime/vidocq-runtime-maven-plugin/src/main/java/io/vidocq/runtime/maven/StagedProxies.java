@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.maven.enhance.DependencyEnhancer;
-import io.vidocq.vauban.maven.enhance.ModuleInfoRewriter;
+import io.vidocq.jakartaee.vauban.maven.enhance.DependencyEnhancer;
+import io.vidocq.jakartaee.vauban.maven.enhance.ModuleInfoRewriter;
 
 import java.io.IOException;
 import java.net.URL;
@@ -69,7 +69,7 @@ final class StagedProxies {
     private static final String PLACED = "META-INF/vauban/placed/";
 
     /** The entry of a client proxy class: Vauban names it with its suffix. */
-    private static final String PROXY_SUFFIX = io.vidocq.vauban.api.ClientProxyClass.SUFFIX + ".class";
+    private static final String PROXY_SUFFIX = io.vidocq.jakartaee.vauban.api.ClientProxyClass.SUFFIX + ".class";
 
     /** What Vauban generates in a package for the container to find the classes it generated there. */
     private static final String COMPONENTS = "_VaubanComponents.class";

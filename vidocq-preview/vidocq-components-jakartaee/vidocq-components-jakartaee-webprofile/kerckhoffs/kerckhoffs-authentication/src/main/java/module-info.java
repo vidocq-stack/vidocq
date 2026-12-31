@@ -23,9 +23,9 @@
  * server authentication module for one request and reports what it decided. It knows no servlet container and no
  * Jakarta Security type; the API is {@code provided} by the container.
  */
-module io.vidocq.kerckhoffs.authentication {
+module io.vidocq.jakartaee.kerckhoffs.authentication {
     requires transitive jakarta.security.auth.message;
     requires jakarta.servlet;
 
-    exports io.vidocq.kerckhoffs.authentication;
+    exports io.vidocq.jakartaee.kerckhoffs.authentication;
 }

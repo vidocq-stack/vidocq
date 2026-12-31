@@ -28,11 +28,11 @@
  * driver's {@code XAResource} when there is one and through that adapter otherwise; {@code JtaDataSource}
  * hands out handles on it (MANSART-066).
  */
-module io.vidocq.mansart.transactions.jdbc {
-    requires transitive io.vidocq.mansart.transactions.core;
+module io.vidocq.jakartaee.mansart.transactions.jdbc {
+    requires transitive io.vidocq.jakartaee.mansart.transactions.core;
     requires jakarta.transaction;
     requires java.sql;
     requires java.transaction.xa;
 
-    exports io.vidocq.mansart.transactions.jdbc;
+    exports io.vidocq.jakartaee.mansart.transactions.jdbc;
 }

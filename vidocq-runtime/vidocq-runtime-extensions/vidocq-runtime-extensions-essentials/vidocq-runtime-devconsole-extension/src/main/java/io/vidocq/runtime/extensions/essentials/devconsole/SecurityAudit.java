@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Request;
 
 import java.net.InetSocketAddress;
 

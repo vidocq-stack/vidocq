@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
-import io.vidocq.vauban.classloader.VaubanClassLoader;
+import io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

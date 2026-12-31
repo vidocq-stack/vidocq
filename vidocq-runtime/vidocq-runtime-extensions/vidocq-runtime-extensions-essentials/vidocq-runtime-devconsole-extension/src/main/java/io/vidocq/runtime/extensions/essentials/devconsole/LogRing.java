@@ -201,7 +201,7 @@ final class LogRing extends Handler {
 
     /**
      * The name of {@code logger} as the table shows it: every package segment cut to its first letter, the last
-     * segment whole, such as {@code i.v.c.CassiniExtension} for {@code io.vidocq.cassini.CassiniExtension};
+     * segment whole, such as {@code i.v.c.CassiniExtension} for {@code io.vidocq.jakartaee.cassini.CassiniExtension};
      * {@code (root)} for the root logger.
      */
     static String shortName(String logger) {

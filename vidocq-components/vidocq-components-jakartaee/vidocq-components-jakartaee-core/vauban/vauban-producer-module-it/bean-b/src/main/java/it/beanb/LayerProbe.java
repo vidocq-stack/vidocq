@@ -19,7 +19,7 @@
  */
 package it.beanb;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import it.liba.Counted;
 import it.liba.Gadget;
 import it.liba.Handle;
@@ -30,7 +30,7 @@ import it.liba.PooledPool;
  * Runs <em>inside</em> a Vauban layer and reports what it observes as plain text, so a test left
  * in the boot layer can assert on values without ever touching a layer class — the two layers'
  * classes are distinct, and that identity gap is precisely why the entry point must run in the
- * layer (see {@code io.vidocq.vauban.classloader.Launch}).
+ * layer (see {@code io.vidocq.jakartaee.vauban.classloader.Launch}).
  */
 public final class LayerProbe {
 

@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.examples.servlet;
 
-import io.vidocq.peano.annotation.ELAccessible;
+import io.vidocq.jakartaee.peano.annotation.ELAccessible;
 
 import java.util.List;
 

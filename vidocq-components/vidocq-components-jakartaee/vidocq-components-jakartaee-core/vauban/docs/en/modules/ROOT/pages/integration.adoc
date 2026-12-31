@@ -66,7 +66,7 @@ Without any extension, `src/main/java/module-info.java` is empty. Add the line t
 [source,java]
 ----
 module com.acme.shop {
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
 }
 ----
 
@@ -82,12 +82,12 @@ There is nothing to add for CDI. One part of Vauban is optional, the JNDI `java:
 vidocq extension add naming
 ----
 
-It writes the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.web.naming;` in `module-info.java`:
+It writes the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.naming;` in `module-info.java`:
 
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-naming-extension</artifactId>
 </dependency>
 ----
@@ -122,7 +122,7 @@ Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.a
 ----
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-core</artifactId>    <!--1-->
         <version>{project-version}</version>
     </dependency>
@@ -137,7 +137,7 @@ Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.a
             <configuration>
                 <annotationProcessorPaths>      <!--2-->
                     <path>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>{project-version}</version>
                     </path>
@@ -212,8 +212,8 @@ It prints `coffee: 12.50`.
 [source,java]
 ----
 module com.acme.shop {
-    requires io.vidocq.vauban.core;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.shop._VaubanComponents;
+    requires io.vidocq.jakartaee.vauban.core;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with com.acme.shop._VaubanComponents;
 }
 ----
 
@@ -224,7 +224,7 @@ Without it, the start ends with `Failed to create client proxy for normal-scoped
 
 In the `pom.xml` of an application that starts with `SeContainerInitializer`:
 
-. replace `org.jboss.weld.se:weld-se-core` with `io.vidocq.vauban:vauban-core`, and add the processor, as in <<cdi-se>>;
+. replace `org.jboss.weld.se:weld-se-core` with `io.vidocq.jakartaee.vauban:vauban-core`, and add the processor, as in <<cdi-se>>;
 . keep the code and the `beans.xml`.
 
 Do not leave both on the class path: the start ends with `Two or more CDI implementations found, only one is supported`.

@@ -23,13 +23,13 @@ import javax.annotation.processing.Processor;
  * Champollion annotation processor: generates a {@code <FQN>$$Binding} for
  * each type annotated with {@code @JsonbStatic}.
  */
-module io.vidocq.champollion.codegen.apt {
+module io.vidocq.jakartaee.champollion.codegen.apt {
     requires java.compiler;
     // The tree API reads the method bodies for the entities given a JAX-RS Response: optional, see ResponseEntities.
     requires static jdk.compiler;
-    requires io.vidocq.champollion.jsonb;
+    requires io.vidocq.jakartaee.champollion.jsonb;
 
-    exports io.vidocq.champollion.codegen.apt;
+    exports io.vidocq.jakartaee.champollion.codegen.apt;
 
-    provides Processor with io.vidocq.champollion.codegen.apt.JsonbStaticProcessor;
+    provides Processor with io.vidocq.jakartaee.champollion.codegen.apt.JsonbStaticProcessor;
 }

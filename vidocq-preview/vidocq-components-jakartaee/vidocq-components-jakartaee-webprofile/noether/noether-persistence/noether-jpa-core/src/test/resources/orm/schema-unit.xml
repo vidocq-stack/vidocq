@@ -6,7 +6,7 @@
             <schema>UNIT_S</schema>
         </persistence-unit-defaults>
     </persistence-unit-metadata>
-    <entity class="io.vidocq.noether.jpa.core.model.xml.fixtures.Excluded" metadata-complete="true">
+    <entity class="io.vidocq.jakartaee.noether.jpa.core.model.xml.fixtures.Excluded" metadata-complete="true">
         <attributes>
             <id name="id"/>
         </attributes>

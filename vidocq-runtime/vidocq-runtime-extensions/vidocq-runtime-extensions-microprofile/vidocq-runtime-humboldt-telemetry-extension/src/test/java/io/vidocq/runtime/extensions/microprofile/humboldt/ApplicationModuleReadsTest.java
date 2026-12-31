@@ -69,6 +69,6 @@ class ApplicationModuleReadsTest {
             }
         }
 
-        assertTrue(required.contains("io.vidocq.humboldt.exporter.otlp.grpc"), required::toString);
+        assertTrue(required.contains("io.vidocq.microprofile.humboldt.exporter.otlp.grpc"), required::toString);
     }
 }

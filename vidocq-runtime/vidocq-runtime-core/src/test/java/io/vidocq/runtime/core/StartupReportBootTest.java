@@ -27,7 +27,7 @@ import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.Verbosity;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -266,7 +266,7 @@ class StartupReportBootTest {
 
                 assertTrue(thrown.getMessage().contains("Unsatisfied"), thrown.toString());
                 assertEquals(0, thrown.getSuppressed().length);
-                assertTrue(thrown.getStackTrace()[0].getClassName().startsWith("io.vidocq.vauban."),
+                assertTrue(thrown.getStackTrace()[0].getClassName().startsWith("io.vidocq.jakartaee.vauban."),
                         "thrown by Vauban, not made again by Vidocq: " + thrown.getStackTrace()[0]);
                 List<String> warnings = records.messages(REPORT_LOGGER, Level.WARNING);
                 assertEquals(1, warnings.size(), warnings.toString());

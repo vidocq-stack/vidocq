@@ -35,7 +35,7 @@ In the Vauban parent `pom.xml` or in application modules:
     <dependencies>
         <!-- Ravel BOM -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
             <version>0.2.0</version>
         </dependency>
@@ -48,7 +48,7 @@ In modules that need MP Config:
 ```xml
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-cdi-vauban</artifactId>
     </dependency>
 </dependencies>
@@ -57,9 +57,9 @@ In modules that need MP Config:
 ## Java Modules Configuration
 
 ```java
-module io.vidocq.vauban.mymodule {
-    requires io.vidocq.ravel.api;
-    requires io.vidocq.ravel.cdi.vauban;
+module io.vidocq.jakartaee.vauban.mymodule {
+    requires io.vidocq.microprofile.ravel.api;
+    requires io.vidocq.microprofile.ravel.cdi.vauban;
     requires jakarta.inject;
     // ...
 }
@@ -153,7 +153,7 @@ The `ConfigCdiExtension` BCE is automatically registered via ServiceLoader:
 
 ```
 META-INF/services/jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-    → io.vidocq.ravel.cdi.ConfigCdiExtension
+    → io.vidocq.microprofile.ravel.cdi.ConfigCdiExtension
 ```
 
 If you use Vauban with classpath scanning, no additional configuration is required.
@@ -208,7 +208,7 @@ Registration via ServiceLoader:
 
 ```
 META-INF/services/org.eclipse.microprofile.config.spi.ConfigSource
-    → io.vidocq.vauban.VaubanInternalConfigSource
+    → io.vidocq.jakartaee.vauban.VaubanInternalConfigSource
 ```
 
 ## Programmatic Lookup
@@ -255,7 +255,7 @@ private Optional<String> optionalFeature;
 To replace Smallrye Config in `vidocq`:
 
 1. Remove the `io.smallrye.config:smallrye-config` dependency
-2. Add `io.vidocq.ravel:ravel-cdi-vauban`
+2. Add `io.vidocq.microprofile.ravel:ravel-cdi-vauban`
 3. Rebuild — no application code changes required
 
 The `ServiceLoader` will automatically replace the `ConfigProviderResolver` implementation.

@@ -27,7 +27,7 @@
              class (@Singleton / @ApplicationScoped / @Dependent / @Produces).
              Required by *every* Vidocq module that exposes user beans. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-processor</artifactId>
             <version>${vauban.version}</version>
         </dependency>

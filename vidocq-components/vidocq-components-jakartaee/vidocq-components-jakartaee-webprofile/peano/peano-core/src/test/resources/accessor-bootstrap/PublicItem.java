@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.peano.accessorconsumer.exported;
+package io.vidocq.jakartaee.peano.accessorconsumer.exported;
 
 /** API-only export used to compare direct dispatch with the standard record resolver. */
 public record PublicItem(int value) {}

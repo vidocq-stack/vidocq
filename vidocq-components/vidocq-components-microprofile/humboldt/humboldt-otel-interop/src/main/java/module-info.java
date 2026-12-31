@@ -22,17 +22,17 @@
  * providers (span/metric exporters, samplers, propagators, resources,
  * customizers) discovered via {@code ServiceLoader} to the Humboldt SDK.
  *
- * <p>Entry point: {@link io.vidocq.humboldt.otel.interop.OtelSpiAutoConfiguration}.
+ * <p>Entry point: {@link io.vidocq.microprofile.humboldt.otel.interop.OtelSpiAutoConfiguration}.
  * The OTel SDK modules are {@code requires static}: the consumer supplies them
  * at runtime (Humboldt never bundles the OTel SDK — this module only adapts it
  * when a deployment brings it, e.g. the MicroProfile Telemetry TCK).</p>
  */
-module io.vidocq.humboldt.otel.interop {
+module io.vidocq.microprofile.humboldt.otel.interop {
 
-    requires transitive io.vidocq.humboldt.sdk.trace;
-    requires transitive io.vidocq.humboldt.sdk.metric;
-    requires io.vidocq.humboldt.sdk.common;
-    requires io.vidocq.humboldt.propagator.w3c;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.trace;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.metric;
+    requires io.vidocq.microprofile.humboldt.sdk.common;
+    requires io.vidocq.microprofile.humboldt.propagator.w3c;
     requires transitive io.opentelemetry.api;
     requires transitive io.opentelemetry.context;
 
@@ -50,5 +50,5 @@ module io.vidocq.humboldt.otel.interop {
     uses io.opentelemetry.sdk.autoconfigure.spi.ResourceProvider;
     uses io.opentelemetry.sdk.autoconfigure.spi.AutoConfigurationCustomizerProvider;
 
-    exports io.vidocq.humboldt.otel.interop;
+    exports io.vidocq.microprofile.humboldt.otel.interop;
 }

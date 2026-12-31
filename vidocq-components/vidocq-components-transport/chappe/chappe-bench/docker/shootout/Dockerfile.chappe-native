@@ -64,11 +64,11 @@ COPY --from=jar-build /chappe/chappe-bench/target/classes           /work/classe
 
 # Les flags native-image (--enable-preview, --no-fallback, -march=compatibility,
 # --initialize-at-build-time=…) sont fournis par
-# /work/classes/META-INF/native-image/io.vidocq.chappe/chappe-bench/native-image.properties
+# /work/classes/META-INF/native-image/io.vidocq.transport.chappe/chappe-bench/native-image.properties
 # que native-image découvre automatiquement.
 RUN native-image \
         -cp "/work/classes:/work/deps/*" \
-        io.vidocq.chappe.bench.oop.ChappeMain \
+        io.vidocq.transport.chappe.bench.oop.ChappeMain \
         /work/chappe-native
 
 

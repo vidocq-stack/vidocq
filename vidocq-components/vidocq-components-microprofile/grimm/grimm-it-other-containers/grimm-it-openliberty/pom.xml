@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <parent>
-    <groupId>io.vidocq.grimm</groupId>
+    <groupId>io.vidocq.microprofile.grimm</groupId>
     <artifactId>grimm-it-other-containers</artifactId>
     <version>0.6.0-SNAPSHOT</version>
   </parent>
@@ -39,11 +39,11 @@
     Liberty's features, MicroProfile Config by its mpConfig feature. Liberty's mpOpenAPI feature is
     never enabled: it would serve /openapi itself and the test would prove nothing about Grimm.
     The application is compiled with grimm-processor, as the Grimm documentation asks. Its classes
-    live in io.vidocq.it.grimm: Grimm leaves its own io.vidocq.grimm.* classes out of the document.
+    live in io.vidocq.it.grimm: Grimm leaves its own io.vidocq.microprofile.grimm.* classes out of the document.
   -->
   <dependencies>
     <dependency>
-      <groupId>io.vidocq.grimm</groupId>
+      <groupId>io.vidocq.microprofile.grimm</groupId>
       <artifactId>grimm-cdi-vauban</artifactId>
       <version>${project.version}</version>
     </dependency>
@@ -80,7 +80,7 @@
         <configuration>
           <annotationProcessorPaths>
             <path>
-              <groupId>io.vidocq.grimm</groupId>
+              <groupId>io.vidocq.microprofile.grimm</groupId>
               <artifactId>grimm-processor</artifactId>
               <version>${project.version}</version>
             </path>
@@ -89,7 +89,7 @@
           <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
           <dependencies>
               <dependency>
-                  <groupId>io.vidocq.grimm</groupId>
+                  <groupId>io.vidocq.microprofile.grimm</groupId>
                   <artifactId>grimm-processor</artifactId>
                   <version>${project.version}</version>
                   <type>pom</type>

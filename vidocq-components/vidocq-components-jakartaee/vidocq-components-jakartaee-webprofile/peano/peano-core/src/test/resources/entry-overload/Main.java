@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.peano.entryoverload;
+package io.vidocq.jakartaee.peano.entryoverload;
 
 import java.util.Map;
 import java.util.Objects;

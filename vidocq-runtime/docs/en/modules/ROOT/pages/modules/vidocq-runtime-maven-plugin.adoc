@@ -438,7 +438,7 @@ The dependencies considered are the compile-scope and runtime-scope ones: everyt
 === The enriched copy
 
 Each scanned jar gets a copy in `target/vidocq-enriched/`, under its original file name: the jar with its generated
-classes, and a module descriptor that `provides io.vidocq.vauban.api.VaubanComponentProvider` with them and `requires`
+classes, and a module descriptor that `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider` with them and `requires`
 the Vauban modules they call. A jar without a descriptor is first given one, an `open module` synthesized as
 `vauban:modularize` does. `vidocq:dev`, `vidocq:run`, `vidocq:package` and `vidocq:jlink` put the copy on the module
 path in place of the original. So does the application a `@VidocqIntegrationTest` starts, under `mvn test` and `vidocq
@@ -525,7 +525,7 @@ vidocq:generate: acme-weblib-1.0.jar — Foy cannot process acme.web.Hello: <mes
 
 The whole javac output is in `target/vidocq-depgen/<artifactId>.log`. A generated file that the jar already has, and that the brick does not declare in `merge`, fails the same way.
 
-*Signed jars.* A signed jar is skipped, with a warning that says what it costs: `acme-weblib-1.0.jar is signed; not processed for Foy: what Foy generates for it is missing at run time, and the application fails when it uses the jar's Foy components` (a Mansart repository of such a jar has no implementation, and the application does not start). Name it in `<scanDependencies>` to process it anyway: its signature files are then dropped from the enriched copy. A jar a brick already processed — it carries the brick's marker — is left alone with an info line, `acme-weblib-1.0.jar — already processed for Mansart (META-INF/io.vidocq.mansart/generated); left alone`.
+*Signed jars.* A signed jar is skipped, with a warning that says what it costs: `acme-weblib-1.0.jar is signed; not processed for Foy: what Foy generates for it is missing at run time, and the application fails when it uses the jar's Foy components` (a Mansart repository of such a jar has no implementation, and the application does not start). Name it in `<scanDependencies>` to process it anyway: its signature files are then dropped from the enriched copy. A jar a brick already processed — it carries the brick's marker — is left alone with an info line, `acme-weblib-1.0.jar — already processed for Mansart (META-INF/io.vidocq.jakartaee.mansart/generated); left alone`.
 
 [#depgen-cache]
 *The cache.* Running javac over a library costs seconds, so its output is kept. The directory is `vidocq.generate.cacheDir` (also `<cacheDir>` of the goal) if set, else `$XDG_CACHE_HOME/vidocq/depgen`, else `~/.cache/vidocq/depgen`. An entry is keyed on its content: the jar, the processors, the jar's classpath (the `groupId:artifactId:version` of each dependency, since a processor's output can depend on the types it resolves there), `--release` and the JDK, so nothing needs invalidating. It is shared between projects, survives `mvn clean`, and is safe to delete.
@@ -584,8 +584,8 @@ Foy's file:
 brick=Foy
 resources=META-INF/services/jakarta.servlet.ServletContainerInitializer,META-INF/web-fragment.xml
 class-bytes=jakarta/servlet/annotation/Web,jakarta/servlet/annotation/HandlesTypes
-markers=META-INF/io.vidocq.foy/generated,META-INF/foy/class-index.list,META-INF/services/io.vidocq.foy.spi.gen.WebComponent
-merge=META-INF/services/io.vidocq.foy.spi.gen.WebComponent
+markers=META-INF/io.vidocq.jakartaee.foy/generated,META-INF/foy/class-index.list,META-INF/services/io.vidocq.jakartaee.foy.spi.gen.WebComponent
+merge=META-INF/services/io.vidocq.jakartaee.foy.spi.gen.WebComponent
 whole-jar=META-INF/foy/class-index.list
 ----
 
@@ -597,7 +597,7 @@ brick=Champollion
 application-classes=META-INF/champollion/dependency-types
 application-classes-option=champollion.jsonb.types
 markers=META-INF/champollion/rest-bindings
-merge=META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding
+merge=META-INF/services/io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding
 ----
 
 Foy's `merge` file is also among its `markers`: a jar that already has it was built with Foy's processor, so it is skipped rather than merged. Its `class-index.list` is a marker too, and `whole-jar`: Foy scans a jar without one for `@HandlesTypes` at run time, which a partial index would prevent.
@@ -699,8 +699,8 @@ The launchers say so with `-Dvidocq.app.layer.off=true`, and so does `vidocq:dev
 existed twice: a `ServiceLoader` found each of its providers twice (BUG-20261114-10).
 
 Without a layer, nothing promotes the `META-INF/services` files the annotation processors write: the application
-module declares its generated provider, `provides io.vidocq.vauban.api.VaubanComponentProvider with
-<package>._VaubanComponents;`, or opens its bean packages to `io.vidocq.vauban.core`, or the start fails with a message
+module declares its generated provider, `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with
+<package>._VaubanComponents;`, or opens its bean packages to `io.vidocq.jakartaee.vauban.core`, or the start fails with a message
 that names both. An application with a trampoline main that ran in this layout through the second copy needs it now.
 
 [#app-layer-property]
@@ -810,7 +810,7 @@ limits are in xref:usage.adoc#app-layer-dependencies[Dependencies in the applica
 == `modularize` moved to the Vauban plugin
 
 The `vidocq:modularize` goal no longer exists. It is now **`vauban:modularize`**, in
-`io.vidocq.vauban:vauban-maven-plugin` — Vauban owns the class loader and the module machinery, so
+`io.vidocq.jakartaee.vauban:vauban-maven-plugin` — Vauban owns the class loader and the module machinery, so
 the goal that writes module descriptors belongs with them. What it does is unchanged; the
 coordinates, the goal prefix, the property names and the output directory move.
 `vidocq-runtime-parent` manages the plugin's version, the Vauban the runtime is built on, so an
@@ -819,7 +819,7 @@ application declares it without one (BUG-20261025-02):
 [source,xml]
 ----
 <plugin>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-maven-plugin</artifactId>
     <executions>
         <execution>
@@ -1029,7 +1029,7 @@ Vidocq jlink — acme-gadget-1.0.jar: client proxy of acme.gadget.Gadget added t
 [#jlink-proxy-link]
 The proxy runs no constructor of the library, as under the application layer (BUG-20261118-91). The goal gives the
 copy what Vauban's loader gives the class at each start: a `protected` synthetic constructor that takes
-`io.vidocq.vauban.api.ProxyLink` and runs no code of the library, which the proxy calls instead of a constructor of
+`io.vidocq.jakartaee.vauban.api.ProxyLink` and runs no code of the library, which the proxy calls instead of a constructor of
 the class. A superclass whose constructors all take arguments gets one too, in the staged copy of its own jar; the
 chain ends at `Object`, at a superclass that has such a constructor, or at one with a non-private constructor without
 parameters. A constructor that refuses `null`, or that opens a resource or registers a listener, so runs for the
@@ -1053,7 +1053,7 @@ would no longer read back.
 
 The staged copy is no longer the published artifact. It holds the two generated classes, the class of the proxy and
 the superclasses above carry the constructor for the proxy (and a `serialVersionUID` when they are `Serializable`
-without one), its `module-info.class` provides the generated classes and requires `io.vidocq.vauban.api`, its
+without one), its `module-info.class` provides the generated classes and requires `io.vidocq.jakartaee.vauban.api`, its
 signature files are dropped, and its manifest names the artifact it comes from (`Vauban-Enhanced-From`,
 `Vauban-Enhanced-Digest`). The SBOM of the image lists the artifact it comes from. The jar of your local repository
 is untouched.
@@ -1124,7 +1124,7 @@ which keeps the application layer (for a container: vidocq:docker with -Dvidocq.
 *What an application with an encrypted jar needs.* In a launch that keeps the application layer (`vidocq:dev`,
 `vidocq:run`, the `vidocq:package` distribution, `vidocq:docker` of the `jdk` kind):
 
-* **the decryption module**, declared by the application: `io.vidocq.vauban:vauban-sjar`. Without it the start
+* **the decryption module**, declared by the application: `io.vidocq.jakartaee.vauban:vauban-sjar`. Without it the start
   logs `Encrypted JAR … found but no ByteSourcePlugin available`, and the first encrypted class is missing;
 * **the key, at start**: the environment variable `VAUBAN_SJAR_KEY` (64 hexadecimal characters, a 256-bit key),
   or a keystore named by `-Dvauban.sjar.keystore` and `-Dvauban.sjar.keypassword`. In a container:

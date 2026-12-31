@@ -20,7 +20,7 @@
 
 package io.vidocq.runtime.core;
 
-import io.vidocq.vauban.classloader.VaubanLayerFactory;
+import io.vidocq.jakartaee.vauban.classloader.VaubanLayerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;

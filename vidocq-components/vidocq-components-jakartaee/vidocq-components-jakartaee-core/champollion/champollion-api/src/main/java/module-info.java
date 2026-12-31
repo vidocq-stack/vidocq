@@ -22,10 +22,10 @@
  * and Jakarta JSON-B 3.0 specs. Champollion internal SPIs will be added as
  * their implementation progresses.
  */
-module io.vidocq.champollion.api {
+module io.vidocq.jakartaee.champollion.api {
     requires transitive jakarta.json;
     requires transitive jakarta.json.bind;
     requires static jakarta.annotation;
 
-    exports io.vidocq.champollion.spi;
+    exports io.vidocq.jakartaee.champollion.spi;
 }

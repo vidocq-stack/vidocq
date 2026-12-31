@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.humboldt;
 
-import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
+import io.vidocq.microprofile.humboldt.runtime.AutoConfiguredHumboldt;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 

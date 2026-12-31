@@ -105,7 +105,7 @@ chappe-static-index-maven-plugin/
 ### `IndexMojo.java` — skeleton
 
 ```java
-package io.vidocq.chappe.maven;
+package io.vidocq.transport.chappe.maven;
 
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -178,7 +178,7 @@ public final class IndexMojo extends AbstractMojo {
 <build>
   <plugins>
     <plugin>
-      <groupId>io.vidocq.chappe</groupId>
+      <groupId>io.vidocq.transport.chappe</groupId>
       <artifactId>chappe-static-index-maven-plugin</artifactId>
       <version>${chappe.version}</version>
       <executions>

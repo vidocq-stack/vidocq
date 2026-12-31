@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -18,29 +18,29 @@
         <!-- Compile-only: the generated $$CassiniAdapter classes of the server filters implement a cassini-api type.
              Only Cassini loads them; on another JAX-RS runtime they stay unused (BUG-20261030-02). -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
             <version>${cassini.version}</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-trace</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-propagator-w3c</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-context</artifactId>
         </dependency>
         <!-- Jakarta platform APIs are `provided`: the container brings them (the Vidocq runtime,
@@ -58,11 +58,11 @@
             <scope>provided</scope>
         </dependency>
         <!-- MicroProfile Rest Client API, through the module Vidocq ships (cyrano's repackaged fork,
-             module io.vidocq.cyrano.mp.rest.client.api). Provided: HumboldtMpRestClientListener only runs
+             module io.vidocq.microprofile.cyrano.mp.rest.client.api). Provided: HumboldtMpRestClientListener only runs
              when a Rest Client is present at run time (cyrano-core brings it); module-info reads it with
              `requires static`. -->
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-mp-rest-client-api</artifactId>
             <version>0.6.0-SNAPSHOT</version>
             <scope>provided</scope>
@@ -83,7 +83,7 @@
             tracing filters.
         -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
             <scope>provided</scope>
@@ -92,7 +92,7 @@
              HumboldtSpanFinalizer builds, and its SE bootstrap, so a test can serve requests through
              Humboldt's providers. Never shipped. -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-jdk-http</artifactId>
             <version>${cassini.version}</version>
             <scope>test</scope>
@@ -100,13 +100,13 @@
         <!-- Test only: the two Vidocq REST clients, to show that a call that gets no response still exports its
              CLIENT span, ended in error through their failure listener (Vidocq/vidocq#686). -->
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-client</artifactId>
             <version>${cassini.version}</version>
             <scope>test</scope>
@@ -142,7 +142,7 @@
                          self-register as CDI beans in a Vauban-based runtime. -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -150,7 +150,7 @@
                              at run time Cassini could not generate them in this module, and the filter lost its
                              ResourceInfo, so http.route was the concrete path (BUG-20261030-02). -->
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${cassini.version}</version>
                         </path>
@@ -159,14 +159,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${cassini.version}</version>
                         <type>pom</type>
@@ -185,9 +185,9 @@
                          (Vidocq/vidocq#822); org.reactivestreams is a test dependency the module does not read. -->
                     <argLine>
                         @{argLine}
-                        --add-opens io.vidocq.humboldt.rest/io.vidocq.humboldt.rest=io.vidocq.cyrano.core
+                        --add-opens io.vidocq.microprofile.humboldt.rest/io.vidocq.microprofile.humboldt.rest=io.vidocq.microprofile.cyrano.core
                         --add-modules org.reactivestreams
-                        --add-reads io.vidocq.humboldt.rest=org.reactivestreams
+                        --add-reads io.vidocq.microprofile.humboldt.rest=org.reactivestreams
                     </argLine>
                 </configuration>
             </plugin>

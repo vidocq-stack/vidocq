@@ -30,13 +30,13 @@
  * scan remains the documented fallback and preserves exact runtime behaviour,
  * including deployment errors the TCK expects.</p>
  */
-module io.vidocq.dirac.processor {
+module io.vidocq.microprofile.dirac.processor {
     requires java.compiler;
     // Transitively provides microprofile.metrics.api (@Timed/@Counted/@Gauge).
-    requires io.vidocq.dirac.api;
+    requires io.vidocq.microprofile.dirac.api;
 
     // No exports: an APT processor is consumed exclusively through the
     // javax.annotation.processing.Processor SPI below (javac ServiceLoader).
     provides javax.annotation.processing.Processor
-            with io.vidocq.dirac.processor.DiracMetricsProcessor;
+            with io.vidocq.microprofile.dirac.processor.DiracMetricsProcessor;
 }

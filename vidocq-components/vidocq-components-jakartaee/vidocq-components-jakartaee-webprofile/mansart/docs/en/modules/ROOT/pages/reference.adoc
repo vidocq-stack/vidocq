@@ -14,43 +14,43 @@ Artefacts, Java modules, mapping rules and annotations of Mansart. For onboardin
 |===
 | Artefact | Role
 
-| `io.vidocq.mansart:mansart-data-core`
+| `io.vidocq.jakartaee.mansart:mansart-data-core`
 | Runtime: `RepositoryRuntime`, query execution, `ResultSet` mapping. Annotations come from the standard `jakarta.data-api` / `jakarta.persistence-api`.
 
-| `io.vidocq.mansart:mansart-data-cdi`
+| `io.vidocq.jakartaee.mansart:mansart-data-cdi`
 | CDI 4.1 Lite bootstrap (BCE): `@Repository` beans, `RepositoryRuntime` producer, `dataStore` routing.
 
-| `io.vidocq.mansart:mansart-data-dialect-h2` / `mansart-data-dialect-postgresql`
+| `io.vidocq.jakartaee.mansart:mansart-data-dialect-h2` / `mansart-data-dialect-postgresql`
 | Shipped SQL dialects (`mansart-data-dialect-spi` is pulled transitively).
 
-| `io.vidocq.mansart:mansart-data-processor`
+| `io.vidocq.jakartaee.mansart:mansart-data-processor`
 | APT — static metamodel + `*RepositoryImpl` generation. Declare under `<annotationProcessorPaths>`.
 
-| `io.vidocq.mansart:mansart-data-dialect-spi`
+| `io.vidocq.jakartaee.mansart:mansart-data-dialect-spi`
 | Dialect SPI (`Dialect`, `DialectFactory`, neutral query AST).
 
-| `io.vidocq.mansart:mansart-data-dialect-h2`
+| `io.vidocq.jakartaee.mansart:mansart-data-dialect-h2`
 | H2 dialect (test reference + embedded).
 
-| `io.vidocq.mansart:mansart-data-dialect-postgresql`
+| `io.vidocq.jakartaee.mansart:mansart-data-dialect-postgresql`
 | PostgreSQL dialect (production target).
 
-| `io.vidocq.mansart:mansart-data-cdi`
+| `io.vidocq.jakartaee.mansart:mansart-data-cdi`
 | CDI 4.1 bootstrap — Vauban-compatible BCE that discovers `@Repository` via `META-INF/mansart-repositories.list`.
 
-| `io.vidocq.mansart:mansart-pool-api`
+| `io.vidocq.jakartaee.mansart:mansart-pool-api`
 | Pool public API: `PoolConfig`, `PoolMetrics`, `PoolException`, `ValidationMode`.
 
-| `io.vidocq.mansart:mansart-pool-core`
+| `io.vidocq.jakartaee.mansart:mansart-pool-core`
 | `MansartDataSource` implementation.
 
-| `io.vidocq.mansart:mansart-transactions-{api,core,cdi,jdbc}`
+| `io.vidocq.jakartaee.mansart:mansart-transactions-{api,core,cdi,jdbc}`
 | `mansart-transactions` itself is a POM aggregator — depend on `-cdi` (`@Transactional` interceptor, `@TransactionScoped`, Vauban BCE; pulls `-core`'s `MansartTransactionManager`/`UserTransaction`) and `-jdbc` for the connection bridge.
 
-| `io.vidocq.noether:noether-jpa`
+| `io.vidocq.jakartaee.noether:noether-jpa`
 | POM aggregator. Runtime applications use `noether-jpa-core`, a `noether-jpa-dialect-*` adapter and, for container injection, `noether-jpa-cdi`; APT uses `noether-jpa-processor`. See xref:noether::index.adoc[implemented modules].
 
-| `io.vidocq.mansart:mansart-architecture-tests`
+| `io.vidocq.jakartaee.mansart:mansart-architecture-tests`
 | **Test only**, never released. Runs Mansart's architecture rules (allowed dependencies per module, layers, `*-api` never on `*-core`, the pool decoupled from the other blocks, no reflection outside the documented fallbacks, no platform thread, no `ThreadLocal` outside the transaction context) on the classes of every shipped module. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`, in test scope; it brings ArchUnit (Apache-2.0), also test scope. The reflective fallbacks are listed, each with its reason, in `ArchitectureRules.REFLECTIVE_FALLBACKS`: the M7 runtime path of `mansart-data-core`, the lookups of the code the processor generates, the optional JTA probe, the `XADataSource` named by `PoolConfig.xaDataSourceClassName` and the `Method` handed to the `@Transactional` interceptor. The one `ThreadLocal` is the transaction context of `MansartTransactionManager`, a deliberate choice documented in xref:concepts.adoc[Concepts].
 |===
 
@@ -60,16 +60,16 @@ Artefacts, Java modules, mapping rules and annotations of Mansart. For onboardin
 |===
 | Module | Exports
 
-| `io.vidocq.mansart.data.core`
-| `io.vidocq.mansart.data.core` (`MansartData`, `RepositoryRuntime`); `requires transitive` the dialect SPI and `jakarta.inject`.
+| `io.vidocq.jakartaee.mansart.data.core`
+| `io.vidocq.jakartaee.mansart.data.core` (`MansartData`, `RepositoryRuntime`); `requires transitive` the dialect SPI and `jakarta.inject`.
 
-| `io.vidocq.mansart.pool.api` / `io.vidocq.mansart.pool.core`
-| `io.vidocq.mansart.pool` (`PoolConfig`, `PoolMetrics`, `ValidationMode`) / `io.vidocq.mansart.pool.core` (`MansartDataSource`).
+| `io.vidocq.jakartaee.mansart.pool.api` / `io.vidocq.jakartaee.mansart.pool.core`
+| `io.vidocq.jakartaee.mansart.pool` (`PoolConfig`, `PoolMetrics`, `ValidationMode`) / `io.vidocq.jakartaee.mansart.pool.core` (`MansartDataSource`).
 
-| `io.vidocq.mansart.transactions.api` / `.core` / `.cdi` / `.jdbc`
+| `io.vidocq.jakartaee.mansart.transactions.api` / `.core` / `.cdi` / `.jdbc`
 | `…transactions.api` (re-exports `jakarta.transaction`) / `…transactions.core` (`MansartTransactionManager`) / CDI interceptor + BCE / JDBC enlistment bridge.
 
-| `io.vidocq.noether.jpa.core`, `.dialect.spi`, `.dialect.h2`, `.dialect.postgresql`, `.processor`, `.cdi`
+| `io.vidocq.jakartaee.noether.jpa.core`, `.dialect.spi`, `.dialect.h2`, `.dialect.postgresql`, `.processor`, `.cdi`
 | The core publicly exports the generated-access SPI; model packages have qualified exports to the processor. Dialects and CDI integration are service-based modules. See xref:noether::index.adoc[implemented modules].
 |===
 
@@ -81,7 +81,7 @@ All modules are strict Java Modules — minimal `exports`, no unjustified `opens
 Mansart reaches an application's entities and repositories without reflection, so a named application module needs neither `opens` nor `exports` for their packages:
 
 * the generated metamodel (`_Book`) builds the entity's accessors inside the application's own module, and the generated repository uses it directly;
-* the processor writes, in each package of entities or repositories, a `_MansartComponents` class declared in `META-INF/services/io.vidocq.mansart.data.core.GeneratedComponents`. Mansart asks it for an entity's model (`EntityModels.of`, JDQL run at run time, the Vidocq dev console) and for a repository implementation (`MansartData.repository`, a repository bound to a named data store), by plain calls. Under Vidocq the service file is enough; a module launched outside Vidocq's application layer also declares it with `provides io.vidocq.mansart.data.core.GeneratedComponents with ….`;
+* the processor writes, in each package of entities or repositories, a `_MansartComponents` class declared in `META-INF/services/io.vidocq.jakartaee.mansart.data.core.GeneratedComponents`. Mansart asks it for an entity's model (`EntityModels.of`, JDQL run at run time, the Vidocq dev console) and for a repository implementation (`MansartData.repository`, a repository bound to a named data store), by plain calls. Under Vidocq the service file is enough; a module launched outside Vidocq's application layer also declares it with `provides io.vidocq.jakartaee.mansart.data.core.GeneratedComponents with ….`;
 * a JDQL projection into a record (`SELECT id, title FROM Book` into `List<IdTitle>`) is built by code the processor generates next to the repository, not through the record's constructor by reflection.
 
 Reflection remains the fallback where the generated code is absent: an entity or repository compiled without `mansart-data-processor`, or a container that does not load the service (Weld, Open Liberty — reflection is fine there). A repository served on the run-time path says so once, at start-up, with its cause.
@@ -254,10 +254,10 @@ Discovered via `ServiceLoader` (`provides DialectFactory with H2DialectFactory`)
 [#tooling-api]
 == The core API for tools
 
-`io.vidocq.mansart.data.core` (artefact `mansart-data-core`) exposes what a tool needs to describe an application's entities and to run a JDQL statement typed as text, without re-reading annotations or reflecting on generated classes. The Vidocq dev console uses it for its Mansart Data catalogue and its JDQL prompt. An application does not need it: repositories cover that.
+`io.vidocq.jakartaee.mansart.data.core` (artefact `mansart-data-core`) exposes what a tool needs to describe an application's entities and to run a JDQL statement typed as text, without re-reading annotations or reflecting on generated classes. The Vidocq dev console uses it for its Mansart Data catalogue and its JDQL prompt. An application does not need it: repositories cover that.
 
 `EntityModels.of(Class<E>)`::
-The `EntityModel<E>` Mansart uses for an entity: the generated `<package>._<Entity>.$MODEL` when the processor wrote one, otherwise a model built at run time from the entity's fields and its `jakarta.persistence` annotations. It throws a `MansartDataException` when Mansart cannot map the class (no id field, no no-arg constructor, a package not open to `io.vidocq.mansart.data.core`). The model's attributes carry the getter and setter handles Mansart reads and writes the entity with; a tool may use them as Mansart does, but must not change the model.
+The `EntityModel<E>` Mansart uses for an entity: the generated `<package>._<Entity>.$MODEL` when the processor wrote one, otherwise a model built at run time from the entity's fields and its `jakarta.persistence` annotations. It throws a `MansartDataException` when Mansart cannot map the class (no id field, no no-arg constructor, a package not open to `io.vidocq.jakartaee.mansart.data.core`). The model's attributes carry the getter and setter handles Mansart reads and writes the entity with; a tool may use them as Mansart does, but must not change the model.
 +
 The model is cached with its class (a `ClassValue`): a second call returns the same instance, and the model goes away with the class's loader. Under a dev reload, where the application layer is replaced while Mansart stays, a discarded layer is no longer kept in memory by Mansart.
 

@@ -10,46 +10,46 @@ Consolidated reference for the Maven artifacts, Java modules, supported annotati
 |===
 | `groupId:artifactId` | Role
 
-| `io.vidocq.champollion:champollion-api`
+| `io.vidocq.jakartaee.champollion:champollion-api`
 | Pure re-exposition of the Jakarta specs (`jakarta.json`, `jakarta.json.bind`). Useful for consumer modules that don't want to depend on an implementation.
 
-| `io.vidocq.champollion:champollion-jsonp`
+| `io.vidocq.jakartaee.champollion:champollion-jsonp`
 | JSON-P 2.1 implementation (parser, generator, object model, Patch / Pointer / Merge Patch). `JsonProvider` ServiceLoader.
 
-| `io.vidocq.champollion:champollion-jsonb`
+| `io.vidocq.jakartaee.champollion:champollion-jsonb`
 | JSON-B 3.0 implementation (`Jsonb`, `JsonbBuilder`, `JsonbConfig`). Depends on `champollion-jsonp`.
 
-| `io.vidocq.champollion:champollion-jsonb-cdi`
+| `io.vidocq.jakartaee.champollion:champollion-jsonb-cdi`
 | The CDI side of the JSON-B implementation, kept out of the core: a build compatible extension that validates the adapters, serializers and deserializers JSON-B annotations name, and a registry that hands their CDI instances to the bindings. Container-neutral: CDI and JSON-B APIs only (see <<jsonb-cdi>>).
 
-| `io.vidocq.champollion:champollion-jsonb-cdi-vauban`
+| `io.vidocq.jakartaee.champollion:champollion-jsonb-cdi-vauban`
 | Engine adapter for Vauban: lets Vauban create the registry of `champollion-jsonb-cdi`, call its observers and proxy it, without reflection and without an `opens`. The Vidocq REST extension adds it; another CDI container runs `champollion-jsonb-cdi` alone.
 
-| `io.vidocq.champollion:champollion-protobuf`
+| `io.vidocq.jakartaee.champollion:champollion-protobuf`
 | Protocol Buffers: proto3 binary wire format and canonical JSON mapping, well-known types, on `champollion-jsonp`; no third-party dependency.
 
-| `io.vidocq.champollion:champollion-protobuf-codegen`
+| `io.vidocq.jakartaee.champollion:champollion-protobuf-codegen`
 | Annotation processor (`@ProtobufStatic`), `.proto` parser and Java emitter: generates the parser of each `@ProtobufStatic` record at compile time.
 
-| `io.vidocq.champollion:champollion-protobuf-maven-plugin`
+| `io.vidocq.jakartaee.champollion:champollion-protobuf-maven-plugin`
 | `generate` Mojo bound to `generate-sources`: reads the `.proto` files of `src/main/proto` (`sourceDirectory`) and writes Java sources to `target/generated-sources/protobuf` (`outputDirectory`), in the package of each file or `javaPackage`; `staticParser` (`false` by default) also generates static parsers (xref:configuration.adoc#protobuf-plugin[its parameters]). Delegates to `champollion-protobuf-codegen`.
 
-| `io.vidocq.champollion:champollion-codegen-apt`
+| `io.vidocq.jakartaee.champollion:champollion-codegen-apt`
 | Annotation processor generating `JsonbBinding<T>` at compile time. It goes in `annotationProcessorPaths` of the compiler plugin; as a `provided` dependency, it generates nothing.
 
-| `io.vidocq.champollion:champollion-codegen-maven-plugin`
+| `io.vidocq.jakartaee.champollion:champollion-codegen-maven-plugin`
 | `champollion:generate` Mojo bound to `generate-sources`; generates bindings for the record FQNs listed explicitly in `<targets>` (no classpath scanning) — for types you cannot annotate yourself.
 
-| `io.vidocq.champollion:champollion-bench`
+| `io.vidocq.jakartaee.champollion:champollion-bench`
 | JMH benchmarks. No runtime scope.
 
-| `io.vidocq.champollion:champollion-examples`
+| `io.vidocq.jakartaee.champollion:champollion-examples`
 | Placeholder for usage examples: it holds none yet, and is not published.
 
-| `io.vidocq.champollion:champollion-tck` (in-reactor, `tck` Maven profile)
+| `io.vidocq.jakartaee.champollion:champollion-tck` (in-reactor, `tck` Maven profile)
 | Official TCK runner JSON-P 2.1 + JSON-B 3.0. Joins the reactor only under `-Ptck`; invoke through `run-official-tck-*.sh` (see xref:tck.adoc[]).
 
-| `io.vidocq.champollion:champollion-architecture-tests`
+| `io.vidocq.jakartaee.champollion:champollion-architecture-tests`
 | **Test only**, never released. Runs Champollion's architecture rules (allowed dependencies per module, layers, no reflection outside the documented runtime-mode fallbacks, no platform thread, no `ThreadLocal`, no dependency on another foundational brick) on the classes of every shipped module. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`, in test scope; it brings ArchUnit (Apache-2.0), also test scope. The reflective fallbacks are listed, each with its reason, in `ArchitectureRules.REFLECTIVE_FALLBACKS`: the JSON-B and protobuf runtime modes (superseded by generated bindings), the optional CDI lookup, and the `java.lang.reflect.Type` token of the JSON-B API.
 |===
 
@@ -59,37 +59,37 @@ Consolidated reference for the Maven artifacts, Java modules, supported annotati
 |===
 | Module | Public exports | SPI / provides
 
-| `io.vidocq.champollion.api`
-| `io.vidocq.champollion.spi` (stable public SPI, e.g. `RawJsonKeyWriter`); `requires transitive jakarta.json` and `jakarta.json.bind`
+| `io.vidocq.jakartaee.champollion.api`
+| `io.vidocq.jakartaee.champollion.spi` (stable public SPI, e.g. `RawJsonKeyWriter`); `requires transitive jakarta.json` and `jakarta.json.bind`
 | —
 
-| `io.vidocq.champollion.jsonp`
-| No public exports (one qualified export: `io.vidocq.champollion.jsonp.internal` to `io.vidocq.champollion.jsonb` only, for the P9 parser pool)
-| `provides jakarta.json.spi.JsonProvider with io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`
+| `io.vidocq.jakartaee.champollion.jsonp`
+| No public exports (one qualified export: `io.vidocq.jakartaee.champollion.jsonp.internal` to `io.vidocq.jakartaee.champollion.jsonb` only, for the P9 parser pool)
+| `provides jakarta.json.spi.JsonProvider with io.vidocq.jakartaee.champollion.jsonp.internal.ChampollionJsonProvider`
 
-| `io.vidocq.champollion.jsonb`
-| `io.vidocq.champollion.jsonb.spi` (`JsonbBinding`, `@JsonbStatic`, `PrimedJsonParser`, `JsonbLeaf`, `JsonbContexts`, `JsonbInstances`, `GenericBeanTypes`, and `DeserializerParser` [.tag-new]#NEW#, the parser a `JsonbDeserializer` is given, which stands for one value; the code generated at build calls it, so a binding generated by an earlier version must be compiled again)
-| `provides jakarta.json.bind.spi.JsonbProvider with io.vidocq.champollion.jsonb.internal.ChampollionJsonbProvider`; `uses io.vidocq.champollion.jsonb.spi.JsonbBinding`
+| `io.vidocq.jakartaee.champollion.jsonb`
+| `io.vidocq.jakartaee.champollion.jsonb.spi` (`JsonbBinding`, `@JsonbStatic`, `PrimedJsonParser`, `JsonbLeaf`, `JsonbContexts`, `JsonbInstances`, `GenericBeanTypes`, and `DeserializerParser` [.tag-new]#NEW#, the parser a `JsonbDeserializer` is given, which stands for one value; the code generated at build calls it, so a binding generated by an earlier version must be compiled again)
+| `provides jakarta.json.bind.spi.JsonbProvider with io.vidocq.jakartaee.champollion.jsonb.internal.ChampollionJsonbProvider`; `uses io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding`
 
-| `io.vidocq.champollion.jsonb.cdi`
-| `io.vidocq.champollion.jsonb.cdi`; `io.vidocq.champollion.jsonb.cdi.registry` to `io.vidocq.champollion.jsonb.cdi.vauban` only
-| `provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension with io.vidocq.champollion.jsonb.cdi.JsonbCdiExtension`
+| `io.vidocq.jakartaee.champollion.jsonb.cdi`
+| `io.vidocq.jakartaee.champollion.jsonb.cdi`; `io.vidocq.jakartaee.champollion.jsonb.cdi.registry` to `io.vidocq.jakartaee.champollion.jsonb.cdi.vauban` only
+| `provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension with io.vidocq.jakartaee.champollion.jsonb.cdi.JsonbCdiExtension`
 
-| `io.vidocq.champollion.jsonb.cdi.vauban`
+| `io.vidocq.jakartaee.champollion.jsonb.cdi.vauban`
 | No exports
-| `provides io.vidocq.vauban.api.VaubanComponentProvider with io.vidocq.champollion.jsonb.cdi.vauban.JsonbCdiVaubanComponents`
+| `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with io.vidocq.jakartaee.champollion.jsonb.cdi.vauban.JsonbCdiVaubanComponents`
 
-| `io.vidocq.champollion.protobuf`
-| `io.vidocq.champollion.protobuf`, `io.vidocq.champollion.protobuf.wkt`; `requires transitive io.vidocq.champollion.jsonp`
-| `uses io.vidocq.champollion.protobuf.ParserProvider`
+| `io.vidocq.jakartaee.champollion.protobuf`
+| `io.vidocq.jakartaee.champollion.protobuf`, `io.vidocq.jakartaee.champollion.protobuf.wkt`; `requires transitive io.vidocq.jakartaee.champollion.jsonp`
+| `uses io.vidocq.jakartaee.champollion.protobuf.ParserProvider`
 
-| `io.vidocq.champollion.protobuf.codegen`
-| `io.vidocq.champollion.protobuf.codegen`, `io.vidocq.champollion.protobuf.codegen.cli`
-| `provides javax.annotation.processing.Processor with io.vidocq.champollion.protobuf.codegen.ProtobufStaticProcessor`
+| `io.vidocq.jakartaee.champollion.protobuf.codegen`
+| `io.vidocq.jakartaee.champollion.protobuf.codegen`, `io.vidocq.jakartaee.champollion.protobuf.codegen.cli`
+| `provides javax.annotation.processing.Processor with io.vidocq.jakartaee.champollion.protobuf.codegen.ProtobufStaticProcessor`
 
-| `io.vidocq.champollion.codegen.apt`
-| `io.vidocq.champollion.codegen.apt` (the processor)
-| `provides javax.annotation.processing.Processor with io.vidocq.champollion.codegen.apt.JsonbStaticProcessor`
+| `io.vidocq.jakartaee.champollion.codegen.apt`
+| `io.vidocq.jakartaee.champollion.codegen.apt` (the processor)
+| `provides javax.annotation.processing.Processor with io.vidocq.jakartaee.champollion.codegen.apt.JsonbStaticProcessor`
 |===
 
 Internal packages (`*.internal`) are **not exported** — do not depend on them, they may break between versions. The provider classes above live in `internal` packages on purpose: they are reached through `ServiceLoader`, never referenced directly.
@@ -97,10 +97,10 @@ Internal packages (`*.internal`) are **not exported** — do not depend on them,
 [[bound-types-access]]
 === Bound types and `opens`
 
-Without a generated binding (`@JsonbStatic`, or <<rest-bindings,the binding of a type a REST resource exchanges>>), Champollion binds a type by reflection. On the module path, the module holding the type must then open its package to `io.vidocq.champollion.jsonb`, or export it when the type and the members bound are public. When it does not, the `JsonbException` names the module, the package and the line to add:
+Without a generated binding (`@JsonbStatic`, or <<rest-bindings,the binding of a type a REST resource exchanges>>), Champollion binds a type by reflection. On the module path, the module holding the type must then open its package to `io.vidocq.jakartaee.champollion.jsonb`, or export it when the type and the members bound are public. When it does not, the `JsonbException` names the module, the package and the line to add:
 
 ----
-Failed to read property author: module com.example.lib does not open package com.example.lib.book to io.vidocq.champollion.jsonb — add `opens com.example.lib.book;` to its module-info.java
+Failed to read property author: module com.example.lib does not open package com.example.lib.book to io.vidocq.jakartaee.champollion.jsonb — add `opens com.example.lib.book;` to its module-info.java
 ----
 
 [[rest-bindings]]
@@ -156,10 +156,10 @@ The entity of a `Response` shows in no signature: JAX-RS hands it to JSON-B at r
 
 A type of a dependency that the resources reach is compiled elsewhere, so the application's compilation cannot bind it: the processor lists it, by binary name, in `META-INF/champollion/dependency-types`. Run over the dependency with `-Achampollion.jsonb.types=<names>` (comma-separated), the processor binds those types, and the types they reach, there, with no annotation in the dependency. Vidocq's `generate` goal does this for the application's dependencies and writes the bindings into its enriched copy of the jar.
 
-The generated bindings implement a type of `io.vidocq.champollion.jsonb`, so a named module must read that module (`requires io.vidocq.champollion.jsonb;`, directly or through a `requires transitive`) to get them. A module that does not read it keeps the reflective mapping for all its types, and the compiler says so once:
+The generated bindings implement a type of `io.vidocq.jakartaee.champollion.jsonb`, so a named module must read that module (`requires io.vidocq.jakartaee.champollion.jsonb;`, directly or through a `requires transitive`) to get them. A module that does not read it keeps the reflective mapping for all its types, and the compiler says so once:
 
 ----
-Champollion: module shop does not read io.vidocq.champollion.jsonb; the types its resources exchange keep the reflective JSON-B mapping at run time
+Champollion: module shop does not read io.vidocq.jakartaee.champollion.jsonb; the types its resources exchange keep the reflective JSON-B mapping at run time
 ----
 
 == Supported JSON-B annotations
@@ -209,7 +209,7 @@ Champollion-specific annotations:
 
 [cols="2,5"]
 |===
-| `@JsonbStatic` (`io.vidocq.champollion.jsonb.spi`)
+| `@JsonbStatic` (`io.vidocq.jakartaee.champollion.jsonb.spi`)
 | Marks a **record** for binding generation by `champollion-codegen-apt`. With <<rest-bindings,the types REST resources exchange>>, it is the APT's only trigger — other types carrying just `@JsonbProperty` etc. stay on the runtime introspection path. [[static-components]][.tag-new]#NEW# For the JSON-B annotations of a record, its components, its package and its interfaces, the binding applies each one as the runtime does, or the record does not compile; it never skips an annotation the runtime applies. Applied: `@JsonbProperty` (name), `@JsonbTransient`, and nillability where the runtime finds it: `@JsonbNillable` (its value, so `@JsonbNillable(false)` keeps a null out) or `@JsonbProperty(nillable = true)` on the accessor or the field, else `@JsonbNillable` on the record, else on its package; a nillable `Optional` that is empty or null is written `null`, as the runtime writes it. Refused, with a compile error naming the record, the component and the annotation: `@JsonbTypeAdapter`, `@JsonbTypeSerializer`, `@JsonbTypeDeserializer` on a component (accessor, field), and a `@JsonbNumberFormat` that applies to a number component, on the component, the interface method its accessor implements, the record or its package. Before, the binding left a null out where the runtime wrote `null` (or the reverse for `@JsonbNillable(false)`), and wrote a raw number where the runtime formatted it from the record, its package or an interface (BUG-20261215-11). On the record: `@JsonbPropertyOrder` is applied as the runtime applies it (the JSON names it lists first, in its order, then the other components in their declaration order), where the binding wrote the declaration order; a record that carries `@JsonbTypeInfo`, or implements an interface that does at any depth, does not compile, where its binding wrote no discriminator. The binding and the runtime also agree where no annotation is involved (BUG-20261216-04): a `float` is written as the decimal value `Float.toString` gives, written as a `BigDecimal` (`0.1`, also in a `List`, an `Optional`, a `Map` and, in the runtime, a `float[]`; so `1e10f` gives `1.0E+10`, `1e-5f` gives `0.000010`, `16777216f` gives `16777216`, `-0.0f` gives `0.0`), where the binding, and the runtime for a `float[]`, widened it to `double` (`0.10000000149011612`); a `NaN` or an infinite `float` is refused as a `double` one is ("JSON does not allow NaN or Infinity"), and a `double` keeps its `Double.toString` form (`1.0E10`, `1.0E-5`, `-0.0`); a JSON `null` read into a primitive (`{"i":null}` into an `int`), whether a record component, a `@JsonbCreator` parameter, a setter or a field, is refused with a `JsonbException` naming the property, where the binding read `0` and the runtime failed with an exception that varied with the case; an absent property keeps its default value. `@JsonbPropertyOrder` on a record names a component by its JSON name or by its Java name, as the JSON-B API says: each name is matched against the JSON names first, then against the Java names, where only the JSON names were.
 |===
 
@@ -217,7 +217,7 @@ Champollion-specific annotations:
 
 What each property does with Champollion, its default, and the ones that have no effect: xref:configuration.adoc#jsonb-config[Configuration, `JsonbConfig`]. One property is not in the specification, `jsonb.fail-on-unknown-properties`.
 
-Static bindings are discovered automatically via `ServiceLoader` (`META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding`); to audit which types are statically bound, inspect that services file in the produced jar.
+Static bindings are discovered automatically via `ServiceLoader` (`META-INF/services/io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding`); to audit which types are statically bound, inspect that services file in the produced jar.
 
 [[number-limits]]
 == Limits on numbers [.tag-new]#NEW#
@@ -244,8 +244,8 @@ The values the `copy` operations of one `JsonPatch.apply` insert are bounded to 
 
 Auto-discovered via `ServiceLoader`:
 
-* `META-INF/services/jakarta.json.spi.JsonProvider` → `io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`
-* `META-INF/services/jakarta.json.bind.spi.JsonbProvider` → `io.vidocq.champollion.jsonb.internal.ChampollionJsonbProvider`
+* `META-INF/services/jakarta.json.spi.JsonProvider` → `io.vidocq.jakartaee.champollion.jsonp.internal.ChampollionJsonProvider`
+* `META-INF/services/jakarta.json.bind.spi.JsonbProvider` → `io.vidocq.jakartaee.champollion.jsonb.internal.ChampollionJsonbProvider`
 
 With several implementations on the class path, the first one found answers; how to force Champollion: xref:integration.adoc#which-provider[Which implementation wins].
 
@@ -286,7 +286,7 @@ Keep the JSON-B of the server off (`jsonb-3.0` on Open Liberty). The details, th
 [source,xml,subs=attributes+]
 ----
 <plugin>
-  <groupId>io.vidocq.champollion</groupId>
+  <groupId>io.vidocq.jakartaee.champollion</groupId>
   <artifactId>champollion-codegen-maven-plugin</artifactId>
   <version>{project-version}</version>
   <executions>

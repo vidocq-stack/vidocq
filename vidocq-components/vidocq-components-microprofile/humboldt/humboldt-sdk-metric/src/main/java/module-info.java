@@ -28,15 +28,15 @@
  * Long/Double variants, ExponentialHistogram, ViewRegistry / advice,
  * DELTA temporality.</p>
  */
-module io.vidocq.humboldt.sdk.metric {
+module io.vidocq.microprofile.humboldt.sdk.metric {
 
-    requires transitive io.vidocq.humboldt.api;
-    requires transitive io.vidocq.humboldt.sdk.common;
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.common;
     requires transitive io.opentelemetry.api;
     requires java.logging;
 
-    exports io.vidocq.humboldt.sdk.metric;
-    exports io.vidocq.humboldt.sdk.metric.data;
-    exports io.vidocq.humboldt.sdk.metric.aggregation;
-    exports io.vidocq.humboldt.sdk.metric.export;
+    exports io.vidocq.microprofile.humboldt.sdk.metric;
+    exports io.vidocq.microprofile.humboldt.sdk.metric.data;
+    exports io.vidocq.microprofile.humboldt.sdk.metric.aggregation;
+    exports io.vidocq.microprofile.humboldt.sdk.metric.export;
 }

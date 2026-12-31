@@ -1,2 +1,2 @@
-io.vidocq.heisenberg.cdi.internal.HeisenbergExtension
-io.vidocq.heisenberg.cdi.internal.InterceptorPriorityExtension
+io.vidocq.microprofile.heisenberg.cdi.internal.HeisenbergExtension
+io.vidocq.microprofile.heisenberg.cdi.internal.InterceptorPriorityExtension

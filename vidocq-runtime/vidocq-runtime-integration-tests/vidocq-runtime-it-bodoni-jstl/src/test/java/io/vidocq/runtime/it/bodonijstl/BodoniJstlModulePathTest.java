@@ -68,7 +68,7 @@ class BodoniJstlModulePathTest {
         Module application = BodoniJstlModulePathTest.class.getModule();
         assertTrue(application.isNamed());
         assertTrue(application.getDescriptor().provides().stream()
-                        .anyMatch(p -> p.service().equals("io.vidocq.ibarra.spi.PageIndex")),
+                        .anyMatch(p -> p.service().equals("io.vidocq.jakartaee.ibarra.spi.PageIndex")),
                 "vidocq:generate adds the page index to the module descriptor");
     }
 

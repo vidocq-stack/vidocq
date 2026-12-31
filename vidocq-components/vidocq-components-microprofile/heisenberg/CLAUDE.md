@@ -83,7 +83,7 @@ result or exception propagated according to the composition rules.
 **Build Compatible Extensions:** `HeisenbergExtension` binds the interceptor to the guarded classes
 and validates their definitions — static work a build may freeze. `InterceptorPriorityExtension`
 rewrites the interceptor's `@Priority` from `mp.fault.tolerance.interceptor.priority` when the
-container starts: it asks `io.vidocq.vauban.api.ExtensionPhase.isBuildTime()` and does nothing at
+container starts: it asks `io.vidocq.jakartaee.vauban.api.ExtensionPhase.isBuildTime()` and does nothing at
 build time, because Vauban freezes what extensions produce at build and, with Vidocq/vauban#288,
 runs an extension again at start only if it asked (heisenberg#66). Work that depends on the configuration
 the application starts with stays out of `HeisenbergExtension`. Each extension is declared twice:
@@ -100,7 +100,7 @@ singletons) maintain the state of `CircuitBreaker` and `Bulkhead` identified by
 `(BeanClass, Method)` — `@RequestScoped` beans create new instances, but FT state
 is shared in compliance with the spec.
 
-**Metrics §9 / §10:** the `io.vidocq.heisenberg.api.FtMetricsRecorder` SPI is implemented
+**Metrics §9 / §10:** the `io.vidocq.microprofile.heisenberg.api.FtMetricsRecorder` SPI is implemented
 in parallel by `DiracFtMetricsRecorder` (MP Metrics via Dirac) and `OtelFtMetricsRecorder`
 (OpenTelemetry via `GlobalOpenTelemetry`). The `FaultToleranceInterceptor` injects
 `@Any Instance<FtMetricsRecorder>` and delegates to `MetricsRecorderResolver.resolve()` which
@@ -127,10 +127,10 @@ metric families simultaneously.
 
 - **Explicit Java modules**: all submodules have a `module-info.java`.
 - **Packages**:
-  - `io.vidocq.heisenberg.api.*` — stable public SPI (PolicyContext, StateRegistry, etc.)
-  - `io.vidocq.heisenberg.internal.*` — internal, non-exported code (engines, state, composition)
-  - `io.vidocq.heisenberg.cdi.*` — CDI integration (interceptor, BCE)
-- **Maven groupId**: `io.vidocq.heisenberg`
+  - `io.vidocq.microprofile.heisenberg.api.*` — stable public SPI (PolicyContext, StateRegistry, etc.)
+  - `io.vidocq.microprofile.heisenberg.internal.*` — internal, non-exported code (engines, state, composition)
+  - `io.vidocq.microprofile.heisenberg.cdi.*` — CDI integration (interceptor, BCE)
+- **Maven groupId**: `io.vidocq.microprofile.heisenberg`
 - **Sealed interfaces**: `PolicyResult` is a sealed interface (`Success`, `Failure`, `Fallback`)
 - **Records**: prefer immutable records for policy configurations
   (`RetryConfig`, `CircuitBreakerConfig`, `BulkheadConfig`, `TimeoutConfig`)
@@ -275,7 +275,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

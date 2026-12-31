@@ -34,15 +34,15 @@ is written before a test justifies it. Beyond the internal TDD cycle:
 ## Module architecture
 
 ```
-heisenberg-api          io.vidocq.heisenberg.api
-  exports io.vidocq.heisenberg.api
+heisenberg-api          io.vidocq.microprofile.heisenberg.api
+  exports io.vidocq.microprofile.heisenberg.api
   requires org.eclipse.microprofile.faulttolerance
   → SPI : PolicyContext, StateRegistry, RetryConfig, CircuitBreakerConfig,
            BulkheadConfig, TimeoutConfig, FaultToleranceException
 
-heisenberg-core         io.vidocq.heisenberg.core
-  exports io.vidocq.heisenberg.core (public engines used by cdi-vauban)
-  requires io.vidocq.heisenberg.api
+heisenberg-core         io.vidocq.microprofile.heisenberg.core
+  exports io.vidocq.microprofile.heisenberg.core (public engines used by cdi-vauban)
+  requires io.vidocq.microprofile.heisenberg.api
   requires org.eclipse.microprofile.faulttolerance
   requires jakarta.interceptor                    (InvocationContext only)
   requires org.eclipse.microprofile.config
@@ -50,24 +50,24 @@ heisenberg-core         io.vidocq.heisenberg.core
                        BulkheadEngine, FallbackResolver, PolicyComposer,
                        AnnotationReader, ConfigResolver, StateRegistry (interface)
 
-heisenberg-cdi-vauban   io.vidocq.heisenberg.cdi
-  requires io.vidocq.heisenberg.api
-  requires io.vidocq.heisenberg.core
+heisenberg-cdi-vauban   io.vidocq.microprofile.heisenberg.cdi
+  requires io.vidocq.microprofile.heisenberg.api
+  requires io.vidocq.microprofile.heisenberg.core
   requires jakarta.enterprise.cdi
   requires jakarta.interceptor
-  requires io.vidocq.vauban.api
+  requires io.vidocq.jakartaee.vauban.api
   → Implementations : FaultToleranceInterceptor (@Interceptor),
                        HeisenbergExtension (BCE),
                        StateRegistryBean (@ApplicationScoped),
                        HeisenbergAutoDiscovery (ServiceLoader)
 
-heisenberg-bench        io.vidocq.heisenberg.bench
+heisenberg-bench        io.vidocq.microprofile.heisenberg.bench
   → JMH benchmarks vs SmallRye FT, latency/throughput by policy
 
 heisenberg-tck          (outside the reactor — Model 4.0.0)
   → TestNG + Arquillian + embedded Vauban, official MP FT 4.1 TCK runner
 
-heisenberg-examples     io.vidocq.heisenberg.examples
+heisenberg-examples     io.vidocq.microprofile.heisenberg.examples
   → Standalone examples and examples with vidocq
 ```
 
@@ -398,9 +398,9 @@ heisenberg-examples     io.vidocq.heisenberg.examples
   - Integration tests via `META-INF/microprofile-config.properties` + Ravel (`ConfigResolverIntegrationTest` — 10 tests)
   - **M8 test score: 118/118 green** (91 core + 27 CDI), no excluded test
 - [x] **§9 + §10 metrics recorders (MP Metrics + OpenTelemetry)**:
-  - SPI: `io.vidocq.heisenberg.api.FtMetricsRecorder` (interface) + `FtMetricsRecorder.NOOP`
+  - SPI: `io.vidocq.microprofile.heisenberg.api.FtMetricsRecorder` (interface) + `FtMetricsRecorder.NOOP`
   - §9 (MP Metrics): `DiracFtMetricsRecorder` (`@ApplicationScoped`) wired to the Dirac registry through `@RegistryType` ; counters / histograms / gauges named `ft.invocations.total`, `ft.retry.*`, `ft.timeout.*`, `ft.circuitbreaker.*`, `ft.bulkhead.*`
-  - §10 (OpenTelemetry): `OtelFtMetricsRecorder` (`@ApplicationScoped`) wired to `GlobalOpenTelemetry.get().getMeter("io.vidocq.heisenberg")` ; same names, attributes `method = beanClass.getCanonicalName() + "." + methodName`, `seconds` units for duration histograms, `nanoseconds` for `ft.circuitbreaker.state.total` ; explicit bucket boundaries `[0.005, 0.01, 0.025, …, 10.0]` via `setExplicitBucketBoundariesAdvice` (TCK §10 default OTel-seconds)
+  - §10 (OpenTelemetry): `OtelFtMetricsRecorder` (`@ApplicationScoped`) wired to `GlobalOpenTelemetry.get().getMeter("io.vidocq.microprofile.heisenberg")` ; same names, attributes `method = beanClass.getCanonicalName() + "." + methodName`, `seconds` units for duration histograms, `nanoseconds` for `ft.circuitbreaker.state.total` ; explicit bucket boundaries `[0.005, 0.01, 0.025, …, 10.0]` via `setExplicitBucketBoundariesAdvice` (TCK §10 default OTel-seconds)
   - **CDI fan-out**: `FaultToleranceInterceptor` injects `@Any Instance<FtMetricsRecorder>` and delegates to `MetricsRecorderResolver.resolve()` which returns either the single recorder present or a `CompositeFtMetricsRecorder` that calls all delegates in fan-out ; avoids `AmbiguousResolutionException` when §9 and §10 coexist
   - Dependencies: `io.opentelemetry:opentelemetry-api:1.39.0` (provided) on `heisenberg-cdi-vauban`, AMBN = `io.opentelemetry.api`, `requires static io.opentelemetry.api` in `module-info` ; CDI silently ignores the bean if OTel is absent at runtime
   - **TCK impact**: +16 PASS (28 → 12 fails) on `tck-official` ; the remaining 12 were symmetric CB/Fallback bugs in §9/§10 (engine-side) + 4 upstream TCK bugs on JDK 25 + 2 minor missing pieces (see § M9)

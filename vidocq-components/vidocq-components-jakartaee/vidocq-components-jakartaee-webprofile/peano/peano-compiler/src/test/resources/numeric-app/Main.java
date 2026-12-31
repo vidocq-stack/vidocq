@@ -100,8 +100,8 @@ public class Main {
         }
     }
     public static void main(String[] args) throws Exception {
-        if (ModuleLayer.boot().findModule("io.vidocq.peano.core").isPresent()
-                || ModuleLayer.boot().findModule("io.vidocq.peano.compiler").isPresent()) throw new AssertionError("Build modules resolved");
+        if (ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.core").isPresent()
+                || ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.compiler").isPresent()) throw new AssertionError("Build modules resolved");
         Path root=Path.of(args[0]);
         var values=Files.readAllLines(root.resolve("values.txt")).stream().map(Main::decode).toList();
         var context=new Context();

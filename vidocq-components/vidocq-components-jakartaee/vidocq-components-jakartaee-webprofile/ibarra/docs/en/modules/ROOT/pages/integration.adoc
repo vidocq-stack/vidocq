@@ -73,7 +73,7 @@ It writes the dependency in the `pom.xml`:
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-ibarra-pages-extension</artifactId>
 </dependency>
 ----
@@ -82,9 +82,9 @@ and these lines in `module-info.java`:
 
 [source,java]
 ----
-requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
-requires io.vidocq.ibarra.api;   // the compiled pages use it: without it, no page is compiled
-requires io.vidocq.peano.api;    // the ${...} expressions of the pages
+requires io.vidocq.runtime.extensions.jakartaee.ibarra;
+requires io.vidocq.jakartaee.ibarra.api;   // the compiled pages use it: without it, no page is compiled
+requires io.vidocq.jakartaee.peano.api;    // the ${...} expressions of the pages
 ----
 
 Two more things are yours to add, when the pages need them:
@@ -94,10 +94,10 @@ Two more things are yours to add, when the pages need them:
 | Your pages | Add
 
 | read a CDI bean: `${cart.total}`
-| `vidocq extension add el-peano`, and `requires io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`. Without `el-peano`, the request is a `500`: xref:vidocq-extension.adoc#cdi-beans[CDI beans in a page].
+| `vidocq extension add el-peano`, and `requires io.vidocq.jakartaee.vauban.api`, `jakarta.cdi` and `jakarta.inject`. Without `el-peano`, the request is a `500`: xref:vidocq-extension.adoc#cdi-beans[CDI beans in a page].
 
 | are behind a servlet of yours: `getRequestDispatcher("/WEB-INF/views/cart.jsp")`
-| `vidocq extension add servlet-foy`. The Servlet extension gives `io.vidocq.foy.api`, `io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject` through `requires transitive`: no `requires` to add (xref:{page-component-version}@vidocq::java-modules.adoc#requires[An application requires its extensions only]).
+| `vidocq extension add servlet-foy`. The Servlet extension gives `io.vidocq.jakartaee.foy.api`, `io.vidocq.jakartaee.vauban.api`, `jakarta.cdi` and `jakarta.inject` through `requires transitive`: no `requires` to add (xref:{page-component-version}@vidocq::java-modules.adoc#requires[An application requires its extensions only]).
 |===
 
 [#vidocq-existing-maven]

@@ -13,7 +13,7 @@ mvnw="$bench_dir/../../mvnw"
 case "$provider" in
     noether)
         profile=noether
-        provider_class=io.vidocq.noether.jpa.core.NoetherPersistenceProvider
+        provider_class=io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider
         ;;
     hibernate)
         profile=hibernate
@@ -69,8 +69,8 @@ else
 fi
 cp "$build_dir/test-dependencies.txt" "$build_dir/test-classpath.txt" "$report_dir/"
 if [ "$provider" = noether ]; then
-    grep -q 'io.vidocq.noether.jpa.bench._NoetherJpaAccess' \
-        "$build_dir/test-classes/META-INF/services/io.vidocq.noether.jpa.core.spi.ManagedAccessProvider"
+    grep -q 'io.vidocq.jakartaee.noether.jpa.bench._NoetherJpaAccess' \
+        "$build_dir/test-classes/META-INF/services/io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider"
     # Without its pool module, Noether opens one connection per transaction: not the measured configuration.
     grep -q 'noether-jpa-pool-mansart' "$build_dir/test-classpath.txt"
 fi
@@ -87,7 +87,7 @@ echo "${BENCH_JDBC_URL:-jdbc:h2:mem:jpa_bench (default)}" >"$report_dir/database
 results="$report_dir/jmh.json"
 # -foe true: a failing setup/preflight or benchmark makes JMH exit non-zero instead of skipping it.
 if "$java_bin" "$@" -Dbench.provider="$provider_class" -Dbench.bootstrap="$bootstrap" -cp "$classpath" org.openjdk.jmh.Main \
-    'io.vidocq.noether.jpa.bench.JpaProviderBenchmark.*' -wi 3 -i 5 -w 2s -r 2s -f 1 -t 1 \
+    'io.vidocq.jakartaee.noether.jpa.bench.JpaProviderBenchmark.*' -wi 3 -i 5 -w 2s -r 2s -f 1 -t 1 \
     -foe true -prof gc -rf json -rff "$results" >"$log" 2>&1; then
     grep -E '^Benchmark[[:space:]]+Mode|^JpaProviderBenchmark' "$log"
     echo "Raw evidence: $report_dir"

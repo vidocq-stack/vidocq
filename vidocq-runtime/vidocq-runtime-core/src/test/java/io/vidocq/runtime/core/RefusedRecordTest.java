@@ -21,7 +21,7 @@ package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.core.report.StartupAnomalies;
 import io.vidocq.runtime.core.report.StartupRecorder;
-import io.vidocq.vauban.core.container.ExtensionsAtStart;
+import io.vidocq.jakartaee.vauban.core.container.ExtensionsAtStart;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

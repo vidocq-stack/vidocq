@@ -100,7 +100,7 @@ class ExtensionCatalogTest {
             // Their endpoints are theirs. A resource of the application needs `requires` the two do not write.
             "health-knock", Set.of("rest-cassini"),
             "metrics-dirac", Set.of("rest-cassini"),
-            // The expressions of the annotations. The accessors of a @Named bean need `requires io.vidocq.peano.api`.
+            // The expressions of the annotations. The accessors of a @Named bean need `requires io.vidocq.jakartaee.peano.api`.
             "security-kerckhoffs", Set.of("el-peano"));
 
     /**

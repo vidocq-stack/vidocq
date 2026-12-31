@@ -6,7 +6,7 @@
 -->
 <persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
     <persistence-unit name="xml-default" transaction-type="JTA">
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Record</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
@@ -14,9 +14,9 @@
     </persistence-unit>
     <!-- Platform §13.12: @Inject @Ledger EntityManager and @Inject @Ledger EntityManagerFactory reach this unit. -->
     <persistence-unit name="xml-ledger" transaction-type="JTA">
-        <qualifier>io.vidocq.noether.jpa.cdi.moduleit.Ledger</qualifier>
+        <qualifier>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Ledger</qualifier>
         <jta-data-source>ledger</jta-data-source>
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Record</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
@@ -24,7 +24,7 @@
     </persistence-unit>
     <persistence-unit name="xml-vouchers" transaction-type="JTA">
         <non-jta-data-source>allocations</non-jta-data-source>
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Voucher</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Voucher</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
@@ -32,9 +32,9 @@
     </persistence-unit>
     <!-- An application-scoped EntityManager in place of the transaction-scoped one (§8.2.1.6). -->
     <persistence-unit name="xml-archive" transaction-type="JTA">
-        <qualifier>io.vidocq.noether.jpa.cdi.moduleit.Archive</qualifier>
+        <qualifier>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Archive</qualifier>
         <scope>jakarta.enterprise.context.ApplicationScoped</scope>
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Record</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
@@ -42,10 +42,10 @@
     </persistence-unit>
     <!-- Another provider than Noether (§9.1): the container hands the unit to its createContainerEntityManagerFactory. -->
     <persistence-unit name="xml-recorded" transaction-type="JTA">
-        <qualifier>io.vidocq.noether.jpa.cdi.moduleit.Recorded</qualifier>
-        <provider>io.vidocq.noether.jpa.cdi.moduleit.RecordingProvider</provider>
+        <qualifier>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Recorded</qualifier>
+        <provider>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.RecordingProvider</provider>
         <jta-data-source>ledger</jta-data-source>
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Record</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="vendor.flag" value="on"/>
@@ -54,7 +54,7 @@
     <!-- A resource-local unit has no EntityManager bean: its scope is logged as ignored (Jakarta Persistence 3.2, §7.6). -->
     <persistence-unit name="xml-local" transaction-type="RESOURCE_LOCAL">
         <scope>jakarta.enterprise.context.RequestScoped</scope>
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Record</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.jdbc.url" value="jdbc:h2:mem:moduleit-local;DB_CLOSE_DELAY=-1"/>
@@ -63,9 +63,9 @@
     </persistence-unit>
     <!-- The unit and a data source bean (OrdersSource) of one name: Vidocq/vidocq#1293. -->
     <persistence-unit name="orders" transaction-type="JTA">
-        <qualifier>io.vidocq.noether.jpa.cdi.moduleit.Orders</qualifier>
+        <qualifier>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Orders</qualifier>
         <jta-data-source>orders</jta-data-source>
-        <class>io.vidocq.noether.jpa.cdi.moduleit.Record</class>
+        <class>io.vidocq.jakartaee.noether.jpa.cdi.moduleit.Record</class>
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
         <properties>
             <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>

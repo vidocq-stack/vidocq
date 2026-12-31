@@ -154,7 +154,7 @@ public final class ReflectionExceptions {
         /**
          * Spares the classes of a package.
          *
-         * @param packagePattern an ArchUnit package pattern, {@code io.vidocq.foy.internal.gen..} for the package and
+         * @param packagePattern an ArchUnit package pattern, {@code io.vidocq.jakartaee.foy.internal.gen..} for the package and
          *     its sub-packages
          * @param reason why reflection is wanted there, in one sentence
          */

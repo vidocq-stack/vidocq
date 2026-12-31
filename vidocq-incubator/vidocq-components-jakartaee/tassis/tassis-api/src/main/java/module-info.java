@@ -22,8 +22,8 @@
  * {@code jakarta.jms-api} already ships its own {@code module-info} (module
  * {@code jakarta.messaging}, package {@code jakarta.jms}), so no Vidocq fork is
  * needed. This module exists purely so sibling modules depend on
- * {@code io.vidocq.tassis.api} rather than directly on the spec artifact.
+ * {@code io.vidocq.jakartaee.tassis.api} rather than directly on the spec artifact.
  */
-module io.vidocq.tassis.api {
+module io.vidocq.jakartaee.tassis.api {
     requires transitive jakarta.messaging;
 }

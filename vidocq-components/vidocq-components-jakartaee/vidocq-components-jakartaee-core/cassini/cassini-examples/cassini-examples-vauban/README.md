@@ -8,7 +8,7 @@ End-to-end demo: `http://localhost:8080/` displays a real web page that consumes
 
 ```bash
 mvn -pl cassini-examples/cassini-examples-vauban \
-    exec:java -Dexec.mainClass=io.vidocq.cassini.examples.vauban.Main
+    exec:java -Dexec.mainClass=io.vidocq.jakartaee.cassini.examples.vauban.Main
 ```
 
 or `Main.java` from IntelliJ. Open `http://localhost:8080/` in your browser.
@@ -72,9 +72,9 @@ var container = VaubanContainer.builder()
 
 ```
 # META-INF/vauban-beans.list — generated
-io.vidocq.cassini.examples.vauban.resource.GreetingResource
-io.vidocq.cassini.examples.vauban.resource.TodoResource
-io.vidocq.cassini.examples.vauban.service.TodoService
+io.vidocq.jakartaee.cassini.examples.vauban.resource.GreetingResource
+io.vidocq.jakartaee.cassini.examples.vauban.resource.TodoResource
+io.vidocq.jakartaee.cassini.examples.vauban.service.TodoService
 ```
 
 **Benefits**:
@@ -89,7 +89,7 @@ io.vidocq.cassini.examples.vauban.service.TodoService
 
 ```xml
 <plugin>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-maven-plugin</artifactId>
     <version>${vauban.version}</version>
     <executions>
@@ -139,7 +139,7 @@ return req -> {
 
 ### 4. Static file serving — Chappe `StaticFileHandler`
 
-Chappe natively provides a `StaticFileHandler` (`io.vidocq.chappe.files.StaticFileHandler`, artifact `chappe-files`) with classpath support, fallback chain, and in-memory cache:
+Chappe natively provides a `StaticFileHandler` (`io.vidocq.transport.chappe.files.StaticFileHandler`, artifact `chappe-files`) with classpath support, fallback chain, and in-memory cache:
 
 ```java
 StaticFileHandler.builder()

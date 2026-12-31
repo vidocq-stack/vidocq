@@ -6,7 +6,7 @@
 <plugin>
   <name>Champollion :: Codegen Maven Plugin</name>
   <description>Maven plugin: scans the class path of the project and has champollion-codegen-apt generate the JSON-B bindings of the classes that cannot be annotated</description>
-  <groupId>io.vidocq.champollion</groupId>
+  <groupId>io.vidocq.jakartaee.champollion</groupId>
   <artifactId>champollion-codegen-maven-plugin</artifactId>
   <version>@project.version@</version>
   <goalPrefix>champollion-codegen</goalPrefix>
@@ -30,7 +30,7 @@ For classes annotated with @JsonbStatic directly in the project sources, this pl
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
       <phase>generate-sources</phase>
-      <implementation>io.vidocq.champollion.codegen.maven.GenerateMojo</implementation>
+      <implementation>io.vidocq.jakartaee.champollion.codegen.maven.GenerateMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>

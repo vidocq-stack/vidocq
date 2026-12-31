@@ -21,7 +21,7 @@
  * Module-path proof vehicle for Noether Validation Core. It only {@code requires} the provider
  * module: the provider is found through the module graph, never through the class path.
  */
-module io.vidocq.noether.validation.moduleit {
-    requires io.vidocq.noether.validation.core;
+module io.vidocq.jakartaee.noether.validation.moduleit {
+    requires io.vidocq.jakartaee.noether.validation.core;
     requires jakarta.validation;
 }

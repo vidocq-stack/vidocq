@@ -53,7 +53,7 @@ An application keeps a `requires jakarta.*` that none of its extensions gives:
 
 An application whose extensions do not give CDI, `config-ravel` with MicroProfile extensions that do not go through
 the runtime SPI (Fault Tolerance, JWT, Telemetry, OpenAPI), needs no `requires jakarta.cdi` either: the tooling
-writes `requires io.vidocq.vauban.api` for its beans, which gives it.
+writes `requires io.vidocq.jakartaee.vauban.api` for its beans, which gives it.
 
 The one `opens` an application keeps for Vidocq is `opens db.migration;`, when it runs migrations with VDSMLT, a
 resource package, not a package of classes: the scripts are
@@ -70,7 +70,7 @@ Vidocq generates at build what would otherwise look inside your classes by refle
 [source,java]
 ----
 module com.example.library {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini
     // added by vidocq: the runtime reaches these packages by reflection
     opens com.example.library.book; // vidocq:reflection
 }
@@ -186,7 +186,7 @@ When a library fails to reach a package of your application by reflection, the f
 
 ----
 [ERROR] Module com.example.library does not open package com.example.library.report to
-io.vidocq.champollion.jsonb, which reached class com.example.library.report.Report by reflection
+io.vidocq.jakartaee.champollion.jsonb, which reached class com.example.library.report.Report by reflection
 at run time. The build checks cannot see this use: add `opens com.example.library.report;`
 to module-info.java (or make it an `open module`). See "Java modules in a Vidocq application"
 in the documentation.
@@ -207,7 +207,7 @@ vidocq create --name library --group-id com.example -x rest-cassini --open-modul
 [source,java]
 ----
 open module com.example.library {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini
 }
 ----
 

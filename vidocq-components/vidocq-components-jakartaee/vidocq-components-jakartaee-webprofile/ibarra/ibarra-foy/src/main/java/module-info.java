@@ -18,9 +18,9 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** Foy page-engine provider; no implementation package is exported. */
-module io.vidocq.ibarra.foy {
-    requires io.vidocq.ibarra.core;
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.foy.api;
-    provides io.vidocq.foy.spi.jsp.JspEngine with io.vidocq.ibarra.foy.internal.IbarraJspEngine;
+module io.vidocq.jakartaee.ibarra.foy {
+    requires io.vidocq.jakartaee.ibarra.core;
+    requires io.vidocq.jakartaee.ibarra.api;
+    requires io.vidocq.jakartaee.foy.api;
+    provides io.vidocq.jakartaee.foy.spi.jsp.JspEngine with io.vidocq.jakartaee.ibarra.foy.internal.IbarraJspEngine;
 }

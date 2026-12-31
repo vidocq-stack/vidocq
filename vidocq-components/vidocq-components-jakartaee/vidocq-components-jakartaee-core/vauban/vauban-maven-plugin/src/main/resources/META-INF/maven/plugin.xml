@@ -3,7 +3,7 @@
 <plugin>
     <name>Vauban Maven Plugin</name>
     <description>Build-time CDI bean discovery and proxy generation</description>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-maven-plugin</artifactId>
     <version>@project.version@</version>
     <goalPrefix>vauban</goalPrefix>
@@ -13,7 +13,7 @@
         <mojo>
             <goal>generate</goal>
             <description>Scan dependency JARs and project classes for CDI beans, write META-INF/vauban-beans.list</description>
-            <implementation>io.vidocq.vauban.maven.generate.GenerateMojo</implementation>
+            <implementation>io.vidocq.jakartaee.vauban.maven.generate.GenerateMojo</implementation>
             <language>java</language>
             <instantiationStrategy>per-lookup</instantiationStrategy>
             <phase>process-classes</phase>
@@ -67,7 +67,7 @@
         <mojo>
             <goal>enhance-dependencies</goal>
             <description>Enhance a copy of a third-party dependency jar so a produced type that is not fully public can be proxied at build time; rewrites the jar's module-info to provide the generated component provider (issue #42, opt-in).</description>
-            <implementation>io.vidocq.vauban.maven.enhance.EnhanceDependenciesMojo</implementation>
+            <implementation>io.vidocq.jakartaee.vauban.maven.enhance.EnhanceDependenciesMojo</implementation>
             <language>java</language>
             <instantiationStrategy>per-lookup</instantiationStrategy>
             <phase>package</phase>
@@ -112,7 +112,7 @@
         <mojo>
             <goal>encrypt</goal>
             <description>Encrypt internal classes of a modular JAR in-place with AES-256-GCM. Exported/opened packages stay clear; all others are encrypted.</description>
-            <implementation>io.vidocq.vauban.maven.generate.EncryptMojo</implementation>
+            <implementation>io.vidocq.jakartaee.vauban.maven.generate.EncryptMojo</implementation>
             <language>java</language>
             <instantiationStrategy>per-lookup</instantiationStrategy>
             <phase>package</phase>
@@ -162,7 +162,7 @@
                 </parameter>
                 <parameter>
                     <name>sjarKey</name>
-                    <type>io.vidocq.vauban.maven.generate.EncryptMojo$HiddenKey</type>
+                    <type>io.vidocq.jakartaee.vauban.maven.generate.EncryptMojo$HiddenKey</type>
                     <required>false</required>
                     <editable>true</editable>
                     <description>Discouraged: the AES-256 key itself, 64 hexadecimal digits. Use the VAUBAN_SJAR_KEY environment variable, sjarKeyFile or sjarKeyServerId</description>
@@ -203,7 +203,7 @@
         <mojo>
             <goal>dist</goal>
             <description>Package the application as a distribution ZIP with launch scripts and all dependency JARs</description>
-            <implementation>io.vidocq.vauban.maven.generate.DistMojo</implementation>
+            <implementation>io.vidocq.jakartaee.vauban.maven.generate.DistMojo</implementation>
             <language>java</language>
             <instantiationStrategy>per-lookup</instantiationStrategy>
             <phase>package</phase>
@@ -295,7 +295,7 @@
             <requiresOnline>false</requiresOnline>
             <aggregator>false</aggregator>
             <phase>prepare-package</phase>
-            <implementation>io.vidocq.vauban.maven.modularize.ModularizeMojo</implementation>
+            <implementation>io.vidocq.jakartaee.vauban.maven.modularize.ModularizeMojo</implementation>
             <language>java</language>
             <instantiationStrategy>per-lookup</instantiationStrategy>
             <threadSafe>true</threadSafe>

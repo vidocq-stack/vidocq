@@ -24,17 +24,17 @@
             <artifactId>vidocq-runtime-resource-spi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
         </dependency>
         <dependency>
             <!-- Universal-loader launch mode: VidocqAppLayer resolves the application
                  archives into a child module layer defined by the VaubanClassLoader. -->
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader</artifactId>
         </dependency>
         <dependency>
@@ -56,13 +56,13 @@
             <!-- The configuration of the runtime is MicroProfile Config's (Vidocq/vidocq#925): the API alone, as the
                  named module org.eclipse.microprofile.config that Ravel repackages. No implementation here: the
                  extension of one brings it (vidocq-runtime-ravel-config-extension for Ravel). -->
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
 
         <dependency>
             <!-- The tests read real configurations: Ravel, as an application with config-ravel has it. -->
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
             <scope>test</scope>
         </dependency>

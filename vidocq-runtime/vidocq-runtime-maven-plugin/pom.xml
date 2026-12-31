@@ -65,21 +65,21 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-indexer</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-maven-plugin</artifactId>
             <version>${vauban.version}</version>
         </dependency>
         <dependency>
             <!-- ProxyLinkWeaver: the staged copy of a library gets the constructor chain Vauban's loader weaves. -->
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-weaver</artifactId>
             <version>${vauban.version}</version>
         </dependency>
@@ -106,13 +106,13 @@
 
         <!-- Build tooling: vidocq:generate compiles the application's JSP pages with Ibarra (vidocq#232). -->
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId><artifactId>ibarra-compiler</artifactId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId><artifactId>ibarra-compiler</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId><artifactId>peano-core</artifactId><scope>test</scope>
+            <groupId>io.vidocq.jakartaee.peano</groupId><artifactId>peano-core</artifactId><scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId><artifactId>peano-processor</artifactId>
+            <groupId>io.vidocq.jakartaee.peano</groupId><artifactId>peano-processor</artifactId>
             <version>${peano.version}</version><scope>test</scope>
         </dependency>
         <dependency>
@@ -267,10 +267,10 @@
                                  the path, without peano-api, and the compile died on ELAccessible (main, 2026-11-22,
                                  on some runners only). Staged here, with its pom and dependencies. -->
                             <extraArtifacts>
-                                <extraArtifact>io.vidocq.peano:peano-processor:${peano.version}:jar</extraArtifact>
+                                <extraArtifact>io.vidocq.jakartaee.peano:peano-processor:${peano.version}:jar</extraArtifact>
                                 <!-- module-provides compiles with Vauban's processor, a dependency of no module the plugin
                                      needs at run time either. -->
-                                <extraArtifact>io.vidocq.vauban:vauban-processor:${vauban.version}:jar</extraArtifact>
+                                <extraArtifact>io.vidocq.jakartaee.vauban:vauban-processor:${vauban.version}:jar</extraArtifact>
                             </extraArtifacts>
                         </configuration>
                         <executions>

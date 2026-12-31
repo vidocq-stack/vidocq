@@ -17,8 +17,8 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.cassini.core {
-    requires transitive io.vidocq.cassini.api;
+module io.vidocq.jakartaee.cassini.core {
+    requires transitive io.vidocq.jakartaee.cassini.api;
     requires transitive jakarta.ws.rs;
     requires static jakarta.annotation;
     requires static jakarta.inject;
@@ -34,47 +34,47 @@ module io.vidocq.cassini.core {
 
     // Maintenance API for hosts that hot-reload the application in the same JVM
     // (Vidocq dev mode, layer re-creation) — the only unqualified export of this module.
-    exports io.vidocq.cassini.runtime;
+    exports io.vidocq.jakartaee.cassini.runtime;
 
-    exports io.vidocq.cassini.internal
-            to io.vidocq.cassini.tck,
-               io.vidocq.cassini.testing,
-               io.vidocq.cassini.client,
-               io.vidocq.cassini.maven.plugin;
-    exports io.vidocq.cassini.internal.gen
-            to io.vidocq.cassini.tck,
-               io.vidocq.cassini.maven.plugin;
-    exports io.vidocq.cassini.internal.context
-            to io.vidocq.cassini.tck;
-    exports io.vidocq.cassini.internal.filter
-            to io.vidocq.cassini.tck,
-               io.vidocq.cassini.testing;
-    exports io.vidocq.cassini.internal.multipart
-            to io.vidocq.cassini.tck;
-    exports io.vidocq.cassini.internal.runtime
-            to io.vidocq.cassini.tck,
-               io.vidocq.cassini.chappe,
-               io.vidocq.cassini.jdkhttp,
-               io.vidocq.cassini.servlet,
-               io.vidocq.cassini.client;
-    exports io.vidocq.cassini.internal.transport
-            to io.vidocq.cassini.tck;
+    exports io.vidocq.jakartaee.cassini.internal
+            to io.vidocq.jakartaee.cassini.tck,
+               io.vidocq.jakartaee.cassini.testing,
+               io.vidocq.jakartaee.cassini.client,
+               io.vidocq.jakartaee.cassini.maven.plugin;
+    exports io.vidocq.jakartaee.cassini.internal.gen
+            to io.vidocq.jakartaee.cassini.tck,
+               io.vidocq.jakartaee.cassini.maven.plugin;
+    exports io.vidocq.jakartaee.cassini.internal.context
+            to io.vidocq.jakartaee.cassini.tck;
+    exports io.vidocq.jakartaee.cassini.internal.filter
+            to io.vidocq.jakartaee.cassini.tck,
+               io.vidocq.jakartaee.cassini.testing;
+    exports io.vidocq.jakartaee.cassini.internal.multipart
+            to io.vidocq.jakartaee.cassini.tck;
+    exports io.vidocq.jakartaee.cassini.internal.runtime
+            to io.vidocq.jakartaee.cassini.tck,
+               io.vidocq.jakartaee.cassini.chappe,
+               io.vidocq.jakartaee.cassini.jdkhttp,
+               io.vidocq.jakartaee.cassini.servlet,
+               io.vidocq.jakartaee.cassini.client;
+    exports io.vidocq.jakartaee.cassini.internal.transport
+            to io.vidocq.jakartaee.cassini.tck;
 
     // No opens: every transport extends CassiniRuntimeDelegate through the
     // qualified export above — the reflective shims that needed deep access
     // are gone (CASSINI-003 unification).
 
-    provides io.vidocq.cassini.spi.http.CassiniStack.BuilderFactory
-            with io.vidocq.cassini.internal.CassiniStackBuilderFactory;
+    provides io.vidocq.jakartaee.cassini.spi.http.CassiniStack.BuilderFactory
+            with io.vidocq.jakartaee.cassini.internal.CassiniStackBuilderFactory;
 
     // ServiceLoader-registered, build-time generated dispatch metadata. An application that
     // `provides ResourceAdapter with <Class>$$CassiniAdapter` (and likewise RouteProvider) lets the
     // module system instantiate the providers from its CLOSED resource package, so cassini-core
     // never reflects into it — no `opens`, no `exports` required (AdapterRegistry / RouteRegistry).
-    uses io.vidocq.cassini.spi.gen.ResourceAdapter;
-    uses io.vidocq.cassini.spi.gen.RouteProvider;
-    uses io.vidocq.cassini.spi.gen.ProviderDescriptor;
-    uses io.vidocq.cassini.spi.security.LocatorGuard;
+    uses io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter;
+    uses io.vidocq.jakartaee.cassini.spi.gen.RouteProvider;
+    uses io.vidocq.jakartaee.cassini.spi.gen.ProviderDescriptor;
+    uses io.vidocq.jakartaee.cassini.spi.security.LocatorGuard;
 
     // Jakarta REST 4.0 §4.1.2: the Feature and DynamicFeature service providers of the application, which the stack
     // registers unless its Application sets jakarta.ws.rs.loadServices to false (FeatureServices).

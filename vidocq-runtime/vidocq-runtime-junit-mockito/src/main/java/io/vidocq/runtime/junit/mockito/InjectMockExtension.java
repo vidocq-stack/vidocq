@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.junit.mockito;
 
-import io.vidocq.vauban.api.InstanceOverrides;
+import io.vidocq.jakartaee.vauban.api.InstanceOverrides;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.CDI;

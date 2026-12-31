@@ -591,9 +591,9 @@ The harness is documented in detail in
 
 ### Implementation notes
 
-- **Static native-image config**: `chappe-bench/src/main/resources/META-INF/native-image/io.vidocq.chappe/chappe-bench/native-image.properties`
+- **Static native-image config**: `chappe-bench/src/main/resources/META-INF/native-image/io.vidocq.transport.chappe/chappe-bench/native-image.properties`
   — automatically discovered by `native-image` when chappe-bench is in the
-  classpath. `--initialize-at-build-time` covers `io.vidocq.chappe.{api,core,http}`
+  classpath. `--initialize-at-build-time` covers `io.vidocq.transport.chappe.{api,core,http}`
   (zero reflection in project — audited, see Phase A of plan).
 - **Distroless**: base (dynamic libc) for native binary, static for Go.
 - **No reflection to configure**: `reflect-config.json` and `resource-config.json`

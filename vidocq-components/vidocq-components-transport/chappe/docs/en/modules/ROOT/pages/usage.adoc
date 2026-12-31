@@ -11,7 +11,7 @@ Chappe uses the JDK's `SSLContext`/`SSLEngine` directly. No wrapper, no reimplem
 [source,java]
 ----
 import javax.net.ssl.SSLContext;
-import io.vidocq.chappe.api.*;
+import io.vidocq.transport.chappe.api.*;
 
 SSLContext sslContext = ...;   // loaded from a JKS / PKCS12 keystore
 
@@ -41,7 +41,7 @@ A TLS listener can ask clients for a certificate. Pass a `ClientAuth` mode with 
 ----
 import java.security.KeyStore;
 import javax.net.ssl.*;
-import io.vidocq.chappe.api.*;
+import io.vidocq.transport.chappe.api.*;
 
 KeyStore serverKeys = ...;      // the server's key pair (PKCS12)
 KeyStore trustedClients = ...;  // the client certificates or CAs you accept
@@ -152,7 +152,7 @@ For multi-domain TLS, hand in an `SSLContext` configured with SNI (the JDK picks
 
 == Advanced static file serving
 
-Filesystem → classpath fallback chain, in-memory cache, sidecar compression, SPA mode. `StaticFileHandler` is `io.vidocq.chappe.files.StaticFileHandler`, in the artifact `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.chappe.files;`):
+Filesystem → classpath fallback chain, in-memory cache, sidecar compression, SPA mode. `StaticFileHandler` is `io.vidocq.transport.chappe.files.StaticFileHandler`, in the artifact `chappe-files` [.tag-new]#NEW# (`requires io.vidocq.transport.chappe.files;`):
 
 [source,java]
 ----

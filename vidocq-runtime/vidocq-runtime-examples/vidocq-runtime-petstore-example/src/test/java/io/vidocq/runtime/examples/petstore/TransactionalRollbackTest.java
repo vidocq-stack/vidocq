@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  * extension} for {@code @Transactional} support, writes through Mansart Data repositories ({@link
  * PetRepository}) inside {@code @Transactional} service methods ({@link PetService}), and brings
  * no {@code mansart-transactions-jdbc} of its own. Before the fix, {@code mansart-data-cdi}'s
- * JDBC-to-JTA bridge ({@code io.vidocq.mansart.transactions.jdbc.ConnectionXAResource}) was never
+ * JDBC-to-JTA bridge ({@code io.vidocq.jakartaee.mansart.transactions.jdbc.ConnectionXAResource}) was never
  * on this application's module path either, for the same reason described on {@link
  * io.vidocq.runtime.examples.mansart.TransactionalRollbackTest}: the jar is an optional dependency
  * of {@code mansart-data-cdi} and neither Mansart extension this example depends on brought it in.

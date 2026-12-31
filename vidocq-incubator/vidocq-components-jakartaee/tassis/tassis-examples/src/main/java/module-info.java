@@ -19,12 +19,12 @@
  */
 /**
  * Runnable examples of Jakarta Messaging with Tassis. One {@code requires} is enough:
- * {@code io.vidocq.tassis.core} gives access to the Jakarta Messaging API as well. The second
+ * {@code io.vidocq.jakartaee.tassis.core} gives access to the Jakarta Messaging API as well. The second
  * one is for the examples that open a broker to the network, the third for the one that
  * reaches it through a pool.
  */
-module io.vidocq.tassis.examples {
-    requires io.vidocq.tassis.core;
-    requires io.vidocq.tassis.server;
-    requires io.vidocq.tassis.pool;
+module io.vidocq.jakartaee.tassis.examples {
+    requires io.vidocq.jakartaee.tassis.core;
+    requires io.vidocq.jakartaee.tassis.server;
+    requires io.vidocq.jakartaee.tassis.pool;
 }

@@ -31,7 +31,7 @@
  *
  * <p>The integration is 100% based on standard SPIs:</p>
  * <ul>
- *   <li>CDI 4.1 BuildCompatibleExtension of {@code io.vidocq.knock.cdi.vauban}
+ *   <li>CDI 4.1 BuildCompatibleExtension of {@code io.vidocq.microprofile.knock.cdi.vauban}
  *       — discover {@code @Liveness/@Readiness/@Startup} beans;</li>
  *   <li>JAX-RS scanning {@code @Path} beans by
  *       {@code vidocq-runtime-cassini-rest-extension} — automatic mount of
@@ -51,13 +51,13 @@ module io.vidocq.runtime.extensions.microprofile.knock {
     // Knock modules — transitively re-exposed to consuming applications
     // so that user @Liveness/@Readiness/@Startup beans can
     // implement HealthCheck without manually declaring requires Knock.
-    requires transitive io.vidocq.knock.api;
-    requires transitive io.vidocq.knock.core;
-    requires transitive io.vidocq.knock.cdi.vauban;
-    requires transitive io.vidocq.knock.jaxrs;
+    requires transitive io.vidocq.microprofile.knock.api;
+    requires transitive io.vidocq.microprofile.knock.core;
+    requires transitive io.vidocq.microprofile.knock.cdi.vauban;
+    requires transitive io.vidocq.microprofile.knock.jaxrs;
 
     // Cassini REST extension: it scans the knock JAX-RS resource (@Path).
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
 
     requires jakarta.cdi;
     requires jakarta.ws.rs;

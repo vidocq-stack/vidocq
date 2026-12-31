@@ -86,7 +86,7 @@ the **plugin**'s `<dependencies>` (not the project's):
 
 `vidocq-runtime-devservice-otel` starts `grafana/otel-lgtm` (pinned, `vidocq.dev.otel.image` to change it): an
 OpenTelemetry collector in front of Grafana, Tempo (traces), Loki (logs) and Prometheus (metrics). It applies when
-MicroProfile Telemetry (Humboldt, `io.vidocq.humboldt.runtime.HumboldtAutoConfigure`) is on the application's class
+MicroProfile Telemetry (Humboldt, `io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure`) is on the application's class
 path and no endpoint is given (`otel.exporter.otlp.endpoint` or `OTEL_EXPORTER_OTLP_ENDPOINT` as a `-D`, an
 environment variable or the goal's configuration); otherwise the log and the report say why it did not start.
 
@@ -223,7 +223,7 @@ Add the **optional** processor to `annotationProcessorPaths` — it generates on
   <configuration>
     <annotationProcessorPaths>
       <path>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
         <!-- version managed by vidocq-runtime-parent -->
       </path>

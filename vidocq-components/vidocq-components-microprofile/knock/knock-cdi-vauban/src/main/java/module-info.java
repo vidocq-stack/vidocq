@@ -29,23 +29,23 @@
  * <p>Optional module: a standalone SE deployment does not need this module and can feed
  * the registry directly through its programmatic API.</p>
  */
-module io.vidocq.knock.cdi.vauban {
-    requires transitive io.vidocq.knock.core;
+module io.vidocq.microprofile.knock.cdi.vauban {
+    requires transitive io.vidocq.microprofile.knock.core;
 
     requires static jakarta.cdi;
     requires static jakarta.inject;
     requires static jakarta.annotation;
     // Required at runtime under any CDI container, not only Vauban: the build weaves a
-    // `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
+    // `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
     // classes cannot be loaded without this module. It also supplies the VaubanComponentProvider
     // service type.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
 
     // In-module instantiation AND method invocation of this package's beans
     // (HealthCheckRegistrar, KnockCdiHealthCheckRegistry), generated as _VaubanComponents co-located
-    // in io.vidocq.knock.cdi.internal: the container creates them through their package-private
+    // in io.vidocq.microprofile.knock.cdi.internal: the container creates them through their package-private
     // @Inject constructors and fires the @Observes @Initialized observer through this provider — so
-    // it needs no deep reflection and no `opens … to io.vidocq.vauban.core`.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.knock.cdi.internal._VaubanComponents;
+    // it needs no deep reflection and no `opens … to io.vidocq.jakartaee.vauban.core`.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.knock.cdi.internal._VaubanComponents;
 }

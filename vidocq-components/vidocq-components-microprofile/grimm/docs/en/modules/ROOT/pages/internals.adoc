@@ -104,7 +104,7 @@ The final `OpenAPI` is then stored in **`GrimmModelCache`**: a one-time initiali
 
 == Vauban BCE: `GrimmExtension`
 
-The class discovery lives in `io.vidocq.grimm.cdi.GrimmExtension`, a Build Compatible Extension that uses exactly two CDI 4.1 Lite hooks, `@Enhancement` and `@Synthesis`:
+The class discovery lives in `io.vidocq.microprofile.grimm.cdi.GrimmExtension`, a Build Compatible Extension that uses exactly two CDI 4.1 Lite hooks, `@Enhancement` and `@Synthesis`:
 
 [source,java]
 ----
@@ -112,7 +112,7 @@ The class discovery lives in `io.vidocq.grimm.cdi.GrimmExtension`, a Build Compa
 public void registerApplicationClass(ClassConfig classConfig) {
     // Records every application class found by the CDI scanner —
     // spec §4.4: the annotation scan covers all application classes,
-    // not only @Path resources. Grimm's own classes (io.vidocq.grimm.*)
+    // not only @Path resources. Grimm's own classes (io.vidocq.microprofile.grimm.*)
     // are skipped so the /openapi endpoint never documents itself.
 }
 
@@ -123,7 +123,7 @@ public void registerScannedTypes(SyntheticComponents components) {
 }
 ----
 
-The recorded class names belong to the extension instance, so to one container. Its `@Synthesis` phase registers a synthetic `ScannedTypes` bean whose parameter lists them, and `ScannedTypesCreator` resolves them in the container, through the application's class loader. The creator also adds every resource class `grimm-processor` described in the application's `META-INF/services/io.vidocq.grimm.spi.gen.OpenApiContribution`: in `annotated` discovery mode a `@Path` class with no bean-defining annotation is not a bean, so the extension never sees it, and its generated description is what puts it in the document. Up to 0.3.0, the names lived in a `static` set, shared by every container of the class loader (grimm#22).
+The recorded class names belong to the extension instance, so to one container. Its `@Synthesis` phase registers a synthetic `ScannedTypes` bean whose parameter lists them, and `ScannedTypesCreator` resolves them in the container, through the application's class loader. The creator also adds every resource class `grimm-processor` described in the application's `META-INF/services/io.vidocq.microprofile.grimm.spi.gen.OpenApiContribution`: in `annotated` discovery mode a `@Path` class with no bean-defining annotation is not a bean, so the extension never sees it, and its generated description is what puts it in the document. Up to 0.3.0, the names lived in a `static` set, shared by every container of the class loader (grimm#22).
 
 `GrimmConfigProducer` `@Produces` the `GrimmConfig` (read from MicroProfile Config). `GrimmModelCache` is a regular `@ApplicationScoped` bean, which takes the `ScannedTypes` through an `Instance` (the synthetic bean only exists once the extension ran) and whose first `getDocument()` runs the pipeline [.tag-new]#NEW#; later calls return the cached reference. A runtime that mounts the resources itself calls `servedUnder(...)` before that first read, so that the document gives the path they answer on (BUG-20261205-41).
 
@@ -164,7 +164,7 @@ Symmetrically, `JsonDeserializer` and `YamlDeserializer` consume the static file
 
 No lock is taken; serialisation itself can parallelise safely.
 
-On Cassini, `OpenApiResource` is served by an adapter built with `grimm-cdi-vauban`: the module runs `cassini-processor`, with a compile-only `requires static io.vidocq.cassini.api`. Cassini finds the adapter by name in the resource's package, so building the stack no longer generates it at run time. On another JAX-RS runtime the class is present but never loaded, and the module does not need Cassini.
+On Cassini, `OpenApiResource` is served by an adapter built with `grimm-cdi-vauban`: the module runs `cassini-processor`, with a compile-only `requires static io.vidocq.jakartaee.cassini.api`. Cassini finds the adapter by name in the resource's package, so building the stack no longer generates it at run time. On another JAX-RS runtime the class is present but never loaded, and the module does not need Cassini.
 
 == Further reading
 

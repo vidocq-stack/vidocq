@@ -51,14 +51,14 @@ AOT compatible (GraalVM, Leyden CDS) — generated classes are hidden classes sc
 ## Java module
 
 ```java
-module io.vidocq.mansart.data.core {
-    requires io.vidocq.mansart.data.api;
-    requires io.vidocq.mansart.data.dialect.spi;
+module io.vidocq.jakartaee.mansart.data.core {
+    requires io.vidocq.jakartaee.mansart.data.api;
+    requires io.vidocq.jakartaee.mansart.data.dialect.spi;
     requires java.sql;
     requires jakarta.data;
 
-    exports io.vidocq.mansart.data.core;
-    uses io.vidocq.mansart.data.dialect.DialectFactory;
+    exports io.vidocq.jakartaee.mansart.data.core;
+    uses io.vidocq.jakartaee.mansart.data.dialect.DialectFactory;
 }
 ```
 

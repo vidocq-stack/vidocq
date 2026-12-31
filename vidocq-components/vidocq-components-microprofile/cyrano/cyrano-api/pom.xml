@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,7 +14,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-mp-rest-client-api</artifactId>
         </dependency>
         <!-- Jakarta REST annotations and client types, used on the client interfaces. A Jakarta
@@ -38,14 +38,14 @@
                 <directory>src/main/resources</directory>
                 <filtering>true</filtering>
                 <includes>
-                    <include>io/vidocq/cyrano/spi/version.properties</include>
+                    <include>io/vidocq/microprofile/cyrano/spi/version.properties</include>
                 </includes>
             </resource>
             <resource>
                 <directory>src/main/resources</directory>
                 <filtering>false</filtering>
                 <excludes>
-                    <exclude>io/vidocq/cyrano/spi/version.properties</exclude>
+                    <exclude>io/vidocq/microprofile/cyrano/spi/version.properties</exclude>
                 </excludes>
             </resource>
         </resources>

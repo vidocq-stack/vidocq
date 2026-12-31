@@ -24,12 +24,12 @@
  * <p><strong>Java Modules note — Vidocq fork of the MicroProfile Health API</strong>
  * (see {@code docs/adr/ADR-001-java-modules-workaround-microprofile-health.md}) :</p>
  *
- * <p>Knock depends on a fork `io.vidocq.knock:knock-mp-health-api` that includes
+ * <p>Knock depends on a fork `io.vidocq.microprofile.knock:knock-mp-health-api` that includes
  * a {@code module-info.class}. The module name remains {@code microprofile.health.api},
  * identical to upstream, which preserves {@code requires} compatibility.</p>
  */
-module io.vidocq.knock.api {
+module io.vidocq.microprofile.knock.api {
     requires transitive microprofile.health.api;
 
-    exports io.vidocq.knock.spi;
+    exports io.vidocq.microprofile.knock.spi;
 }

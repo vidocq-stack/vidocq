@@ -31,12 +31,12 @@ import java.util.stream.Stream;
 
 /**
  * The {@code requires} of a module that holds a bean: what Vauban generates for the bean reads {@code
- * io.vidocq.vauban.api}, which brings the CDI and Inject APIs the bean is written with. Most extensions re-export it, and
+ * io.vidocq.jakartaee.vauban.api}, which brings the CDI and Inject APIs the bean is written with. Most extensions re-export it, and
  * an application without one of them had no module to read it from (BUG-20261204-74).
  */
 final class BeanApi {
 
-    static final String DIRECTIVE = "requires io.vidocq.vauban.api";
+    static final String DIRECTIVE = "requires io.vidocq.jakartaee.vauban.api";
 
     /** The id that marks the line {@code vidocq doctor --fix} writes, as {@link ModuleInfoEditor#REFLECTION}. */
     static final String BEANS = "beans";

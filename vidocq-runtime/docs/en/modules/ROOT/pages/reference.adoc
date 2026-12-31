@@ -40,19 +40,19 @@ Operational reference for Vidocq Runtime — Maven coordinates, MicroProfile Con
 | Aggregator of the shipped extensions, grouped by domain (essentials, jakartaee-core, jakartaee-web, microprofile, repackaged). The dev console is `io.vidocq.runtime.extensions.essentials:vidocq-runtime-devconsole-extension` (xref:dev-console.adoc[Dev console]).
 
 
-| `io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-peano-el-extension:{project-version}`
+| `io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-peano-el-extension:{project-version}`
 | Jakarta Expression Language 6.0 through Peano; standard provider discovery and the `el` startup report. Companion bundle `vidocq-runtime-peano-el-extension-codegen` generates application accessor tables. See xref:modules/vidocq-runtime-extensions.adoc#peano-el[Expression Language (Peano)].
 
-| `io.vidocq.runtime.extensions.jakartaee.web:vidocq-runtime-ibarra-pages-extension:{project-version}`
+| `io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-ibarra-pages-extension:{project-version}`
 | Jakarta Pages 4.0 through Ibarra: Foy serves the JSP pages `vidocq:generate` compiled into the application module, and the `pages` startup report lists them. See xref:modules/vidocq-runtime-extensions.adoc#ibarra-pages[Jakarta Pages (Ibarra)].
 
-| `io.vidocq.runtime.extensions.jakartaee.web:vidocq-runtime-bodoni-jstl-extension:{project-version}`
+| `io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-bodoni-jstl-extension:{project-version}`
 | Jakarta Standard Tag Library 3.0 through Bodoni: the `c:`, `fmt:`, `fn:`, `x:` and `sql:` tags in the pages Ibarra compiles, with Ibarra, the Servlet extension and Peano (and `bodoni-peano`, for `peano.reflection=deny`), and the `jstl` startup report. See xref:modules/vidocq-runtime-extensions.adoc#bodoni-jstl[Jakarta Standard Tag Library (Bodoni)].
 
-| `io.vidocq.runtime.extensions.jakartaee.web:vidocq-runtime-foy-websocket-extension:{project-version}`
+| `io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-foy-websocket-extension:{project-version}`
 | Jakarta WebSocket 2.2 through Foy, server and client APIs with annotated and programmatic endpoints, CDI in the endpoints (codegen bundle `vidocq-runtime-foy-websocket-extension-codegen`), the allowed origins of `vidocq.websocket.allowed-origins` and the scheme check of `vidocq.websocket.require-same-scheme`. `vidocq extension add websocket-foy` adds it; the Vaadin extension, in https://codefloe.com/VidocqCodeUniverse_VCU/vidocq_vcu_extension_vaadin[its own repository], brings it to a Vaadin application. See xref:modules/vidocq-runtime-extensions.adoc#foy-websocket[Jakarta WebSocket (Foy)].
 
-| `io.vidocq.runtime.extensions.jakartaee.web:vidocq-runtime-naming-extension:{project-version}`
+| `io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-naming-extension:{project-version}`
 | JNDI `java:` names answered by the running container through Vauban Naming, each declared by a `vidocq.naming.<name without java:>` key: a bean (`javax.sql.DataSource @Named("orders")`) or a link to another name, such as a pool name (`java:comp/env/orders`), enlisted in the transactions. Also answers the environment elements of `web.xml` (`<env-entry>`, `<resource-ref>`, ...) and injects the `@Resource` fields, setters and class-level references of the beans. Sets `java.naming.factory.initial` only when the application chose no factory. See xref:modules/vidocq-runtime-extensions.adoc#naming[JNDI java: names].
 
 | `io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}`
@@ -424,8 +424,8 @@ environment or in a system property.
   Also registers Peano APT accessor-provider fragments in the compiled application
   module descriptor; existing access directives are preserved.
  Compiles the application's JSP pages with Ibarra first, when its module requires
-  `io.vidocq.ibarra.api` (xref:modules/vidocq-runtime-extensions.adoc#ibarra-pages[Jakarta Pages (Ibarra)]).
-  The plugin depends on `io.vidocq.ibarra:ibarra-compiler` for it: build tooling, never in the application.
+  `io.vidocq.jakartaee.ibarra.api` (xref:modules/vidocq-runtime-extensions.adoc#ibarra-pages[Jakarta Pages (Ibarra)]).
+  The plugin depends on `io.vidocq.jakartaee.ibarra:ibarra-compiler` for it: build tooling, never in the application.
 
 | `vidocq:package`
 | Standalone distribution: `bin/<artifactId>.sh` + `bin/<artifactId>.cmd` launchers (`vidocq.scriptName`), `lib/*.jar` (the parent layer) and `app/*.jar` (the application and, by default, its libraries), attached as a `-dist.zip` that keeps the execute bit of the `.sh` launcher.
@@ -440,7 +440,7 @@ environment or in a system property.
 | Verifies every `vidocq-runtime-<name>-extension` declared in the pom is correctly wired (bound to `validate` via `pluginManagement`).
 
 | `vauban:modularize` (Vauban plugin)
-| Patches the non-modular jars of the runtime closure with a synthesized `module-info` (default phase `prepare-package`). Lives in `io.vidocq.vauban:vauban-maven-plugin`, not in this one.
+| Patches the non-modular jars of the runtime closure with a synthesized `module-info` (default phase `prepare-package`). Lives in `io.vidocq.jakartaee.vauban:vauban-maven-plugin`, not in this one.
 
 | `vidocq:jlink`
 | Standalone Java image (`target/dist/`) with binary launcher.

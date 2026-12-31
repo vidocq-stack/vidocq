@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.dirac.live;
 
-import io.vidocq.dirac.cdi.internal.MetricRegistryProducerBean;
+import io.vidocq.microprofile.dirac.cdi.internal.MetricRegistryProducerBean;
 import org.eclipse.microprofile.metrics.MetricRegistry;
 
 import java.util.List;

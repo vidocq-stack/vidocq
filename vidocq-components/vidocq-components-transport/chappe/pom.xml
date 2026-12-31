@@ -12,7 +12,7 @@
         <relativePath>../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.chappe</groupId>
+    <groupId>io.vidocq.transport.chappe</groupId>
     <artifactId>chappe-parent</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -106,43 +106,43 @@
         <dependencies>
             <!-- Inter-project dependencies -->
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-http</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-websocket</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-grpc</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-files</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-grpc-client</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <!-- Test fixtures, test scope in the modules that use them, never published. -->
             <dependency>
-                <groupId>io.vidocq.chappe</groupId>
+                <groupId>io.vidocq.transport.chappe</groupId>
                 <artifactId>chappe-test-support</artifactId>
                 <version>${project.version}</version>
                 <scope>test</scope>
@@ -220,9 +220,9 @@
                         <configuration>
                             <parameter>
                                 <ignoreMissingClassesByRegularExpressions combine.children="append">
-                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.(Grpc|WebSocket|CloseCodes|StaticFileHandler).*</ignoreMissingClassesByRegularExpression>
-                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.client\..*</ignoreMissingClassesByRegularExpression>
-                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.chappe\.api\.internal\.WebSocketRefusalLog</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.transport\.chappe\.api\.(Grpc|WebSocket|CloseCodes|StaticFileHandler).*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.transport\.chappe\.api\.client\..*</ignoreMissingClassesByRegularExpression>
+                                    <ignoreMissingClassesByRegularExpression>io\.vidocq\.transport\.chappe\.api\.internal\.WebSocketRefusalLog</ignoreMissingClassesByRegularExpression>
                                 </ignoreMissingClassesByRegularExpressions>
                             </parameter>
                         </configuration>

@@ -185,18 +185,18 @@ library/
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-core</artifactId>
             <version>${noether.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-dialect-h2</artifactId>
             <version>${noether.version}</version>
             <scope>runtime</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-pool-mansart</artifactId>
             <version>${noether.version}</version>
             <scope>runtime</scope>
@@ -218,7 +218,7 @@ library/
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.noether</groupId>
+                            <groupId>io.vidocq.jakartaee.noether</groupId>
                             <artifactId>noether-jpa-processor</artifactId>
                             <version>${noether.version}</version>
                         </path>
@@ -255,7 +255,7 @@ library/
 | compile
 | The provider. It brings the Jakarta Persistence 3.2 API the application codes against, so the POM does not declare
   that API. The application also compiles against the provider itself, because the entity access the processor
-  generates implements its SPI, `io.vidocq.noether.jpa.core.spi`.
+  generates implements its SPI, `io.vidocq.jakartaee.noether.jpa.core.spi`.
 
 | `noether-jpa-dialect-h2`
 | runtime
@@ -357,7 +357,7 @@ database generate the key: `@GeneratedValue(strategy = GenerationType.IDENTITY)`
              xsi:schemaLocation="https://jakarta.ee/xml/ns/persistence https://jakarta.ee/xml/ns/persistence/persistence_3_2.xsd"
              version="3.2">
     <persistence-unit name="library" transaction-type="RESOURCE_LOCAL">
-        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+        <provider>io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider</provider>
         <class>com.acme.library.Book</class>
         <properties>
             <property name="jakarta.persistence.jdbc.url" value="jdbc:h2:mem:library;DB_CLOSE_DELAY=-1"/>
@@ -382,9 +382,9 @@ database generate the key: `@GeneratedValue(strategy = GenerationType.IDENTITY)`
 ----
 module com.acme.library {
     requires jakarta.persistence;
-    requires io.vidocq.noether.jpa.core;
+    requires io.vidocq.jakartaee.noether.jpa.core;
 
-    provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider
         with com.acme.library._NoetherJpaAccess;
 }
 ----
@@ -398,13 +398,13 @@ to the main one on the class path and in Vidocq's tests.
 Leave the clause out and the build tells you, with the exact line to add:
 
 ----
-[WARNING] Noether hands the accesses it generated over through ServiceLoader: declare them in the module-info.java of com.acme.library, or Noether will need the entity packages opened to io.vidocq.noether.jpa.core:
-      provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with com.acme.library._NoetherJpaAccess;
+[WARNING] Noether hands the accesses it generated over through ServiceLoader: declare them in the module-info.java of com.acme.library, or Noether will need the entity packages opened to io.vidocq.jakartaee.noether.jpa.core:
+      provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider with com.acme.library._NoetherJpaAccess;
 ----
 
 Run it anyway, and the factory refuses to start with a `PersistenceException` that names both ways out:
 `Noether cannot access the class com.acme.library.Book: compile it with noether-jpa-processor and declare the access
-it generates (…), or open its package to io.vidocq.noether.jpa.core (…)`.
+it generates (…), or open its package to io.vidocq.jakartaee.noether.jpa.core (…)`.
 
 On the class path there is no module descriptor to write: the processor also registers the accesses in
 `META-INF/services`.
@@ -501,7 +501,7 @@ Nothing is generated or defined when the application starts, and no package has 
 ahead-of-time setting needs: the project's Leyden AOT cache smoke test runs an application built this way (see
 xref:performance.adoc[Performance]). Entities compiled without the processor, such
 as entities in a third-party jar, still work: Noether then generates their access when the factory starts, which
-needs their package opened to `io.vidocq.noether.jpa.core`. See xref:concepts.adoc#entity-access[Entity access].
+needs their package opened to `io.vidocq.jakartaee.noether.jpa.core`. See xref:concepts.adoc#entity-access[Entity access].
 
 === Without `persistence.xml`
 
@@ -510,7 +510,7 @@ Jakarta Persistence 3.2 can also describe a unit in code, with `PersistenceConfi
 [source,java]
 ----
 var unit = new PersistenceConfiguration("catalog")
-    .provider("io.vidocq.noether.jpa.core.NoetherPersistenceProvider")
+    .provider("io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider")
     .managedClass(Book.class)
     .property(PersistenceConfiguration.JDBC_URL, "jdbc:h2:mem:catalog;DB_CLOSE_DELAY=-1")
     .property(PersistenceConfiguration.JDBC_USER, "sa")

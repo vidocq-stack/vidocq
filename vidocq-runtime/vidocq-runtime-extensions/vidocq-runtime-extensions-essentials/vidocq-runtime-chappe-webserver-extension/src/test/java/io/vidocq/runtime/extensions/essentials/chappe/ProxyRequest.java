@@ -19,11 +19,11 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Body;
-import io.vidocq.chappe.api.Headers;
-import io.vidocq.chappe.api.HttpMethod;
-import io.vidocq.chappe.api.HttpVersion;
-import io.vidocq.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Body;
+import io.vidocq.transport.chappe.api.Headers;
+import io.vidocq.transport.chappe.api.HttpMethod;
+import io.vidocq.transport.chappe.api.HttpVersion;
+import io.vidocq.transport.chappe.api.Request;
 
 import java.net.InetAddress;
 import java.net.InetSocketAddress;

@@ -27,7 +27,7 @@ Every setting of Noether, by the way you use it. A setting that needs more than 
 [#keys-where]
 == Which keys work where
 
-The `vidocq.persistence.*` keys are read by the Vidocq extension, and work in a Vidocq application only: there they complete or replace `persistence.xml`. The properties of a unit, `jakarta.persistence.*` and `io.vidocq.noether.*`, are read by Noether itself, the same wherever it runs; in `vidocq.properties` they come after the prefix `vidocq.persistence.<unit>.properties.`. What changes from one stack to another is where the connections come from: a pool of the pool extension on Vidocq, the data source of the server on Open Liberty and Quarkus, where Noether replaces the server's provider (xref:integration.adoc#open-liberty[Integration]), and the `jakarta.persistence.jdbc.*` properties alone.
+The `vidocq.persistence.*` keys are read by the Vidocq extension, and work in a Vidocq application only: there they complete or replace `persistence.xml`. The properties of a unit, `jakarta.persistence.*` and `io.vidocq.jakartaee.noether.*`, are read by Noether itself, the same wherever it runs; in `vidocq.properties` they come after the prefix `vidocq.persistence.<unit>.properties.`. What changes from one stack to another is where the connections come from: a pool of the pool extension on Vidocq, the data source of the server on Open Liberty and Quarkus, where Noether replaces the server's provider (xref:integration.adoc#open-liberty[Integration]), and the `jakarta.persistence.jdbc.*` properties alone.
 
 [cols="3,2,2,2",options="header"]
 |===
@@ -153,7 +153,7 @@ A named pool needs one more thing, in the `pom.xml`: the processor that generate
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                 <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
                 <version>${vidocq.version}</version>
             </path>
@@ -418,7 +418,7 @@ Noether reads no configuration file of its own, no environment variable, and no 
 
 | `jakarta.persistence.provider`
 | none
-| Replaces the `<provider>` of the unit. Noether takes a unit that names no provider, or `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`. Name it: another provider on the path could take the unit otherwise.
+| Replaces the `<provider>` of the unit. Noether takes a unit that names no provider, or `io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider`. Name it: another provider on the path could take the unit otherwise.
 |===
 
 [#driver-explained%collapsible]
@@ -482,7 +482,7 @@ With `noether-jpa-pool-mansart` next to Noether, the connections of a unit that 
 | `PT5S`
 | How long a transaction waits for a free connection, as an ISO-8601 duration: `PT5S`, not `5s`, which is refused.
 
-| `io.vidocq.noether.jpa.pool`
+| `io.vidocq.jakartaee.noether.jpa.pool`
 | on
 | `false` opens one connection per transaction, pool or not, and removes the `INFO` line.
 |===
@@ -512,7 +512,7 @@ Versions 1.0 to 3.2 are read, each in the namespace of its schema. The structure
 
 | `<provider>`
 | none
-| `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`.
+| `io.vidocq.jakartaee.noether.jpa.core.NoetherPersistenceProvider`.
 
 | `<class>`, `<jar-file>`, `<mapping-file>`
 | none
@@ -815,7 +815,7 @@ With a Jakarta Validation provider on the path, such as Hibernate Validator, the
 |===
 | Property | Default | Description
 
-| `io.vidocq.noether.jpa.dialect`
+| `io.vidocq.jakartaee.noether.jpa.dialect`
 | asked of the database
 | `h2` or `postgresql`. Not needed, unless the driver announces another product name. The jar of the dialect must be there: otherwise the start stops with the list of those it found.
 |===

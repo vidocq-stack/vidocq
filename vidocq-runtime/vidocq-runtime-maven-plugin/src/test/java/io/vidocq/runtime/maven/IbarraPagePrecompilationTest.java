@@ -44,9 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** vidocq#232: {@code vidocq:generate} compiles the application's JSP pages with Ibarra. */
 class IbarraPagePrecompilationTest {
 
-    private static final String PAGE_INDEX = "io.vidocq.ibarra.spi.PageIndex";
-    private static final Set<String> MODULES = Set.of("io.vidocq.ibarra.api", "io.vidocq.ibarra.core",
-            "io.vidocq.peano.api", "io.vidocq.peano.core", "jakarta.servlet", "jakarta.servlet.jsp", "jakarta.el");
+    private static final String PAGE_INDEX = "io.vidocq.jakartaee.ibarra.spi.PageIndex";
+    private static final Set<String> MODULES = Set.of("io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.ibarra.core",
+            "io.vidocq.jakartaee.peano.api", "io.vidocq.jakartaee.peano.core", "jakarta.servlet", "jakarta.servlet.jsp", "jakarta.el");
 
     @TempDir Path work;
 
@@ -86,7 +86,7 @@ class IbarraPagePrecompilationTest {
 
     @Test
     void an_application_without_pages_is_left_alone() throws Exception {
-        module("io.vidocq.ibarra.api");
+        module("io.vidocq.jakartaee.ibarra.api");
         byte[] before = Files.readAllBytes(classes().resolve("module-info.class"));
 
         assertEquals(0, IbarraPagePrecompilation.apply(classes(), modulePath(), warnings::add));
@@ -97,7 +97,7 @@ class IbarraPagePrecompilationTest {
 
     @Test
     void the_pages_under_meta_inf_resources_are_compiled_and_indexed() throws Exception {
-        module("io.vidocq.ibarra.api");
+        module("io.vidocq.jakartaee.ibarra.api");
         resource("META-INF/resources/hello.jsp", "<%= \"hello\" %>");
         resource("META-INF/resources/admin/panel.jsp", "<%= \"panel\" %>");
 
@@ -112,7 +112,7 @@ class IbarraPagePrecompilationTest {
     /** A forward target kept under the classes root's WEB-INF, out of the client's reach, is a page too. */
     @Test
     void a_page_under_web_inf_is_compiled_too() throws Exception {
-        module("io.vidocq.ibarra.api");
+        module("io.vidocq.jakartaee.ibarra.api");
         resource("WEB-INF/views/greet.jsp", "<%= \"greet\" %>");
 
         assertEquals(1, IbarraPagePrecompilation.apply(classes(), modulePath(), warnings::add));
@@ -124,7 +124,7 @@ class IbarraPagePrecompilationTest {
     /** BUG-20261205-01: the classes hold the tag file, and so does the web root staged from them. */
     @Test
     void a_tag_file_under_web_inf_is_compiled() throws Exception {
-        module("io.vidocq.ibarra.api");
+        module("io.vidocq.jakartaee.ibarra.api");
         resource("WEB-INF/tags/price.tag", "<%@ tag %>ten euros");
         resource("META-INF/resources/shop.jsp", "<%@ taglib prefix=\"t\" tagdir=\"/WEB-INF/tags\" %><t:price/>");
 
@@ -142,7 +142,7 @@ class IbarraPagePrecompilationTest {
         assertEquals(0, IbarraPagePrecompilation.apply(classes(), modulePath(), warnings::add));
 
         assertEquals(1, warnings.size(), warnings.toString());
-        assertTrue(warnings.getFirst().contains("requires io.vidocq.ibarra.api"), warnings.getFirst());
+        assertTrue(warnings.getFirst().contains("requires io.vidocq.jakartaee.ibarra.api"), warnings.getFirst());
         assertTrue(providers(descriptor(), PAGE_INDEX).isEmpty());
     }
 
@@ -154,7 +154,7 @@ class IbarraPagePrecompilationTest {
     void pages_are_compiled_when_the_extension_re_exports_the_ibarra_api() throws Exception {
         Path stub = Files.createDirectories(work.resolve("extension"));
         Files.writeString(stub.resolve("module-info.java"),
-                "module consumer.extension { requires transitive io.vidocq.ibarra.api; }");
+                "module consumer.extension { requires transitive io.vidocq.jakartaee.ibarra.api; }");
         var errors = new java.io.ByteArrayOutputStream();
         assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, errors,
                 "--module-path", join(modulePath()), "-d", work.resolve("extension-classes").toString(),
@@ -177,7 +177,7 @@ class IbarraPagePrecompilationTest {
 
     @Test
     void a_page_that_does_not_translate_fails_the_build() throws Exception {
-        module("io.vidocq.ibarra.api");
+        module("io.vidocq.jakartaee.ibarra.api");
         resource("META-INF/resources/broken.jsp", "<%@ page import=\"no.such.Type\" %><%= new Type() %>");
 
         var failure = org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
@@ -190,7 +190,7 @@ class IbarraPagePrecompilationTest {
     /** The mojo compiles the pages first, then registers Peano's accessors: both services survive. */
     @Test
     void the_peano_registration_after_the_pages_keeps_the_page_index() throws Exception {
-        module("io.vidocq.ibarra.api", "io.vidocq.peano.api");
+        module("io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.peano.api");
         resource("META-INF/resources/el.jsp", "${param.x}");
 
         assertEquals(1, IbarraPagePrecompilation.apply(classes(), modulePath(), warnings::add));
@@ -206,7 +206,7 @@ class IbarraPagePrecompilationTest {
      */
     @Test
     void the_pages_and_the_peano_registration_run_again_leave_the_descriptor_as_it_was() throws Exception {
-        module("io.vidocq.ibarra.api", "io.vidocq.peano.api");
+        module("io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.peano.api");
         resource("META-INF/resources/el.jsp", "${param.x}");
         accessorProvider("consumer.pages.Bean__PeanoAccessors");
         IbarraPagePrecompilation.apply(classes(), modulePath(), warnings::add);
@@ -231,12 +231,12 @@ class IbarraPagePrecompilationTest {
     /** A Peano fragment and the compiled provider it names, as Peano's annotation processor leaves them. */
     private void accessorProvider(String provider) throws Exception {
         resource("META-INF/peano/accessor-providers/" + provider + ".txt",
-                "provides io.vidocq.peano.spi.AccessorProvider with " + provider + ";\n");
+                "provides io.vidocq.jakartaee.peano.spi.AccessorProvider with " + provider + ";\n");
         Path file = classes().resolve(provider.replace('.', '/') + ".class");
         Files.createDirectories(file.getParent());
         Files.write(file, ClassFile.of().build(ClassDesc.of(provider), type -> type
                 .withFlags(ClassFile.ACC_PUBLIC)
-                .withInterfaceSymbols(ClassDesc.of("io.vidocq.peano.spi.AccessorProvider"))));
+                .withInterfaceSymbols(ClassDesc.of("io.vidocq.jakartaee.peano.spi.AccessorProvider"))));
     }
 
     /** The explicit modules of the test class path the pages compile against. */

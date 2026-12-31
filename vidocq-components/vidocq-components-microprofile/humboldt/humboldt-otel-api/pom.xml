@@ -5,7 +5,7 @@
 	<modelVersion>4.0.0</modelVersion>
 
 	<parent>
-		<groupId>io.vidocq.humboldt</groupId>
+		<groupId>io.vidocq.microprofile.humboldt</groupId>
 		<artifactId>humboldt-parent</artifactId>
 	    <version>0.6.0-SNAPSHOT</version>
 	</parent>
@@ -23,7 +23,7 @@
 
 	<dependencies>
 		<dependency>
-			<groupId>io.vidocq.humboldt</groupId>
+			<groupId>io.vidocq.microprofile.humboldt</groupId>
 			<artifactId>humboldt-otel-context</artifactId>
 		</dependency>
 
@@ -80,14 +80,14 @@
 							</artifactSet>
 							<!--
 								The module's own jar contributes Humboldt's classes only (not its build-info):
-								io.vidocq.humboldt.otel.api.layer, which extends the qualified exports to a child
+								io.vidocq.microprofile.humboldt.otel.api.layer, which extends the qualified exports to a child
 								module layer (BUG-20261004-03). The pattern covers the shaded sources jar too.
 							-->
 							<filters>
 								<filter>
-									<artifact>io.vidocq.humboldt:humboldt-otel-api</artifact>
+									<artifact>io.vidocq.microprofile.humboldt:humboldt-otel-api</artifact>
 									<includes>
-										<include>io/vidocq/humboldt/otel/api/layer/**</include>
+										<include>io/vidocq/microprofile/humboldt/otel/api/layer/**</include>
 									</includes>
 								</filter>
 								<filter>

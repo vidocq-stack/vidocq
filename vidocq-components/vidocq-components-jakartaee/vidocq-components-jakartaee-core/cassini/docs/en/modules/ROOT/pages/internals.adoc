@@ -2,7 +2,7 @@
 :description: Request sequence diagram, static codegen, Champollion / Vauban integration.
 
 [.lead]
-This page describes how an HTTP request flows through Cassini, the codegen-side implementation choices, and the integrations with xref:champollion::index.adoc[Champollion] (JSON) and xref:vauban::index.adoc[Vauban] (CDI). Source of truth: `cassini-core/src/main/java/io/vidocq/cassini/internal`.
+This page describes how an HTTP request flows through Cassini, the codegen-side implementation choices, and the integrations with xref:champollion::index.adoc[Champollion] (JSON) and xref:vauban::index.adoc[Vauban] (CDI). Source of truth: `cassini-core/src/main/java/io/vidocq/jakartaee/cassini/internal`.
 
 [#generated-code]
 == Generated code and reflective fallback
@@ -60,7 +60,7 @@ these classes for their own resources and providers at their build.
 === Which path ran
 
 * A framed `WARNING`, _CASSINI — RUNTIME CODE GENERATION FALLBACK_ (logger
-  `io.vidocq.cassini.internal.gen.RuntimeGeneration`), lists the resource classes no build-time adapter serves when
+  `io.vidocq.jakartaee.cassini.internal.gen.RuntimeGeneration`), lists the resource classes no build-time adapter serves when
   a stack is built; a class generated later gets its own warning, once per JVM.
 * `Runtime adapter generation failed for <class> — using reflective fallback` at `WARNING` when even that failed.
 
@@ -156,7 +156,7 @@ A template variable is a greedy `[^/]+` group (Jakarta REST §3.7.3), and the ro
 
 == Transport decoupling — golden rule
 
-`cassini-core` contains **no `io.vidocq.chappe` import**. The transport is consumed via `cassini-api` (`CassiniHttpExchange`, `CassiniHttpAdapter`). This is a foundational constraint: a new transport (Netty, Helidon, Vert.x...) can be added without touching the engine.
+`cassini-core` contains **no `io.vidocq.transport.chappe` import**. The transport is consumed via `cassini-api` (`CassiniHttpExchange`, `CassiniHttpAdapter`). This is a foundational constraint: a new transport (Netty, Helidon, Vert.x...) can be added without touching the engine.
 
 [source]
 ----
@@ -181,7 +181,7 @@ A template variable is a greedy `[^/]+` group (Jakarta REST §3.7.3), and the ro
               │
               ├─ cassini-cdi ─────────→ requires cassini-api + jakarta.cdi
               │     provides BeanProvider.Factory (50) + BuildCompatibleExtension
-              ├─ cassini-cdi-vauban ──→ requires cassini-cdi + io.vidocq.vauban.core
+              ├─ cassini-cdi-vauban ──→ requires cassini-cdi + io.vidocq.jakartaee.vauban.core
               │     provides BeanProvider.Factory (100)
               │
               └─ cassini-processor ──→ APT, provides javax.annotation.processing.Processor
@@ -192,10 +192,10 @@ A template variable is a greedy `[^/]+` group (Jakarta REST §3.7.3), and the ro
 
 Rather than reflecting on every dispatch, Cassini generates its artefacts at build time, found at startup through `ServiceLoader` and, failing that, by name (`Class.forName`) — never a classpath annotation scan:
 
-* `<ResourceClass>$$CassiniAdapter` — a `ResourceAdapter` (SPI `cassini-api`, package `io.vidocq.cassini.spi.gen`) that performs **direct method invocation** (no `Method.invoke`), **field injection** of `@Context` / `@*Param`, and **inline `@*Param` coercion**: String/CharSequence, primitives + wrappers, enums (`fromString` or `Enum.valueOf`), public `valueOf`/`fromString`/`(String)`-ctor types, and `List`/`Set`/`SortedSet`/`Collection` of those. [[inline-coercion]]A `valueOf`, `fromString` or `(String)` constructor that declares a checked exception (`URI(String)`) is not inlined [.tag-new]#NEW#: the field goes through `support.param`, which maps a refused value to the `404` or `400` of its parameter. Up to 0.5.0 the processor's source did not compile for such a field, and the run-time bytecode let the checked exception escape the mapping (BUG-20261218-13). [[unknown-enum-constant]]A constant the enum does not have is a conversion failure [.tag-new]#NEW#: `404` for `@QueryParam`, `@PathParam` and `@MatrixParam`, `400` for the other parameters, in a field, an element of a collection or a method parameter, whichever generator converts it. Up to 0.5.0 it was a `null` value, and a `500` in a `SortedSet` field, whose `TreeSet` refused the `null` element (BUG-20261220-02).
+* `<ResourceClass>$$CassiniAdapter` — a `ResourceAdapter` (SPI `cassini-api`, package `io.vidocq.jakartaee.cassini.spi.gen`) that performs **direct method invocation** (no `Method.invoke`), **field injection** of `@Context` / `@*Param`, and **inline `@*Param` coercion**: String/CharSequence, primitives + wrappers, enums (`fromString` or `Enum.valueOf`), public `valueOf`/`fromString`/`(String)`-ctor types, and `List`/`Set`/`SortedSet`/`Collection` of those. [[inline-coercion]]A `valueOf`, `fromString` or `(String)` constructor that declares a checked exception (`URI(String)`) is not inlined [.tag-new]#NEW#: the field goes through `support.param`, which maps a refused value to the `404` or `400` of its parameter. Up to 0.5.0 the processor's source did not compile for such a field, and the run-time bytecode let the checked exception escape the mapping (BUG-20261218-13). [[unknown-enum-constant]]A constant the enum does not have is a conversion failure [.tag-new]#NEW#: `404` for `@QueryParam`, `@PathParam` and `@MatrixParam`, `400` for the other parameters, in a field, an element of a collection or a method parameter, whichever generator converts it. Up to 0.5.0 it was a `null` value, and a `500` in a `SortedSet` field, whose `TreeSet` refused the `null` element (BUG-20261220-02).
 * `<ResourceClass>$$CassiniRoutes` — a `RouteProvider` exposing the route table as string/class literals (`RouteDescriptor`). `RouteRegistry` converts each to a `ResourceMethod` via a targeted `getDeclaredMethod(...)` plus `UriTemplate.compile(...)` — no annotation scan. The descriptor names the parameter types and the class whose declaration carries the method's annotations as class literals, so no type is resolved by name either; a descriptor from an older processor is resolved by name and scanned. Classes carrying sub-resource locators set `hasLocators()` and fall back to `ResourceScanner` for the whole class.
 * `<ApplicationClass>$$CassiniApplication` — an `ApplicationDescriptor` for each `Application` subclass with an `@ApplicationPath`: the class and the path as written, listed in `META-INF/services`. A host finds the path through `ServiceLoader`, even when the `Application` is no CDI bean (an unscoped class under `annotated` discovery).
-* `<ProviderClass>$$CassiniProvider` — a `ProviderDescriptor` for each `@Provider` class, listed in `META-INF/services`: its `@Priority`, `@Produces`, `@Consumes`, `@PreMatching`, `@ConstrainedTo`, name bindings, and the entity, exception or context type it declares when it is a plain class. Filters, interceptors, readers, writers, exception mappers, context resolvers and param converter providers are registered from it at startup, without reading their annotations. It is found by type through the `ServiceLoader` of the provider's module layer (or of its class loader on the class path), so a provider in a named module on the boot layer needs `provides io.vidocq.cassini.spi.gen.ProviderDescriptor with ...`; the Vidocq application layer adds that from `META-INF/services`. A provider without a descriptor (another container, a class built without the processor, an instance registered by hand) is read by reflection, as before.
+* `<ProviderClass>$$CassiniProvider` — a `ProviderDescriptor` for each `@Provider` class, listed in `META-INF/services`: its `@Priority`, `@Produces`, `@Consumes`, `@PreMatching`, `@ConstrainedTo`, name bindings, and the entity, exception or context type it declares when it is a plain class. Filters, interceptors, readers, writers, exception mappers, context resolvers and param converter providers are registered from it at startup, without reading their annotations. It is found by type through the `ServiceLoader` of the provider's module layer (or of its class loader on the class path), so a provider in a named module on the boot layer needs `provides io.vidocq.jakartaee.cassini.spi.gen.ProviderDescriptor with ...`; the Vidocq application layer adds that from `META-INF/services`. A provider without a descriptor (another container, a class built without the processor, an instance registered by hand) is read by reflection, as before.
 
 === Three generation tiers
 
@@ -205,7 +205,7 @@ Adapters come from one of three generators, most-preferred first (`AdapterRegist
 . **Maven plugin — build time** (`cassini-maven-plugin:generate`, bound to `process-classes`): pre-generates adapters for **external archives** (dependency JARs) by calling `RuntimeAdapterGenerator.toBytecode(cls)` and writing the `.class` files to `target/classes`. AOT-safe.
 . **Runtime generator** (`RuntimeAdapterGenerator.generate`, Class-File API / JEP 484): JVM-only fallback when neither of the above produced an adapter.
 
-The runtime generator is the exception, so Cassini announces it with a framed `WARNING` (`CASSINI — RUNTIME CODE GENERATION FALLBACK`, logger `io.vidocq.cassini.internal.gen.RuntimeGeneration`). When a stack is built, one warning lists the resource classes no build-time adapter serves. Each class generated later and not yet named, such as a sub-resource or a bean parameter, gets its own warning on first use. A class is announced once per JVM. The fix the warning gives is to put `cassini-processor` on the annotation processor path of the module that declares the classes, or to run the plugin's `generate` goal on the archive that holds them.
+The runtime generator is the exception, so Cassini announces it with a framed `WARNING` (`CASSINI — RUNTIME CODE GENERATION FALLBACK`, logger `io.vidocq.jakartaee.cassini.internal.gen.RuntimeGeneration`). When a stack is built, one warning lists the resource classes no build-time adapter serves. Each class generated later and not yet named, such as a sub-resource or a bean parameter, gets its own warning on first use. A class is announced once per JVM. The fix the warning gives is to put `cassini-processor` on the annotation processor path of the module that declares the classes, or to run the plugin's `generate` goal on the archive that holds them.
 
 A provider (message body reader or writer, post-matching filter) whose class declares no `@Context` field has nothing to inject, so it gets no adapter at all. This covers Cassini's own JSON-B reader and writer and the filters other bricks ship without running `cassini-processor`. Until 0.4.0-RC1 each of them got an adapter generated on the first request it served.
 
@@ -232,7 +232,7 @@ The binding itself is static: `champollion-codegen-apt` emits a `<Type>$$Binding
 
 [source,java]
 ----
-// SPI in cassini-api (io.vidocq.cassini.spi.bean):
+// SPI in cassini-api (io.vidocq.jakartaee.cassini.spi.bean):
 public interface BeanProvider {
     interface Factory {
         BeanProvider create();
@@ -248,8 +248,8 @@ public interface BeanProvider {
 
 [source,java]
 ----
-provides io.vidocq.cassini.spi.bean.BeanProvider.Factory
-    with io.vidocq.cassini.cdi.vauban.VaubanBeanProviderFactory;
+provides io.vidocq.jakartaee.cassini.spi.bean.BeanProvider.Factory
+    with io.vidocq.jakartaee.cassini.cdi.vauban.VaubanBeanProviderFactory;
 ----
 
 Cassini discovers Vauban via `ServiceLoader`, walks the `BeanManager` once at stack construction, keeps the beans by bean class, and stores the `@Path` / `@Provider` classes among them. `getBean()` resolves a class on its first lookup, by typesafe resolution of its raw class, and keeps the answer: a normal-scoped bean hands out the same client proxy on every dispatch, and a `@Dependent` one gets a new instance from `container.select(type)` on every dispatch — the CDI scope (`@RequestScoped`, `@ApplicationScoped`, ...) is honoured. `contextualInstance(...)` unwraps the client proxy of a normal-scoped bean to the real contextual instance, so `@Context` field injection lands on the object the method body actually executes on (invocation still goes through the proxy).
@@ -308,4 +308,4 @@ Cassini asks the bean provider for a resource with `BeanProvider.getRequestBean`
 [#provider-behind-a-proxy]
 === A provider behind a client proxy that does not extend its class
 
-Cassini reads a provider's `@Provider`, `@PreMatching`, `@Priority`, name bindings, `@Consumes`, `@Produces`, `@ConstrainedTo` and type argument on the class it asked the bean provider for, not on the class of the instance it got. A CDI client proxy may not extend that class: CDI 4.1 §3.10 makes a class with a `final` method unproxyable as its own type, and Vauban's client proxy of such a bean extends a class above the method, often `Object`, and implements the bean's interfaces (Vauban BUG-20261118-20). `VaubanBeanProvider` and `CdiBeanProvider` hand out that proxy, looked up as `Object`, for a normal-scoped provider of such a class, and the contextual instance of the request for a normal-scoped resource, whose methods Cassini calls on the class. They threw for both: on Vauban, Cassini made the provider or the resource with `new`, outside CDI, nothing injected; on Weld, the stack failed to build (CASSINI-066). `io.vidocq.vauban.api.ClientProxyClass.beanClassOf` names the class behind such a proxy.
+Cassini reads a provider's `@Provider`, `@PreMatching`, `@Priority`, name bindings, `@Consumes`, `@Produces`, `@ConstrainedTo` and type argument on the class it asked the bean provider for, not on the class of the instance it got. A CDI client proxy may not extend that class: CDI 4.1 §3.10 makes a class with a `final` method unproxyable as its own type, and Vauban's client proxy of such a bean extends a class above the method, often `Object`, and implements the bean's interfaces (Vauban BUG-20261118-20). `VaubanBeanProvider` and `CdiBeanProvider` hand out that proxy, looked up as `Object`, for a normal-scoped provider of such a class, and the contextual instance of the request for a normal-scoped resource, whose methods Cassini calls on the class. They threw for both: on Vauban, Cassini made the provider or the resource with `new`, outside CDI, nothing injected; on Weld, the stack failed to build (CASSINI-066). `io.vidocq.jakartaee.vauban.api.ClientProxyClass.beanClassOf` names the class behind such a proxy.

@@ -71,19 +71,19 @@ class FoyServletModulePathTest {
     @Test
     void runsOnTheModulePath() {
         assertTrue(FoyServletModulePathTest.class.getModule().isNamed());
-        assertTrue(ModuleLayer.boot().findModule("io.vidocq.foy.chappe").isPresent());
+        assertTrue(ModuleLayer.boot().findModule("io.vidocq.jakartaee.foy.chappe").isPresent());
     }
 
     @Test
     void theExtensionExportsOnlyItsLiveMountsToItsDevPanelAndItsHooksToThePagesWebSocketAndSecurityExtensions() {
-        Module extension = ModuleLayer.boot().findModule("io.vidocq.runtime.extensions.jakartaee.web.foy").orElseThrow();
+        Module extension = ModuleLayer.boot().findModule("io.vidocq.runtime.extensions.jakartaee.foy").orElseThrow();
         var expected = java.util.Map.of(
-                "io.vidocq.runtime.extensions.jakartaee.web.foy.live",
-                java.util.Set.of("io.vidocq.runtime.extensions.jakartaee.web.foy.dev"),
-                "io.vidocq.runtime.extensions.jakartaee.web.foy.spi",
-                java.util.Set.of("io.vidocq.runtime.extensions.jakartaee.web.ibarra",
-                        "io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs",
-                        "io.vidocq.runtime.extensions.jakartaee.web.websocket"));
+                "io.vidocq.runtime.extensions.jakartaee.foy.live",
+                java.util.Set.of("io.vidocq.runtime.extensions.jakartaee.foy.dev"),
+                "io.vidocq.runtime.extensions.jakartaee.foy.spi",
+                java.util.Set.of("io.vidocq.runtime.extensions.jakartaee.ibarra",
+                        "io.vidocq.runtime.extensions.jakartaee.kerckhoffs",
+                        "io.vidocq.runtime.extensions.jakartaee.websocket"));
 
         var actual = new java.util.HashMap<String, java.util.Set<String>>();
         for (var export : extension.getDescriptor().exports()) actual.put(export.source(), export.targets());

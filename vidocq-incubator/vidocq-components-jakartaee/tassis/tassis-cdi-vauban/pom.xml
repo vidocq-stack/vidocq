@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.tassis</groupId>
+        <groupId>io.vidocq.jakartaee.tassis</groupId>
         <artifactId>tassis-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,12 +16,12 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.tassis</groupId>
+            <groupId>io.vidocq.jakartaee.tassis</groupId>
             <artifactId>tassis-core</artifactId>
         </dependency>
         <!-- The factories built from the settings pool their connections to a broker of the network. -->
         <dependency>
-            <groupId>io.vidocq.tassis</groupId>
+            <groupId>io.vidocq.jakartaee.tassis</groupId>
             <artifactId>tassis-pool</artifactId>
         </dependency>
         <dependency>
@@ -41,7 +41,7 @@
         </dependency>
         <!-- Compile-only, like the CDI API: the service type of the generated component provider. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <scope>provided</scope>
         </dependency>
@@ -51,12 +51,12 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
@@ -76,7 +76,7 @@
                     -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -94,7 +94,7 @@
                 <!-- The processor above, as a plugin dependency: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
@@ -121,8 +121,8 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.tassis.cdi.vauban=io.vidocq.vauban.core
-                        --add-opens io.vidocq.tassis.cdi.vauban/io.vidocq.tassis.cdi.app=io.vidocq.vauban.core
+                        --add-reads io.vidocq.jakartaee.tassis.cdi.vauban=io.vidocq.jakartaee.vauban.core
+                        --add-opens io.vidocq.jakartaee.tassis.cdi.vauban/io.vidocq.jakartaee.tassis.cdi.app=io.vidocq.jakartaee.vauban.core
                     </argLine>
                 </configuration>
             </plugin>

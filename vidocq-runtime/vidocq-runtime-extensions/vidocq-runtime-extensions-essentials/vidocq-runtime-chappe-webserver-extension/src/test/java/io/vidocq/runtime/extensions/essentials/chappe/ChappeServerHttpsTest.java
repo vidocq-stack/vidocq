@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.TlsInfo;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.TlsInfo;
 import io.vidocq.runtime.spi.Suspendable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;

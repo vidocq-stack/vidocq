@@ -3,20 +3,20 @@
 
 == Build and runtime contracts
 
-`ibarra-compiler` uses the build-only dependency `io.vidocq.peano:peano-compiler`
+`ibarra-compiler` uses the build-only dependency `io.vidocq.jakartaee.peano:peano-compiler`
 at `peano.version`, plus its Peano core/API transitives. This dependency emits
 EL class files through the Java 25 Class-File API and avoids duplicating Peano's
 compiler or introducing runtime parsing. The Maven plugin receives it through
 Ibarra compiler. Neither compiler module belongs in the runtime graph.
 
-Applications whose pages use EL add `io.vidocq.peano:peano-api` and an explicit,
+Applications whose pages use EL add `io.vidocq.jakartaee.peano:peano-api` and an explicit,
 non-static module read:
 
 [source,java]
 ----
 module example.pages {
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;
+    requires io.vidocq.jakartaee.ibarra.api;
+    requires io.vidocq.jakartaee.peano.api;
 }
 ----
 

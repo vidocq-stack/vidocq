@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.foy</groupId>
+        <groupId>io.vidocq.jakartaee.foy</groupId>
         <artifactId>foy-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,7 +16,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-api</artifactId>
         </dependency>
         <dependency>
@@ -40,12 +40,12 @@
         </dependency>
         <!-- The neutral contract of the HTTP transport; Chappe's protocols and engine stay out of foy-core. -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <scope>test</scope>
         </dependency>
@@ -72,9 +72,9 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.compiler</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.foy.core=java.compiler</arg>
+                                <arg>io.vidocq.jakartaee.foy.core=java.compiler</arg>
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.chappe.http/io.vidocq.chappe.http.h2=io.vidocq.foy.core</arg>
+                                <arg>io.vidocq.transport.chappe.http/io.vidocq.transport.chappe.http.h2=io.vidocq.jakartaee.foy.core</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -87,7 +87,7 @@
                          HPACK decoder for the HTTP/2 end-to-end tests (chappe-http, a test-scope transitive), whose
                          package is exported to the tests alone (AsteriskFormTargetTest). -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-modules java.compiler --add-reads io.vidocq.foy.core=java.compiler --add-reads io.vidocq.foy.core=io.vidocq.chappe.http --add-exports io.vidocq.chappe.http/io.vidocq.chappe.http.h2=io.vidocq.foy.core</argLine>
+                    <argLine>@{argLine} --add-modules java.compiler --add-reads io.vidocq.jakartaee.foy.core=java.compiler --add-reads io.vidocq.jakartaee.foy.core=io.vidocq.transport.chappe.http --add-exports io.vidocq.transport.chappe.http/io.vidocq.transport.chappe.http.h2=io.vidocq.jakartaee.foy.core</argLine>
                 </configuration>
             </plugin>
         </plugins>

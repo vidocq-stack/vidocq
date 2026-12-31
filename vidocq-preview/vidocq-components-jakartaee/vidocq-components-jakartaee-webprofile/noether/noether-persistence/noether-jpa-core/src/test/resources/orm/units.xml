@@ -4,13 +4,13 @@
     <persistence-unit-metadata>
         <persistence-unit-defaults>
             <entity-listeners>
-                <entity-listener class="io.vidocq.noether.jpa.core.model.xml.fixtures.AuditListener">
+                <entity-listener class="io.vidocq.jakartaee.noether.jpa.core.model.xml.fixtures.AuditListener">
                     <pre-persist method-name="stamp"/>
                 </entity-listener>
             </entity-listeners>
         </persistence-unit-defaults>
     </persistence-unit-metadata>
-    <package>io.vidocq.noether.jpa.core.model.xml.fixtures</package>
+    <package>io.vidocq.jakartaee.noether.jpa.core.model.xml.fixtures</package>
     <access>FIELD</access>
     <named-query name="Plain.byLabel">
         <query>SELECT p FROM Plain p WHERE p.label = :label</query>

@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock;
 
-import io.vidocq.knock.spi.HealthCheckRegistry;
-import io.vidocq.knock.spi.ProbeType;
+import io.vidocq.microprofile.knock.spi.HealthCheckRegistry;
+import io.vidocq.microprofile.knock.spi.ProbeType;
 import io.vidocq.runtime.extensions.microprofile.knock.live.CheckKeys;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportSection;
@@ -48,7 +48,7 @@ import java.util.TreeSet;
 final class HealthStartupSection {
 
     /** The Jakarta REST resource Knock serves the probes with, as the {@code rest} section names its routes. */
-    static final String HEALTH_RESOURCE = "io.vidocq.knock.jaxrs.KnockHealthResource";
+    static final String HEALTH_RESOURCE = "io.vidocq.microprofile.knock.jaxrs.KnockHealthResource";
 
     /** The listener of the link: the one Cassini mounts on unless configured otherwise. */
     static final String LISTENER = "default";

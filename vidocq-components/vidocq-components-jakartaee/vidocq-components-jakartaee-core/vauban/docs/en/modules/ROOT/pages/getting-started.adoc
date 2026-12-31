@@ -20,7 +20,7 @@ This project has no extension yet, so its `src/main/java/module-info.java` is em
 [source,java]
 ----
 module com.acme.shop {
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
 }
 ----
 
@@ -108,7 +108,7 @@ The complete `pom.xml`:
     <dependencies>
         <!-- The container; brings vauban-api and the CDI API -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
         </dependency>
@@ -124,7 +124,7 @@ The complete `pom.xml`:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -132,7 +132,7 @@ The complete `pom.xml`:
                 </configuration>
             </plugin>
             <plugin>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-maven-plugin</artifactId>
                 <version>${vauban.version}</version>
                 <executions>
@@ -216,9 +216,9 @@ Both field and constructor injection are supported. Constructor injection is rec
 ----
 module io.example {
     requires jakarta.cdi;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
     exports io.example;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with io.example._VaubanComponents;   // <1>
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with io.example._VaubanComponents;   // <1>
 }
 ----
 <1> `_VaubanComponents` is generated in each package that has beans. On the module path, the container finds it through this line only: name one class per package, separated by commas.
@@ -229,7 +229,7 @@ module io.example {
 ----
 package io.example;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 public class Main {
 
@@ -264,7 +264,7 @@ To run the application inside a Vauban layer instead of the boot layer — which
 [source,bash]
 ----
 java --module-path target/classes:target/modules --add-modules ALL-MODULE-PATH \
-     --module io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch io.example/io.example.Main
+     --module io.vidocq.jakartaee.vauban.classloader/io.vidocq.jakartaee.vauban.classloader.Launch io.example/io.example.Main
 ----
 
 Your `Main` is unchanged. `--add-modules ALL-MODULE-PATH` is needed because, with `--module`, the launcher is the only root module. See xref:se.adoc[Vauban in Java SE].

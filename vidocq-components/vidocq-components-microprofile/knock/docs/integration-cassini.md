@@ -28,19 +28,19 @@
 ```xml
 <!-- compile: JAX-RS resource, BCE, registry -->
 <dependency>
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-cassini</artifactId>
     <version>0.2.0</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-cdi-vauban</artifactId>
     <version>0.2.0</version>
 </dependency>
 
 <!-- runtime: Jakarta JSON-P implementation used by knock-core -->
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonp</artifactId>
     <version>0.2.0</version>
     <scope>runtime</scope>
@@ -55,9 +55,9 @@ only on `jakarta.ws.rs` (API) and works with any conformant JAX-RS 4.0 implement
 
 ```java
 module my.app {
-    requires io.vidocq.knock.cassini;     // pulls knock-core transitively
-    requires io.vidocq.knock.cdi.vauban;  // BCE for @Liveness/@Readiness/@Startup discovery
-    requires io.vidocq.cassini.api;       // bootstrap CassiniStack (host side)
+    requires io.vidocq.microprofile.knock.cassini;     // pulls knock-core transitively
+    requires io.vidocq.microprofile.knock.cdi.vauban;  // BCE for @Liveness/@Readiness/@Startup discovery
+    requires io.vidocq.jakartaee.cassini.api;       // bootstrap CassiniStack (host side)
     requires jakarta.cdi;
     requires jakarta.ws.rs;
 }
@@ -65,7 +65,7 @@ module my.app {
 
 Knock's CDI integration exposes `HealthCheckRegistrar` and `KnockCdiHealthCheckRegistry`
 to Vauban through the generated `VaubanComponentProvider`
-(`provides io.vidocq.vauban.api.VaubanComponentProvider` in the `module-info` of
+(`provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider` in the `module-info` of
 `knock-cdi-vauban`). No Build Compatible Extension is required: registration happens on the
 `@Initialized(ApplicationScoped.class)` event.
 

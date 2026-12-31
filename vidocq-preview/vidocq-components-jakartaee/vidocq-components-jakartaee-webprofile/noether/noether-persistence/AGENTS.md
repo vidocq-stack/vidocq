@@ -8,7 +8,7 @@
 
 ## Repository Mission
 
-- `noether-persistence` is the home of **Noether JPA** (Maven parent `io.vidocq.noether:noether-jpa`):
+- `noether-persistence` is the home of **Noether JPA** (Maven parent `io.vidocq.jakartaee.noether:noether-jpa`):
   an implementation of **Jakarta Persistence 3.2** in Java 25 for the Vidocq ecosystem.
 - **Zero third-party implementation libraries**: only spec APIs are compiled into production
   modules — `jakarta.persistence-api` (3.2.0), and, for the integration modules only,
@@ -76,13 +76,13 @@
 
 | Module (artifactId) | Java module | Role |
 | --- | --- | --- |
-| `noether-jpa-core` | `io.vidocq.noether.jpa.core` | `PersistenceProvider`, EMF/EM, persistence context, entity model, flush, JDBC execution; the query engine (JPQL parser with a sealed AST, translation, Criteria API, SQL through the dialect SPI — decision D8). No CDI, no JTA import. |
-| `noether-jpa-pool-mansart` | `io.vidocq.noether.jpa.pool.mansart` | Optional connection pool of the `jakarta.persistence.jdbc.*` units in Java SE (decision D7): `provides io.vidocq.noether.jpa.core.spi.ConnectionPoolFactory` with a `mansart-pool` pool. Exports nothing. Never added to an application-server or Quarkus deployment. |
-| `noether-jpa-processor` | `io.vidocq.noether.jpa.processor` | APT: canonical JPA metamodel `Entity_`, application-module initialization helpers and generated entity accessors/instantiators. Retain other producers' canonical output; do not change delivered Data to reconcile incompatible fields without a maintainer decision. |
+| `noether-jpa-core` | `io.vidocq.jakartaee.noether.jpa.core` | `PersistenceProvider`, EMF/EM, persistence context, entity model, flush, JDBC execution; the query engine (JPQL parser with a sealed AST, translation, Criteria API, SQL through the dialect SPI — decision D8). No CDI, no JTA import. |
+| `noether-jpa-pool-mansart` | `io.vidocq.jakartaee.noether.jpa.pool.mansart` | Optional connection pool of the `jakarta.persistence.jdbc.*` units in Java SE (decision D7): `provides io.vidocq.jakartaee.noether.jpa.core.spi.ConnectionPoolFactory` with a `mansart-pool` pool. Exports nothing. Never added to an application-server or Quarkus deployment. |
+| `noether-jpa-processor` | `io.vidocq.jakartaee.noether.jpa.processor` | APT: canonical JPA metamodel `Entity_`, application-module initialization helpers and generated entity accessors/instantiators. Retain other producers' canonical output; do not change delivered Data to reconcile incompatible fields without a maintainer decision. |
 | `noether-jpa-maven-plugin` | — | Build-time generation for entities living in pre-compiled jars (mirror of `mansart-data-maven-plugin`). |
-| `noether-jpa-jta` | `io.vidocq.noether.jpa.jta` | JTA bridge of a Jakarta EE server: `java:comp/TransactionSynchronizationRegistry`, container-enlisted JTA data source; found by `ServiceLoader` (`TransactionIntegrationProvider`) when the container passes no bridge. |
-| `noether-jpa-cdi` | `io.vidocq.noether.jpa.cdi` | CDI 4.1 Lite BCE (Vauban, Quarkus ArC): `@PersistenceContext` / `@PersistenceUnit`; a JTA unit runs on the container's `TransactionSynchronizationRegistry` bean (through `noether-jpa-jta`) and `DataSource` bean (`@Named` after `jta-data-source`, else `@Default`). No Mansart dependency (D45). |
-| `noether-jpa-cdi-module-it` | `io.vidocq.noether.jpa.cdi.moduleit` | Non-release actual Vauban/H2 module-path vehicle, including retained upstream resource/parameter injection regressions. Its own sources produce what the Vidocq runtime extension will assemble: a Mansart transaction manager, its registry and enlisting data sources. |
+| `noether-jpa-jta` | `io.vidocq.jakartaee.noether.jpa.jta` | JTA bridge of a Jakarta EE server: `java:comp/TransactionSynchronizationRegistry`, container-enlisted JTA data source; found by `ServiceLoader` (`TransactionIntegrationProvider`) when the container passes no bridge. |
+| `noether-jpa-cdi` | `io.vidocq.jakartaee.noether.jpa.cdi` | CDI 4.1 Lite BCE (Vauban, Quarkus ArC): `@PersistenceContext` / `@PersistenceUnit`; a JTA unit runs on the container's `TransactionSynchronizationRegistry` bean (through `noether-jpa-jta`) and `DataSource` bean (`@Named` after `jta-data-source`, else `@Default`). No Mansart dependency (D45). |
+| `noether-jpa-cdi-module-it` | `io.vidocq.jakartaee.noether.jpa.cdi.moduleit` | Non-release actual Vauban/H2 module-path vehicle, including retained upstream resource/parameter injection regressions. Its own sources produce what the Vidocq runtime extension will assemble: a Mansart transaction manager, its registry and enlisting data sources. |
 | `noether-jpa-tests` | — | Cross-module and PostgreSQL (Testcontainers) integration tests. |
 | `noether-jpa-tck` | — | Official TCK runner — **OUT OF REACTOR**, standalone Model 4.0.0 POM, never listed in `<modules>`. |
 
@@ -102,13 +102,13 @@ Module names are a plan, not a contract: a module is only created when a milesto
   `setAccessible(true)`. Entity access goes through code generated, in this order of preference:
   1. by APT at compile time (application sources): `noether-jpa-processor` writes `X$$NoetherAccess` and a
      `_NoetherJpaAccess` per package, handed over by `ServiceLoader` (`provides
-     io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with <package>._NoetherJpaAccess;` written by the
+     io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider with <package>._NoetherJpaAccess;` written by the
      application, `META-INF/services` on the class path) — no `opens` needed;
   2. by the Maven plugin at build time (dependency jars);
   3. by the **Class-File API** at `EntityManagerFactory` bootstrap (opaque archives such as the
      TCK), reading annotations from class bytes (`ClassFile.of().parse`) and defining accessors as
      hidden classes through `MethodHandles.privateLookupIn` — which requires the application to
-     `opens` its entity packages to `io.vidocq.noether.jpa.core`. Document it; never work around it.
+     `opens` its entity packages to `io.vidocq.jakartaee.noether.jpa.core`. Document it; never work around it.
 - **No dynamic proxies, no ASM, no Byte Buddy, no `java.lang.instrument`.** `ClassTransformer`
   registration (`PersistenceUnitInfo.addTransformer`) is declined: lazy to-one associations use
   subclasses generated with the Class-File API (entity classes are non-final, §2.1), lazy
@@ -136,10 +136,10 @@ Module names are a plan, not a contract: a module is only created when a milesto
   `mansart-transactions-core`.
 - `jakarta.persistence-api` 3.2 ships a `module-info.class` (`jakarta.persistence`); require it by
   that name. The provider is declared with
-  `provides jakarta.persistence.spi.PersistenceProvider with io.vidocq.noether.jpa.core.…`
+  `provides jakarta.persistence.spi.PersistenceProvider with io.vidocq.jakartaee.noether.jpa.core.…`
   **and** `META-INF/services/jakarta.persistence.spi.PersistenceProvider` — the TCK runs on the
   classpath, production on the module path; both must work.
-- Dialects are found with `uses io.vidocq.noether.jpa.dialect.DialectFactory` (`ServiceLoader`).
+- Dialects are found with `uses io.vidocq.jakartaee.noether.jpa.dialect.DialectFactory` (`ServiceLoader`).
 - `persistence.xml` and `orm.xml` are parsed with StAX (`java.xml`, JDK) — no JAXB, no DTD, no external entity;
   `orm.xml` is XSD-validated and becomes annotations of the `OrmOverlay`, never a second mapping engine.
   Only the core parses `persistence.xml`: an integration module asks it through the `spi` package

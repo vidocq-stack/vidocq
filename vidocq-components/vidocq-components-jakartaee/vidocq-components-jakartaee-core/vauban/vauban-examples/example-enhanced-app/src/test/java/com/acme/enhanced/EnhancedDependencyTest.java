@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("vauban:enhance-dependencies — what ends up inside the rewritten jar")
 class EnhancedDependencyTest {
 
-    private static final String PKG = "io/vidocq/vauban/example/cdi1015/lib/";
+    private static final String PKG = "io/vidocq/jakartaee/vauban/example/cdi1015/lib/";
 
     /**
      * The enhanced copy this build produced.
@@ -96,10 +96,10 @@ class EnhancedDependencyTest {
             var descriptor = ModuleDescriptor.read(new java.io.ByteArrayInputStream(moduleInfo));
 
             assertTrue(descriptor.requires().stream()
-                            .anyMatch(r -> r.name().equals("io.vidocq.vauban.api")),
+                            .anyMatch(r -> r.name().equals("io.vidocq.jakartaee.vauban.api")),
                     "it now reads the module its provider implements: " + descriptor.requires());
             assertTrue(descriptor.provides().stream()
-                            .anyMatch(p -> p.service().equals("io.vidocq.vauban.api.VaubanComponentProvider")),
+                            .anyMatch(p -> p.service().equals("io.vidocq.jakartaee.vauban.api.VaubanComponentProvider")),
                     "and declares the generated provider, which is how the container finds it "
                             + "without reflecting into the package: " + descriptor.provides());
         }
@@ -116,9 +116,9 @@ class EnhancedDependencyTest {
             // pinning the version here would only assert what the build was called.
             String from = attributes.getValue("Vauban-Enhanced-From");
             assertNotNull(from, "the copy must name the artefact it was derived from");
-            assertTrue(from.startsWith("io.vidocq.vauban:example-cdi1015-lib:"),
+            assertTrue(from.startsWith("io.vidocq.jakartaee.vauban:example-cdi1015-lib:"),
                     "the coordinates of the artefact this was derived from: " + from);
-            assertTrue(from.length() > "io.vidocq.vauban:example-cdi1015-lib:".length(),
+            assertTrue(from.length() > "io.vidocq.jakartaee.vauban:example-cdi1015-lib:".length(),
                     "including its version: " + from);
             assertTrue(attributes.getValue("Vauban-Enhanced-Digest").startsWith("sha256:"),
                     "pinned to the exact bytes it was derived from: "
@@ -146,16 +146,16 @@ class EnhancedDependencyTest {
                 java.lang.module.ModuleFinder.of(enhanced), explicitModulesOnTestClassPath());
         var configuration = ModuleLayer.boot().configuration()
                 .resolve(finder, java.lang.module.ModuleFinder.of(),
-                        java.util.List.of("io.vidocq.vauban.example.cdi1015.lib"));
+                        java.util.List.of("io.vidocq.jakartaee.vauban.example.cdi1015.lib"));
         // Platform loader as parent, so nothing here can be answered by the test's own class path.
         var layer = ModuleLayer.boot()
                 .defineModulesWithOneLoader(configuration, ClassLoader.getPlatformClassLoader());
-        var loader = layer.findLoader("io.vidocq.vauban.example.cdi1015.lib");
+        var loader = layer.findLoader("io.vidocq.jakartaee.vauban.example.cdi1015.lib");
 
-        Class<?> screen = loader.loadClass("io.vidocq.vauban.example.cdi1015.lib.FraudScreen");
-        Class<?> proxy = loader.loadClass("io.vidocq.vauban.example.cdi1015.lib.FraudScreen_ClientProxy");
+        Class<?> screen = loader.loadClass("io.vidocq.jakartaee.vauban.example.cdi1015.lib.FraudScreen");
+        Class<?> proxy = loader.loadClass("io.vidocq.jakartaee.vauban.example.cdi1015.lib.FraudScreen_ClientProxy");
         assertEquals(screen, proxy.getSuperclass(), "the proxy extends the type it stands for");
-        assertEquals("io.vidocq.vauban.example.cdi1015.lib", proxy.getModule().getName(),
+        assertEquals("io.vidocq.jakartaee.vauban.example.cdi1015.lib", proxy.getModule().getName(),
                 "and belongs to the library's module, not to an unnamed one");
 
         // Wire it as the container would: a proxy instance, told where its contextual instance is.
@@ -168,7 +168,7 @@ class EnhancedDependencyTest {
         // And the package-private one does too — which is the entire reason this jar was rewritten.
         // FraudPolicy lives in that package, so it can call score() where this test cannot: if the
         // proxy did not override it, the call would read the proxy's own empty state and answer 0.
-        Class<?> policy = loader.loadClass("io.vidocq.vauban.example.cdi1015.lib.FraudPolicy");
+        Class<?> policy = loader.loadClass("io.vidocq.jakartaee.vauban.example.cdi1015.lib.FraudPolicy");
         Object review = policy.getMethod("review", screen, long.class)
                 .invoke(policy.getDeclaredConstructor().newInstance(), instance, 1_999L);
         assertEquals("score 1/9 for 1999 cents", review,
@@ -177,7 +177,7 @@ class EnhancedDependencyTest {
 
     /**
      * The explicit modules of the test class path, as a module path: the enhanced jar requires
-     * {@code io.vidocq.vauban.api}, and this test runs on the class path. Both shapes count — a
+     * {@code io.vidocq.jakartaee.vauban.api}, and this test runs on the class path. Both shapes count — a
      * reactor dependency is an exploded directory under {@code mvn test}, a jar once installed.
      */
     private static java.lang.module.ModuleFinder explicitModulesOnTestClassPath() {

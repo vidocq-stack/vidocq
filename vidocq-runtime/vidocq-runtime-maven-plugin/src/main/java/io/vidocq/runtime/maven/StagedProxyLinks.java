@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.weaver.ProxyLinkWeaver;
-import io.vidocq.vauban.weaver.ProxyLinkWeaver.SuperChain;
+import io.vidocq.jakartaee.vauban.weaver.ProxyLinkWeaver;
+import io.vidocq.jakartaee.vauban.weaver.ProxyLinkWeaver.SuperChain;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -67,7 +67,7 @@ final class StagedProxyLinks {
         }
     }
 
-    private static final String PROXY_SUFFIX = io.vidocq.vauban.api.ClientProxyClass.SUFFIX;
+    private static final String PROXY_SUFFIX = io.vidocq.jakartaee.vauban.api.ClientProxyClass.SUFFIX;
     private static final String CLASS_SUFFIX = ".class";
     private static final String VERSIONS = "META-INF/versions/";
     private static final String OBJECT = "java.lang.Object";

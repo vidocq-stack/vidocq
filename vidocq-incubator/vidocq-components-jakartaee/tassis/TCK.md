@@ -23,7 +23,7 @@ a working record, not a certification request, and none has been made.
 | TCK | `jakarta.tck:jms-tck:11.0.3` (JUnit 5, "Jakarta Messaging Outside container"), compiled against `jakarta.jms-api:3.1.0` |
 | Module | `tassis-tck`, in-reactor behind the `tck` Maven profile, test scope only, class path |
 | Script | `./run-official-tck-messaging-3.1.sh` (report in `tassis-tck/target/tck-report.txt`) |
-| Porting class | `io.vidocq.tassis.tck.TassisJmsObjects` (`TSJMSObjectsInterface`): no JNDI. It also declares the TCK's user on the broker |
+| Porting class | `io.vidocq.jakartaee.tassis.tck.TassisJmsObjects` (`TSJMSObjectsInterface`): no JNDI. It also declares the TCK's user on the broker |
 | Scope | `core` + `core20` (903 tests). `ee` / `ee20` (255 `@Test` annotations) need EJB, MDB or a web container |
 
 How the wiring works:

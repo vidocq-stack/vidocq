@@ -27,16 +27,16 @@
  * appender-based sources (to capture logs from existing applications without
  * rewriting the calls).</p>
  */
-module io.vidocq.humboldt.sdk.log {
+module io.vidocq.microprofile.humboldt.sdk.log {
 
-    requires transitive io.vidocq.humboldt.api;
-    requires transitive io.vidocq.humboldt.sdk.common;
+    requires transitive io.vidocq.microprofile.humboldt.api;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.common;
     requires transitive io.opentelemetry.api;
     requires io.opentelemetry.context;
     requires java.logging;
 
-    exports io.vidocq.humboldt.sdk.log;
-    exports io.vidocq.humboldt.sdk.log.bridge;
-    exports io.vidocq.humboldt.sdk.log.data;
-    exports io.vidocq.humboldt.sdk.log.export;
+    exports io.vidocq.microprofile.humboldt.sdk.log;
+    exports io.vidocq.microprofile.humboldt.sdk.log.bridge;
+    exports io.vidocq.microprofile.humboldt.sdk.log.data;
+    exports io.vidocq.microprofile.humboldt.sdk.log.export;
 }

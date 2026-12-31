@@ -77,7 +77,7 @@ class FoyWebSocketModulePathTest {
     void theWebSocketModulesAreInTheBootLayer() {
         assertTrue(FoyWebSocketModulePathTest.class.getModule().isNamed());
         assertTrue(ModuleLayer.boot().findModule("jakarta.websocket").isPresent());
-        assertTrue(ModuleLayer.boot().findModule("io.vidocq.foy.websocket").isPresent());
+        assertTrue(ModuleLayer.boot().findModule("io.vidocq.jakartaee.foy.websocket").isPresent());
     }
 
     @Test

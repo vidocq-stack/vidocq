@@ -484,7 +484,7 @@ vidocq.naming.app/jdbc/orders=java:comp/env/orders
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                 <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
                 <version>${vidocq.version}</version>
             </path>

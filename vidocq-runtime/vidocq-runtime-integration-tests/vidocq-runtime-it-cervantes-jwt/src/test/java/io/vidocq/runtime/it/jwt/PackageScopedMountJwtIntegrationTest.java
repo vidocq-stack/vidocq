@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A {@code restful} mount that scopes its resources by package keeps the JWT authentication filter and the
- * {@code @RolesAllowed} feature of Cervantes, which live in {@code io.vidocq.cervantes.jaxrs} (BUG-20261204-15).
+ * {@code @RolesAllowed} feature of Cervantes, which live in {@code io.vidocq.microprofile.cervantes.jaxrs} (BUG-20261204-15).
  * The package filter used to scope the {@code @Provider} classes too: {@code include-packages} set to the
  * application's package, or {@code exclude-packages} covering Cervantes, left both out, and a
  * {@code @RolesAllowed} method answered an anonymous caller.
@@ -64,7 +64,7 @@ class PackageScopedMountJwtIntegrationTest {
             vidocq.http.mount.api.include-packages=io.vidocq.runtime.it.jwt
             vidocq.http.mount.split.type=restful
             vidocq.http.mount.split.path=/split
-            vidocq.http.mount.split.exclude-packages=io.vidocq.cervantes
+            vidocq.http.mount.split.exclude-packages=io.vidocq.microprofile.cervantes
             vidocq.http.mount.elsewhere.type=restful
             vidocq.http.mount.elsewhere.path=/elsewhere
             vidocq.http.mount.elsewhere.include-packages=io.vidocq.runtime.it.elsewhere

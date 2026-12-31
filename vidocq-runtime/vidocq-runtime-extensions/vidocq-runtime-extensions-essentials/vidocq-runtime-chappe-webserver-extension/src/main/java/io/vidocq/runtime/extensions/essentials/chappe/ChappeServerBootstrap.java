@@ -19,16 +19,16 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.api.settings.ChappeSettings;
-import io.vidocq.chappe.api.settings.InsecureRequests;
-import io.vidocq.chappe.api.settings.ListenerSettings;
-import io.vidocq.chappe.api.settings.ServerSettings;
-import io.vidocq.chappe.api.settings.TlsSettings;
-import io.vidocq.chappe.api.settings.TrustedProxySettings;
-import io.vidocq.chappe.websocket.WebSocketOrigins;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Router;
+import io.vidocq.transport.chappe.api.Server;
+import io.vidocq.transport.chappe.api.settings.ChappeSettings;
+import io.vidocq.transport.chappe.api.settings.InsecureRequests;
+import io.vidocq.transport.chappe.api.settings.ListenerSettings;
+import io.vidocq.transport.chappe.api.settings.ServerSettings;
+import io.vidocq.transport.chappe.api.settings.TlsSettings;
+import io.vidocq.transport.chappe.api.settings.TrustedProxySettings;
+import io.vidocq.transport.chappe.websocket.WebSocketOrigins;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;

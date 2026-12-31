@@ -22,11 +22,11 @@
  * by Cassini.
  */
 module io.vidocq.runtime.examples.noether {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
 
-    requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.noether.persistence;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
 
     // No hand-written `provides` for generated classes: the processors list them in META-INF/services, and the
     // application layer Vidocq creates turns those files into the module's `provides`.

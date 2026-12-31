@@ -10,31 +10,31 @@ Consolidated technical reference. Use this page as an anchor for external links 
 |===
 | Artefact | Role
 
-| `io.vidocq.foy:foy-api:{project-version}`
+| `io.vidocq.jakartaee.foy:foy-api:{project-version}`
 | Public SPI: `SessionStore`, `SessionWatch`, `IdentityStore`, `Identity`, `RequestAuthentication`, `AccessControl`. No dependency outside `jakarta.servlet-api`.
 
-| `io.vidocq.foy:foy-core:{project-version}`
-| Servlet 6.1 engine — dispatcher, filter chain, sessions, error pages, listeners, security, `web.xml` parser, multipart, and the Chappe bridge (`ChappeServletBridge`, package `io.vidocq.foy.internal.bridge`).
+| `io.vidocq.jakartaee.foy:foy-core:{project-version}`
+| Servlet 6.1 engine — dispatcher, filter chain, sessions, error pages, listeners, security, `web.xml` parser, multipart, and the Chappe bridge (`ChappeServletBridge`, package `io.vidocq.jakartaee.foy.internal.bridge`).
 
-| `io.vidocq.foy:foy-chappe:{project-version}`
+| `io.vidocq.jakartaee.foy:foy-chappe:{project-version}`
 | Bootstrap on the xref:chappe::index.adoc[Chappe] transport (`FoyChappeBoot`, which builds the `foy-core` bridge), and the WebSocket connections, server and client, on `chappe-websocket`.
 
-| `io.vidocq.foy:foy-cdi-vauban:{project-version}`
+| `io.vidocq.jakartaee.foy:foy-cdi-vauban:{project-version}`
 | CDI bridge to xref:vauban::index.adoc[Vauban] (`FoyVaubanBootstrap`).
 
-| `io.vidocq.foy:foy-processor:{project-version}`
+| `io.vidocq.jakartaee.foy:foy-processor:{project-version}`
 | **Build-time** annotation processor (no runtime role, never shipped in the application). Generates the `X$$FoyComponent` companions and the `META-INF` indexes. Zero dependency: it requires only the JDK `java.compiler` Java Module. Put it on `annotationProcessorPaths`, not on the class path.
 
-| `io.vidocq.foy:foy-websocket:{project-version}`
+| `io.vidocq.jakartaee.foy:foy-websocket:{project-version}`
 | Optional Jakarta WebSocket 2.2 server and client on the Servlet engine; see <<websocket-module>>. Depends on `foy-api`, the Servlet API and `jakarta.websocket-api` and `jakarta.websocket-client-api` 2.2.0, both at `compile` scope: the server API's Java Module requires the client API.
 
-| `io.vidocq.foy:foy-websocket-cdi:{project-version}`
+| `io.vidocq.jakartaee.foy:foy-websocket-cdi:{project-version}`
 | CDI in the WebSocket endpoints: the build compatible extension that makes a `@ServerEndpoint` or `@ClientEndpoint` class without a scope a `@Dependent` bean; see <<websocket-module>>. It belongs on the annotation processor path of the application, where the codegen bundle of the Vidocq WebSocket extension brings it. Depends on `foy-api`, the CDI API and `jakarta.websocket-api`.
 
-| `io.vidocq.foy:foy-tck`
+| `io.vidocq.jakartaee.foy:foy-tck`
 | Arquillian harness for the official TCK — **in-reactor, gated behind the `tck` Maven profile** (a plain `mvn install` neither downloads nor runs anything TCK-related; see xref:tck.adoc[TCK status]). Its `sigtest` profile runs the TCK's API signature test with two build-time tools, never shipped: `jakarta.tck:sigtest-maven-plugin` 2.5 (test scope) and `maven-dependency-plugin` (copies the `jakarta.servlet-api` jar under test).
 
-| `io.vidocq.foy:foy-architecture-tests`
+| `io.vidocq.jakartaee.foy:foy-architecture-tests`
 | **Test only**, never released. Runs Foy's architecture rules (dependencies, layers, no reflection, no platform thread, no `ThreadLocal`) on the classes of every shipped module. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`, in test scope; it brings ArchUnit (Apache-2.0), also test scope.
 |===
 
@@ -42,121 +42,121 @@ Consolidated technical reference. Use this page as an anchor for external links 
 
 [source,java]
 ----
-module io.vidocq.foy.api {
+module io.vidocq.jakartaee.foy.api {
     requires transitive jakarta.servlet;
     requires static jakarta.annotation;
     requires static jakarta.cdi;
 
-    exports io.vidocq.foy.spi.session;    // SessionStore, SessionWatch
-    exports io.vidocq.foy.spi.security;   // IdentityStore, Identity, RequestAuthentication, AccessControl
-    exports io.vidocq.foy.spi.gen;        // WebComponent, WebComponentDescriptor
-    exports io.vidocq.foy.spi.cdi;        // CdiWebComponents
-    exports io.vidocq.foy.spi.jsp;        // JspEngine
-    exports io.vidocq.foy.spi.websocket;  // WebSocketUpgradeHandler, WebSocketListener, WebSocketPeer
+    exports io.vidocq.jakartaee.foy.spi.session;    // SessionStore, SessionWatch
+    exports io.vidocq.jakartaee.foy.spi.security;   // IdentityStore, Identity, RequestAuthentication, AccessControl
+    exports io.vidocq.jakartaee.foy.spi.gen;        // WebComponent, WebComponentDescriptor
+    exports io.vidocq.jakartaee.foy.spi.cdi;        // CdiWebComponents
+    exports io.vidocq.jakartaee.foy.spi.jsp;        // JspEngine
+    exports io.vidocq.jakartaee.foy.spi.websocket;  // WebSocketUpgradeHandler, WebSocketListener, WebSocketPeer
 }
 ----
 
 [source,java]
 ----
-module io.vidocq.foy.core {
-    requires transitive io.vidocq.foy.api;
+module io.vidocq.jakartaee.foy.core {
+    requires transitive io.vidocq.jakartaee.foy.api;
     requires transitive jakarta.servlet;
     requires static jakarta.cdi;
     requires static jakarta.annotation;
     requires java.xml;
     requires static java.net.http;
-    requires io.vidocq.chappe.api;        // the neutral contract of the HTTP transport
+    requires io.vidocq.transport.chappe.api;        // the neutral contract of the HTTP transport
 
-    exports io.vidocq.foy.internal.async;
-    exports io.vidocq.foy.internal.boot;
-    exports io.vidocq.foy.internal.bridge;
-    exports io.vidocq.foy.internal.container;
-    exports io.vidocq.foy.internal.dispatcher;
-    exports io.vidocq.foy.internal.error;
-    exports io.vidocq.foy.internal.gen;
-    exports io.vidocq.foy.internal.http;
-    exports io.vidocq.foy.internal.listener;
-    exports io.vidocq.foy.internal.security;
-    exports io.vidocq.foy.internal.session;
-    exports io.vidocq.foy.internal.webxml;
+    exports io.vidocq.jakartaee.foy.internal.async;
+    exports io.vidocq.jakartaee.foy.internal.boot;
+    exports io.vidocq.jakartaee.foy.internal.bridge;
+    exports io.vidocq.jakartaee.foy.internal.container;
+    exports io.vidocq.jakartaee.foy.internal.dispatcher;
+    exports io.vidocq.jakartaee.foy.internal.error;
+    exports io.vidocq.jakartaee.foy.internal.gen;
+    exports io.vidocq.jakartaee.foy.internal.http;
+    exports io.vidocq.jakartaee.foy.internal.listener;
+    exports io.vidocq.jakartaee.foy.internal.security;
+    exports io.vidocq.jakartaee.foy.internal.session;
+    exports io.vidocq.jakartaee.foy.internal.webxml;
 }
 ----
 
 [source,java]
 ----
-module io.vidocq.foy.chappe {
-    requires transitive io.vidocq.foy.api;
-    requires io.vidocq.foy.core;
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.chappe.websocket;  // the WebSocket connections run on Chappe's WebSocket protocol
+module io.vidocq.jakartaee.foy.chappe {
+    requires transitive io.vidocq.jakartaee.foy.api;
+    requires io.vidocq.jakartaee.foy.core;
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.transport.chappe.websocket;  // the WebSocket connections run on Chappe's WebSocket protocol
     requires jakarta.servlet;
     requires static jakarta.cdi;          // only with Builder.beanManager(...)
 
-    exports io.vidocq.foy.chappe;         // FoyChappeBoot
-    uses io.vidocq.foy.spi.cdi.CdiContextListeners;
-    provides io.vidocq.foy.spi.websocket.WebSocketConnector
-            with io.vidocq.foy.chappe.websocket.ChappeWebSocketConnector;
+    exports io.vidocq.jakartaee.foy.chappe;         // FoyChappeBoot
+    uses io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners;
+    provides io.vidocq.jakartaee.foy.spi.websocket.WebSocketConnector
+            with io.vidocq.jakartaee.foy.chappe.websocket.ChappeWebSocketConnector;
 }
 ----
 
 [source,java]
 ----
-module io.vidocq.foy.cdi.vauban {
-    requires transitive io.vidocq.foy.api;
+module io.vidocq.jakartaee.foy.cdi.vauban {
+    requires transitive io.vidocq.jakartaee.foy.api;
     requires jakarta.cdi;
-    requires io.vidocq.vauban.core;
-    requires io.vidocq.vauban.api;
-    requires io.vidocq.vauban.webcontexts;
+    requires io.vidocq.jakartaee.vauban.core;
+    requires io.vidocq.jakartaee.vauban.api;
+    requires io.vidocq.jakartaee.vauban.webcontexts;
 
-    exports io.vidocq.foy.cdi.vauban;     // FoyVaubanBootstrap
+    exports io.vidocq.jakartaee.foy.cdi.vauban;     // FoyVaubanBootstrap
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.foy.cdi.vauban.FoyWebExtension;
-    provides io.vidocq.foy.spi.cdi.CdiContextListeners
-            with io.vidocq.foy.cdi.vauban.VaubanCdiContextListeners;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.foy.cdi.vauban._VaubanComponents;
+            with io.vidocq.jakartaee.foy.cdi.vauban.FoyWebExtension;
+    provides io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners
+            with io.vidocq.jakartaee.foy.cdi.vauban.VaubanCdiContextListeners;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.foy.cdi.vauban._VaubanComponents;
 }
 ----
 
 [source,java]
 ----
-module io.vidocq.foy.processor {          // build time only
+module io.vidocq.jakartaee.foy.processor {          // build time only
     requires java.compiler;
 
-    exports io.vidocq.foy.processor;
+    exports io.vidocq.jakartaee.foy.processor;
     provides javax.annotation.processing.Processor
-            with io.vidocq.foy.processor.FoyWebComponentProcessor;
+            with io.vidocq.jakartaee.foy.processor.FoyWebComponentProcessor;
 }
 ----
 
 [source,java]
 ----
-module io.vidocq.foy.websocket {          // exports nothing
+module io.vidocq.jakartaee.foy.websocket {          // exports nothing
     requires jakarta.websocket;
     requires jakarta.servlet;
-    requires io.vidocq.foy.api;
+    requires io.vidocq.jakartaee.foy.api;
 
     provides jakarta.servlet.ServletContainerInitializer
-            with io.vidocq.foy.websocket.WebSocketInitializer;
+            with io.vidocq.jakartaee.foy.websocket.WebSocketInitializer;
     provides jakarta.websocket.server.ServerEndpointConfig.Configurator
-            with io.vidocq.foy.websocket.DefaultConfigurator;
-    provides io.vidocq.foy.spi.gen.WebComponent
-            with io.vidocq.foy.websocket.FoyUpgradeHandlerComponent,
-                 io.vidocq.foy.websocket.WebSocketInitializerComponent;
+            with io.vidocq.jakartaee.foy.websocket.DefaultConfigurator;
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent
+            with io.vidocq.jakartaee.foy.websocket.FoyUpgradeHandlerComponent,
+                 io.vidocq.jakartaee.foy.websocket.WebSocketInitializerComponent;
 }
 ----
 
-`foy-api` also exports `io.vidocq.foy.spi.websocket` (see <<websocket-spi>>). `foy-core` additionally declares `uses` for `io.vidocq.foy.spi.gen.WebComponent`, `jakarta.servlet.ServletContainerInitializer`, `io.vidocq.foy.spi.jsp.JspEngine` and `io.vidocq.foy.spi.cdi.CdiContextListeners`.
+`foy-api` also exports `io.vidocq.jakartaee.foy.spi.websocket` (see <<websocket-spi>>). `foy-core` additionally declares `uses` for `io.vidocq.jakartaee.foy.spi.gen.WebComponent`, `jakarta.servlet.ServletContainerInitializer`, `io.vidocq.jakartaee.foy.spi.jsp.JspEngine` and `io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners`.
 
 [NOTE]
 ====
-The `io.vidocq.foy.internal.*` packages are exported to allow advanced integrations (custom dispatcher, observability). They are **not** semver-stable — see xref:migration.adoc[Migration] for variations between milestones.
+The `io.vidocq.jakartaee.foy.internal.*` packages are exported to allow advanced integrations (custom dispatcher, observability). They are **not** semver-stable — see xref:migration.adoc[Migration] for variations between milestones.
 ====
 
 == Build-time code generation
 
-* **`foy-processor`** is a build-time annotation processor with a single requirement, `java.compiler`. It generates `X$$FoyComponent` for `@WebServlet`, `@WebFilter`, `@WebListener`, for unannotated `Servlet` / `Filter` / listener classes, for programmatic WebSocket endpoints (concrete `jakarta.websocket.Endpoint` subclasses) and for `ServletContainerInitializer` (with its `@HandlesTypes`, also when the initializer is a `@WebListener`), carries `@MultipartConfig`, `@ServletSecurity` (for a servlet, xref:usage.adoc#inherited-servlet-security[inherited along the superclass chain]), `@DeclareRoles` and `@RunAs` metadata, and writes `META-INF/services/io.vidocq.foy.spi.gen.WebComponent` plus `META-INF/foy/class-index.list`. Spec misuse is a compile error; a class that cannot be generated is reported as a note.
-* **`FoyWebExtension`** (in `foy-cdi-vauban`) is a CDI Build Compatible Extension. It runs inside `vauban-processor`, which is itself **build-time only**: unscoped web components become `@Dependent`, duplicate servlet or filter names fail the build, and a synthetic `@Singleton` `io.vidocq.foy.spi.cdi.CdiWebComponents` bean lists the components for `WebAppDiscovery`, which merges the beans of the application and of every library archive. A web-annotated `Servlet`, `Filter` or `EventListener` bean missing from every index (its archive was built without `foy-cdi-vauban` on the processor path) is still discovered, with one `WARNING` per class.
+* **`foy-processor`** is a build-time annotation processor with a single requirement, `java.compiler`. It generates `X$$FoyComponent` for `@WebServlet`, `@WebFilter`, `@WebListener`, for unannotated `Servlet` / `Filter` / listener classes, for programmatic WebSocket endpoints (concrete `jakarta.websocket.Endpoint` subclasses) and for `ServletContainerInitializer` (with its `@HandlesTypes`, also when the initializer is a `@WebListener`), carries `@MultipartConfig`, `@ServletSecurity` (for a servlet, xref:usage.adoc#inherited-servlet-security[inherited along the superclass chain]), `@DeclareRoles` and `@RunAs` metadata, and writes `META-INF/services/io.vidocq.jakartaee.foy.spi.gen.WebComponent` plus `META-INF/foy/class-index.list`. Spec misuse is a compile error; a class that cannot be generated is reported as a note.
+* **`FoyWebExtension`** (in `foy-cdi-vauban`) is a CDI Build Compatible Extension. It runs inside `vauban-processor`, which is itself **build-time only**: unscoped web components become `@Dependent`, duplicate servlet or filter names fail the build, and a synthetic `@Singleton` `io.vidocq.jakartaee.foy.spi.cdi.CdiWebComponents` bean lists the components for `WebAppDiscovery`, which merges the beans of the application and of every library archive. A web-annotated `Servlet`, `Filter` or `EventListener` bean missing from every index (its archive was built without `foy-cdi-vauban` on the processor path) is still discovered, with one `WARNING` per class.
 * See xref:internals.adoc#component-resolution-tiers[Component resolution tiers] for the runtime side and xref:usage.adoc#build-time-code-generation[Usage] for the setup.
 
 === Processing dependency jars
@@ -169,7 +169,7 @@ The caller must also know that:
 * The jar's own dependencies must be on the classpath, so that supertypes resolve.
 * A signed jar cannot be enriched as is: adding unsigned classes to signed packages fails at runtime, so strip the signature or skip the jar.
 
-`io.vidocq.foy.processor.DependencyHints` holds the constants such a tool needs, so it does not have to hard-code them:
+`io.vidocq.jakartaee.foy.processor.DependencyHints` holds the constants such a tool needs, so it does not have to hard-code them:
 
 [cols="1,3"]
 |===
@@ -182,12 +182,12 @@ The caller must also know that:
 | A jar is also worth processing when one of these byte strings appears in one of its class files: `jakarta/servlet/annotation/Web` (`@WebServlet`, `@WebFilter`, `@WebListener`) or `jakarta/servlet/annotation/HandlesTypes`. It is a byte search over the constant pools, not a parse.
 
 | `MARKER`
-| `META-INF/io.vidocq.foy/generated`, written by the processor whenever it processed at least one type. Its content is `key=value` lines, `processor=foy-processor` and `version=<version or unknown>` (the version reads `unknown` under `--processor-module-path`, because a named module's `Package` has no implementation version). A jar that already holds it was processed, either when it was built or by an earlier enrichment, and is skipped.
+| `META-INF/io.vidocq.jakartaee.foy/generated`, written by the processor whenever it processed at least one type. Its content is `key=value` lines, `processor=foy-processor` and `version=<version or unknown>` (the version reads `unknown` under `--processor-module-path`, because a named module's `Package` has no implementation version). A jar that already holds it was processed, either when it was built or by an earlier enrichment, and is skipped.
 |===
 
-A jar built by an older `foy-processor`, before the marker existed, holds `META-INF/foy/class-index.list` or `META-INF/services/io.vidocq.foy.spi.gen.WebComponent`. A caller should treat those as already processed too.
+A jar built by an older `foy-processor`, before the marker existed, holds `META-INF/foy/class-index.list` or `META-INF/services/io.vidocq.jakartaee.foy.spi.gen.WebComponent`. A caller should treat those as already processed too.
 
-Each run writes a fresh `META-INF/services/io.vidocq.foy.spi.gen.WebComponent` and `META-INF/foy/class-index.list`. Merging them with the files the jar already holds is the caller's job.
+Each run writes a fresh `META-INF/services/io.vidocq.jakartaee.foy.spi.gen.WebComponent` and `META-INF/foy/class-index.list`. Merging them with the files the jar already holds is the caller's job.
 
 [#foychappeboot]
 == Public API: `FoyChappeBoot`
@@ -229,13 +229,13 @@ The settings (context path, session timeout, encoding, users, HTTPS redirection,
 | Deploys the web application through `WebAppDeployer`. Returns `Optional<Mounted>`. Empty when the application has no servlet, filter or listener (from a descriptor or an annotation), no descriptor content, no `ServletContainerInitializer`, and no JSP pages (the JSP engine's `hasPages` answers `false`, or there is no engine).
 
 | `Mounted.handler()`
-| The `io.vidocq.chappe.api.Handler` to mount through a Chappe `Router.Builder.mount(mountPrefix, handler, false)`, or to pass directly to `Server.builder().handler(...)` when the contextPath is `/`. The handler dispatches on the full request path, context path included: the mount must route on the prefix without stripping it. The two-argument `mount(prefix, handler)` strips the prefix, and every servlet under a non-root context path then answers 404.
+| The `io.vidocq.transport.chappe.api.Handler` to mount through a Chappe `Router.Builder.mount(mountPrefix, handler, false)`, or to pass directly to `Server.builder().handler(...)` when the contextPath is `/`. The handler dispatches on the full request path, context path included: the mount must route on the prefix without stripping it. The two-argument `mount(prefix, handler)` strips the prefix, and every servlet under a non-root context path then answers 404.
 
 | `Mounted.mountPrefix()`
 | Mount prefix to use (`""` if `contextPath == "/"`).
 
 | `Mounted.servletContext()`
-| The live `jakarta.servlet.ServletContext` of the deployment — useful for observability. Declared as the Jakarta type so that Java Modules consumers need not read `io.vidocq.foy.core`.
+| The live `jakarta.servlet.ServletContext` of the deployment — useful for observability. Declared as the Jakarta type so that Java Modules consumers need not read `io.vidocq.jakartaee.foy.core`.
 
 | `Mounted.activeSessions()`
 | The number of live HTTP sessions, for observability. A cheap live read of the session store (a concurrent-map count in the default store): no lock, no I/O, no expiry sweep, so an expired session not yet reaped is still counted. `0` once the deployment is closed, whether `close()` invalidated the sessions or `closeExportingSessions()` exported them.
@@ -295,7 +295,7 @@ Container ceilings, applied to every application of the deployment on top of eac
 
 The same limits reach a deployment made without `FoyChappeBoot` through the internal `DeployOptions.withRequestLimits`. On Vidocq, they are the keys `vidocq.servlet.max-chunked-request-body-size`, `max-form-body-size`, `max-parameter-count`, `max-multipart-parts`, `max-multipart-part-header-size` and `max-multipart-part-headers` [.tag-new]#NEW# (xref:configuration.adoc#body-limits[Configuration]).
 
-Three exception types of `foy-core` appear in stack traces: `MultipartLimitException`, an `IllegalStateException` (a multipart limit), `TooManyParametersException`, an `IllegalStateException` (`maxParameterCount`), and `MalformedMultipartException`, an `IOException` (a malformed body). All three live in `io.vidocq.foy.internal.http`, an internal package that is not part of the public API and may change without notice: catch `IllegalStateException` and `IOException`, the types the specification names.
+Three exception types of `foy-core` appear in stack traces: `MultipartLimitException`, an `IllegalStateException` (a multipart limit), `TooManyParametersException`, an `IllegalStateException` (`maxParameterCount`), and `MalformedMultipartException`, an `IOException` (a malformed body). All three live in `io.vidocq.jakartaee.foy.internal.http`, an internal package that is not part of the public API and may change without notice: catch `IllegalStateException` and `IOException`, the types the specification names.
 
 An uncaught limit thrown from a `Runnable` given to `AsyncContext.start` still answers `500`, not `413`.
 
@@ -311,7 +311,7 @@ An uncaught limit thrown from a `Runnable` given to `AsyncContext.start` still a
 * *Never makes room*: a session that holds a login, a session in use by a request whose caller is authenticated (from the moment the request is authenticated, or a Jakarta Security login that answers itself says the session holds its login, before the end of the request marks it), and a session in use by a `sessionIdChanged` listener. The least recently used goes first, on purpose: a client that keeps renewing its own requests gets the anonymous sessions in use of other visitors ended before its own, but never a logged-in one.
 * *How it ends*: as on an expiry, with `sessionDestroyed`, `valueUnbound` and `attributeRemoved`, once. Its client's next request finds no session.
 * *What the request that used it sees* [.tag-new]#NEW#: it runs to its end. From the moment the end was claimed, `getSession(false)` answers `null`, `isRequestedSessionIdValid()` answers `false`, `getSession(true)` starts a new session (sent in a cookie as usual), and no cookie names the ended one. Through a reference to the `HttpSession` that the application already holds, `setAttribute`, `removeAttribute` and `invalidate()` throw `IllegalStateException` from the claim on (the session cannot end twice, and no value set after its unbinding started is left unbound), and every other call once the end completed, as after any invalidation by another thread. The end runs on the thread that created the new session: its `sessionDestroyed` and `valueUnbound` listeners, and the `@PreDestroy` methods of its `@SessionScoped` beans, may run while the request that used it is still running; those listeners may still change its attributes. The container's own uses (a FORM login, a saved FORM target, URL rewriting) go through `getSession`, so they see the same.
-* *Without one*: `getSession(true)` throws `TooManySessionsException`, an `IllegalStateException` of the internal package `io.vidocq.foy.internal.session`; uncaught on a synchronous dispatch it answers `503`, and an error page for `503` applies. No session is created and no cookie is sent. A WARNING line, at most once a minute, says the limit was reached and that new sessions are refused; others, at most once a minute too, say when sessions end to make room, one for each choice.
+* *Without one*: `getSession(true)` throws `TooManySessionsException`, an `IllegalStateException` of the internal package `io.vidocq.jakartaee.foy.internal.session`; uncaught on a synchronous dispatch it answers `503`, and an error page for `503` applies. No session is created and no cookie is sent. A WARNING line, at most once a minute, says the limit was reached and that new sessions are refused; others, at most once a minute too, say when sessions end to make room, one for each choice.
 
 A session id change (`changeSessionId`, a login) keeps the count. A session whose `sessionCreated` listener throws is ended at once, with `sessionDestroyed`, and the exception goes on: it keeps no place. Sessions imported by a swap count, even above the limit; they are no longer new, so they are a first choice only while they hold no attribute and no login. The first choices are kept in creation order, and the second and last ones come from a scan of the sessions that collects the 64 least recently used of each, the idle ones first. A scan runs only when its last batch is spent and a session became a second or last choice since the last scan: a session created or imported while it holds no login, or whose last request ended, or that logged out. The requests of logged-in users never cause one, so a refused creation costs a few steps, not a scan of every session.
 
@@ -324,24 +324,24 @@ A session id change (`changeSessionId`, a login) keeps the count. A session whos
 |===
 | Type | Role
 
-| `io.vidocq.foy.spi.session.SessionStore`
+| `io.vidocq.jakartaee.foy.spi.session.SessionStore`
 | Session storage backend. Default: `InMemorySessionStore`. Implement to back Redis, Hazelcast, JDBC, etc. Optional default methods: `rename(oldId, session)` (used by `changeSessionId`; default put-then-remove) and `sessions()` (the snapshot scanned by the expiry reaper and invalidated on undeploy; default empty, for stores that expire entries themselves; with the default, sessions expired by the store or left at undeploy fire no `sessionDestroyed`, `valueUnbound` or `attributeRemoved`).
 
-| `io.vidocq.foy.spi.session.SessionWatch` [.tag-new]#NEW#
+| `io.vidocq.jakartaee.foy.spi.session.SessionWatch` [.tag-new]#NEW#
 | An `HttpSessionListener` and `HttpSessionIdListener` of a container module (Foy's WebSocket container), added with `ServletContext.addListener`. Foy tells it of each session creation, id change and end before the application's session listeners, and of each `logout()` that keeps the session (`loggedOut(session)`, which no Servlet listener hears). A session or attribute listener that throws a `RuntimeException` keeps no other listener from being told: the first failure is rethrown once all were told, the later ones suppressed in it; an `Error` propagates at once (BUG-20261216-02).
 
-| `io.vidocq.foy.spi.security.IdentityStore`
+| `io.vidocq.jakartaee.foy.spi.security.IdentityStore`
 | The user base behind BASIC, FORM and `HttpServletRequest.login`: `Optional<Identity> validate(String username, char[] password)`. Given to `FoyChappeBoot.Builder.identityStore`; Foy's in-memory store backs `Builder.user`. See <<security>>.
 
-| `io.vidocq.foy.spi.security.Identity`
+| `io.vidocq.jakartaee.foy.spi.security.Identity`
 | Record of a validated caller: its `Principal` and its application roles (`Identity.of(name, roles)`).
 
-| `io.vidocq.foy.spi.gen.ComponentInstantiator`
-| Creates a component through Foy's component factory (CDI injection included), with what destroys it (`createInstance`), and runs a callback in a CDI request context (`inRequestContext`). Foy publishes one as the `ServletContext` attribute `io.vidocq.foy.spi.gen.ComponentInstantiator`, so an add-on module such as `foy-websocket` instantiates endpoints without reaching into `foy-core`.
+| `io.vidocq.jakartaee.foy.spi.gen.ComponentInstantiator`
+| Creates a component through Foy's component factory (CDI injection included), with what destroys it (`createInstance`), and runs a callback in a CDI request context (`inRequestContext`). Foy publishes one as the `ServletContext` attribute `io.vidocq.jakartaee.foy.spi.gen.ComponentInstantiator`, so an add-on module such as `foy-websocket` instantiates endpoints without reaching into `foy-core`.
 |===
 
 [#websocket-spi]
-=== WebSocket takeover SPI (`io.vidocq.foy.spi.websocket`)
+=== WebSocket takeover SPI (`io.vidocq.jakartaee.foy.spi.websocket`)
 
 Not an application API (applications use Jakarta WebSocket): the transport-neutral contract between Foy's bridge and a WebSocket implementation, depending on the JDK and the Servlet API only. An implementation upgrades a request with a `WebSocketUpgradeHandler` (an `HttpUpgradeHandler` that names the negotiated sub-protocol and a listener); the transport answers the handshake, runs the framing and delivers events to a `WebSocketListener`, which sends through a `WebSocketPeer`. A connection sends one Close frame, and `WebSocketPeer.close(code, reason)` answers whether this call sent it: `false` when another Close went out or came in first (an earlier close, the peer's) or the connection was cut, so the caller tells which side closed first. The code `WebSocketListener.onClose` hears follows Jakarta WebSocket 2.2 section 2.1.5: the peer's when the peer closed first, 1006 with a reason naming the cause when the container did (the undeploy, a failed `onOpen`, a protocol violation of the peer, a callback that threw), whatever code went on the wire, except 1009 for a message over the limit; [.tag-new]#NEW# a listener that answers `true` to `takesParts` gets the frames of a message through `onTextPart` and `onBinaryPart`, and `sendTextPart` and `sendBinaryPart` send one in parts; 1006 with no reason for a TCP cut.
 
@@ -358,7 +358,7 @@ The server and client APIs of Jakarta WebSocket 2.2, programmatic and annotated.
 | `ServletContext` attribute `jakarta.websocket.server.ServerContainer`, one per context.
 
 | Annotated endpoints [.tag-new]#NEW#
-| Found at start by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`, `ServerApplicationConfig`), called through the companion `foy-processor` generates (`io.vidocq.foy.spi.gen.AnnotatedEndpoint`); for a class compiled without it, through a hidden class generated at start from its class file.
+| Found at start by `@HandlesTypes` (`ServerEndpoint`, `Endpoint`, `ServerApplicationConfig`), called through the companion `foy-processor` generates (`io.vidocq.jakartaee.foy.spi.gen.AnnotatedEndpoint`); for a class compiled without it, through a hidden class generated at start from its class file.
 
 | CDI [.tag-new]#NEW#
 | `foy-websocket-cdi` makes a `@ServerEndpoint` or `@ClientEndpoint` class without a scope a `@Dependent` bean at build. A request context for each callback, no session context. See xref:usage.adoc#websocket-cdi[CDI in the endpoints].
@@ -367,7 +367,7 @@ The server and client APIs of Jakarta WebSocket 2.2, programmatic and annotated.
 | `ContainerProvider.getWebSocketContainer()` or the `ServerContainer`. See xref:usage.adoc#websocket-client[Client endpoints].
 
 | Endpoint instances
-| Foy's component factory, unless the endpoint's `Configurator` overrides `getEndpointInstance`. An `Endpoint` subclass compiled with `foy-processor` has a generated companion and needs no `opens`; one the processor did not see needs `opens <package> to io.vidocq.foy.core` on the module path. An endpoint no tier can create makes the handshake answer `500`. See xref:usage.adoc#websocket[WebSocket].
+| Foy's component factory, unless the endpoint's `Configurator` overrides `getEndpointInstance`. An `Endpoint` subclass compiled with `foy-processor` has a generated companion and needs no `opens`; one the processor did not see needs `opens <package> to io.vidocq.jakartaee.foy.core` on the module path. An endpoint no tier can create makes the handshake answer `500`. See xref:usage.adoc#websocket[WebSocket].
 
 | Init parameters
 | The allowed origins, and the name the messages give to that setting: xref:configuration.adoc#websocket[Configuration, WebSocket]. A malformed value stops the deployment, and so does a name with a control character.
@@ -772,7 +772,7 @@ Foy does not need Vauban: give `FoyChappeBoot` the `BeanManager` of any CDI 4 co
 * **The session context, on Vauban** — `@SessionScoped` beans live in the `HttpSession`: one instance per session, created on first use (which creates the session), destroyed with it when it is invalidated or expires, between `@BeforeDestroyed` and `@Destroyed(SessionScoped.class)`; a new session fires `@Initialized(SessionScoped.class)`. CDI Lite leaves the session context to the servlet container (CDI 4.1 §6.7.2): Vauban's `vauban-webcontexts` provides it, and `foy-cdi-vauban`, which depends on it, drives it from Foy's request and session events. Nothing to configure. The instances are never written out, except at a Vidocq dev swap, when they move with the session to the next deployment as CDI passivation: no `@PreDestroy`, no `@PostConstruct` (xref:internals.adoc#sessions-across-redeploy[Sessions across a redeploy]).
 * **Error pages, denials and async threads keep the contexts** — `requestDestroyed`, where the context listeners unbind, fires after the error page and after `AsyncListener.onComplete`, as in Tomcat; a security denial, a login page and the error page of a refused path (`/WEB-INF/…`, an invalid path) run inside the request listeners too. A `Runnable` given to `AsyncContext.start()` runs with the container's context listeners bound on its own thread: it shares the request's session, and gets a request context of its own (the request-scoped instances of the serving thread are not visible there). The application's request listeners still see one request.
 * **The request, the session and the context as beans, on Vauban** — `@Inject HttpServletRequest` (`@RequestScoped`), `@Inject HttpSession` (`@SessionScoped`) and `@Inject ServletContext` (`@ApplicationScoped`), qualifier `@Default`, as CDI 4.1 requires of a Servlet container: `foy-cdi-vauban` produces them, with client proxies generated at its build, and the application declares nothing. Not on another container: Weld's servlet integration provides its own. xref:usage.adoc#servlet-built-in-beans[Usage], xref:internals.adoc#servlet-built-in-beans[Internals].
-* [[cdi-context-listeners]]**The session context, on another container** — Foy finds the listeners that drive a CDI implementation's contexts through the `io.vidocq.foy.spi.cdi.CdiContextListeners` service, registers them ahead of the application's listeners, before the deployment's initializers run, when it is given that implementation's `BeanManager`, and an adapter such as `foy-cdi-vauban` provides them. `listeners` returns context, request and session listeners that run outside the request context (ahead of the listener that activates it); a context listener among them hears `contextInitialized` before the `ServletContainerInitializer`s and `contextDestroyed` after the application's listeners; `requestContextListeners` returns request listeners that need it, registered right behind that listener. `aroundSessionImport` (a default method that only runs its `Supplier`) lets an adapter bind its CDI container for the duration of a session import, so the session's CDI objects rebind to it; Foy nests the adapters' calls around `Mounted.importSessions`. `foy-cdi-vauban`'s binds the Vauban container, and leaves another container's import as is (xref:internals.adoc#sessions-across-redeploy[Sessions across a redeploy]). Unlike a `ServletContainerInitializer`, such a provider does not make Foy start an application that has no web component. Weld's own servlet integration, `weld-servlet-core`, also runs on Foy: its `ServletContainerInitializer` starts Weld and manages the request and session contexts itself; Foy is then given no `BeanManager`, and servlets declared in `web.xml` reach their beans through `CDI.current()`.
+* [[cdi-context-listeners]]**The session context, on another container** — Foy finds the listeners that drive a CDI implementation's contexts through the `io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners` service, registers them ahead of the application's listeners, before the deployment's initializers run, when it is given that implementation's `BeanManager`, and an adapter such as `foy-cdi-vauban` provides them. `listeners` returns context, request and session listeners that run outside the request context (ahead of the listener that activates it); a context listener among them hears `contextInitialized` before the `ServletContainerInitializer`s and `contextDestroyed` after the application's listeners; `requestContextListeners` returns request listeners that need it, registered right behind that listener. `aroundSessionImport` (a default method that only runs its `Supplier`) lets an adapter bind its CDI container for the duration of a session import, so the session's CDI objects rebind to it; Foy nests the adapters' calls around `Mounted.importSessions`. `foy-cdi-vauban`'s binds the Vauban container, and leaves another container's import as is (xref:internals.adoc#sessions-across-redeploy[Sessions across a redeploy]). Unlike a `ServletContainerInitializer`, such a provider does not make Foy start an application that has no web component. Weld's own servlet integration, `weld-servlet-core`, also runs on Foy: its `ServletContainerInitializer` starts Weld and manages the request and session contexts itself; Foy is then given no `BeanManager`, and servlets declared in `web.xml` reach their beans through `CDI.current()`.
 
 `foy-it-weld`, part of every build and never published, runs Foy on Chappe with Weld SE 6.0 (CDI 4.1) on a class path, without `foy-cdi-vauban`: a servlet, a filter and a listener get an injected bean, a `@RequestScoped` bean is one instance per request, and the request context events fire. No Open Liberty module: on a server, use the server's own Servlet container.
 
@@ -781,7 +781,7 @@ The session scope has its own pair of modules, never published, running the same
 [#jsp-engine]
 == Optional JSP-engine service
 
-`foy-api` exports `io.vidocq.foy.spi.jsp.JspEngine`; Foy core discovers it
+`foy-api` exports `io.vidocq.jakartaee.foy.spi.jsp.JspEngine`; Foy core discovers it
 with `ServiceLoader`. This SPI uses only Servlet/JDK types. Foy has no Jakarta
 Pages dependency and accepts deployments without an engine.
 

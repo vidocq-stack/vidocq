@@ -12,7 +12,7 @@
         <relativePath>../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
-    <groupId>io.vidocq.cervantes</groupId>
+    <groupId>io.vidocq.microprofile.cervantes</groupId>
     <artifactId>cervantes-parent</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
@@ -86,7 +86,7 @@
             the `smoke` profile is activeByDefault. `-Ptck` alone would therefore pass on a subset
             while reporting success — the vacuous gate this campaign exists to remove.
 
-            This became possible only once cervantes-tck stopped depending on io.vidocq.cassini:
+            This became possible only once cervantes-tck stopped depending on io.vidocq.jakartaee.cassini:
             cassini-tck, an artefact that is published nowhere (Vidocq/cassini#36) and which this
             module never used — it named CassiniTestHarness in one Javadoc comment and nothing else.
 
@@ -176,7 +176,7 @@
         <dependencies>
             <!-- MP JWT 2.2 spec — repackaged (named module), consumed by the Cervantes modules -->
             <dependency>
-                <groupId>io.vidocq.cervantes</groupId>
+                <groupId>io.vidocq.microprofile.cervantes</groupId>
                 <artifactId>cervantes-mp-jwt-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -189,22 +189,22 @@
 
             <!-- Modules internes Cervantes -->
             <dependency>
-                <groupId>io.vidocq.cervantes</groupId>
+                <groupId>io.vidocq.microprofile.cervantes</groupId>
                 <artifactId>cervantes-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.cervantes</groupId>
+                <groupId>io.vidocq.microprofile.cervantes</groupId>
                 <artifactId>cervantes-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.cervantes</groupId>
+                <groupId>io.vidocq.microprofile.cervantes</groupId>
                 <artifactId>cervantes-cdi-vauban</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.cervantes</groupId>
+                <groupId>io.vidocq.microprofile.cervantes</groupId>
                 <artifactId>cervantes-jaxrs</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -233,54 +233,54 @@
 
             <!-- JSON-P via Champollion (fournit jakarta.json transitivement) -->
             <dependency>
-                <groupId>io.vidocq.champollion</groupId>
+                <groupId>io.vidocq.jakartaee.champollion</groupId>
                 <artifactId>champollion-api</artifactId>
                 <version>${champollion.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.champollion</groupId>
+                <groupId>io.vidocq.jakartaee.champollion</groupId>
                 <artifactId>champollion-jsonp</artifactId>
                 <version>${champollion.version}</version>
             </dependency>
 
             <!-- Config via Ravel (MP Config) -->
             <dependency>
-                <groupId>io.vidocq.ravel</groupId>
+                <groupId>io.vidocq.microprofile.ravel</groupId>
                 <artifactId>ravel-mp-config-api</artifactId>
                 <version>${ravel.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.ravel</groupId>
+                <groupId>io.vidocq.microprofile.ravel</groupId>
                 <artifactId>ravel-core</artifactId>
                 <version>${ravel.version}</version>
             </dependency>
 
             <!-- CDI via Vauban (test scope in the modules) -->
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-api</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-core</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
             <dependency>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-classloader-spi</artifactId>
                 <version>${vauban.version}</version>
             </dependency>
 
             <!-- JAX-RS via Cassini (security integration, M4) -->
             <dependency>
-                <groupId>io.vidocq.cassini</groupId>
+                <groupId>io.vidocq.jakartaee.cassini</groupId>
                 <artifactId>cassini-api</artifactId>
                 <version>${cassini.version}</version>
             </dependency>
             <!-- Chappe adapter: provides a JAX-RS RuntimeDelegate (cervantes-jaxrs tests) -->
             <dependency>
-                <groupId>io.vidocq.cassini</groupId>
+                <groupId>io.vidocq.jakartaee.cassini</groupId>
                 <artifactId>cassini-chappe</artifactId>
                 <version>${cassini.version}</version>
             </dependency>

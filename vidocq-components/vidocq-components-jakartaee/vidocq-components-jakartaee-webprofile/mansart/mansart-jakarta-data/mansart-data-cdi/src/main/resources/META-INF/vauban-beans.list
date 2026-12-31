@@ -5,4 +5,4 @@
 # @Singleton + @Produces RepositoryRuntime — regular CDI bean, must be listed for Vauban
 # (the application's vauban-processor APT only sees the user's own classes, not those of
 # transitively-pulled libraries like mansart-data-cdi).
-io.vidocq.mansart.data.cdi.MansartRuntimeProducer
+io.vidocq.jakartaee.mansart.data.cdi.MansartRuntimeProducer

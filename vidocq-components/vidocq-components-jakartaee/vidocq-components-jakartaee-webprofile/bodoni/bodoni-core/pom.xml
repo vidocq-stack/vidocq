@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.bodoni</groupId>
+        <groupId>io.vidocq.jakartaee.bodoni</groupId>
         <artifactId>bodoni-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -57,7 +57,7 @@
                          doubles package to jakarta.el for the test run only (never in the
                          main module-info). Test beans live in this package. java.naming
                          instantiates the test InitialContextFactory (TestNaming.Factory) by name. -->
-                    <argLine>@{argLine} --add-opens io.vidocq.bodoni.core/io.vidocq.bodoni.core.testing=jakarta.el,java.naming</argLine>
+                    <argLine>@{argLine} --add-opens io.vidocq.jakartaee.bodoni.core/io.vidocq.jakartaee.bodoni.core.testing=jakarta.el,java.naming</argLine>
                 </configuration>
                 <executions>
                     <execution>
@@ -81,7 +81,7 @@
                             <includes>
                                 <include>**/DateParamZoneTest.java</include>
                             </includes>
-                            <argLine>@{argLine} --add-opens io.vidocq.bodoni.core/io.vidocq.bodoni.core.testing=jakarta.el,java.naming -Duser.timezone=Europe/Paris</argLine>
+                            <argLine>@{argLine} --add-opens io.vidocq.jakartaee.bodoni.core/io.vidocq.jakartaee.bodoni.core.testing=jakarta.el,java.naming -Duser.timezone=Europe/Paris</argLine>
                         </configuration>
                     </execution>
                 </executions>

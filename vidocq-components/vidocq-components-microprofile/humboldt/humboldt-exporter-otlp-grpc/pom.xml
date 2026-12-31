@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -17,7 +17,7 @@
     <dependencies>
         <!-- The protobuf encoders of the ExportXxxServiceRequest messages, and OtlpProtocol. -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-exporter-otlp-http</artifactId>
         </dependency>
         <!--
@@ -27,14 +27,14 @@
             and the Vidocq Telemetry extension brings it.
         -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-grpc-client</artifactId>
             <version>${chappe.version}</version>
         </dependency>
 
         <!-- Test only: Chappe's server, as the gRPC OTLP receiver of the end-to-end tests (h2c and TLS). -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${chappe.version}</version>
             <scope>test</scope>

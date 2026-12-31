@@ -100,8 +100,8 @@ public class Main {
     static void check(boolean condition,String message) { if (!condition) throw new AssertionError(message); }
     public static void main(String[] args) throws Exception {
         boolean coreFallback=args.length>0;
-        check(ModuleLayer.boot().findModule("io.vidocq.peano.core").isPresent()==coreFallback
-                && ModuleLayer.boot().findModule("io.vidocq.peano.compiler").isEmpty(),"Unexpected runtime modules");
+        check(ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.core").isPresent()==coreFallback
+                && ModuleLayer.boot().findModule("io.vidocq.jakartaee.peano.compiler").isEmpty(),"Unexpected runtime modules");
         var context=new Context();
         for (String name:List.of("sum","none","boom","original","join")) {
             Class<?>[] params=name.equals("sum") ? new Class<?>[]{long.class,long.class}

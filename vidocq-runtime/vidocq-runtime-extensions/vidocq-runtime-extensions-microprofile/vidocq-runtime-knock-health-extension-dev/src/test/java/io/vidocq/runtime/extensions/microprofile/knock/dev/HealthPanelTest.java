@@ -19,10 +19,10 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock.dev;
 
-import io.vidocq.knock.runtime.HealthCheckRegistries;
-import io.vidocq.knock.runtime.KnockHealthService;
-import io.vidocq.knock.spi.HealthCheckRegistry;
-import io.vidocq.knock.spi.ProbeType;
+import io.vidocq.microprofile.knock.runtime.HealthCheckRegistries;
+import io.vidocq.microprofile.knock.runtime.KnockHealthService;
+import io.vidocq.microprofile.knock.spi.HealthCheckRegistry;
+import io.vidocq.microprofile.knock.spi.ProbeType;
 import io.vidocq.runtime.spi.devconsole.Chart;
 import io.vidocq.runtime.spi.devconsole.Series;
 import org.eclipse.microprofile.health.HealthCheck;

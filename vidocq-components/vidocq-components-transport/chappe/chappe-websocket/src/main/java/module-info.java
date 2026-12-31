@@ -22,9 +22,9 @@
  * ({@code WebSocketHandler}, {@code WebSocket}), the client ({@code WebSocketClient}) and the protocol, which runs on the
  * HTTP/1.1 connections of the transport.
  */
-module io.vidocq.chappe.websocket {
-    requires transitive io.vidocq.chappe.api;
-    requires io.vidocq.chappe.http;
+module io.vidocq.transport.chappe.websocket {
+    requires transitive io.vidocq.transport.chappe.api;
+    requires io.vidocq.transport.chappe.http;
 
-    exports io.vidocq.chappe.websocket;
+    exports io.vidocq.transport.chappe.websocket;
 }

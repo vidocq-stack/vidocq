@@ -19,17 +19,17 @@
  */
 module io.vidocq.runtime.it.foyservlet {
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
     // The names of the environment elements of META-INF/web.xml.
-    requires io.vidocq.runtime.extensions.jakartaee.web.naming;
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.naming;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
 
     // No exports, no opens. The processors generate in-module code that ServiceLoader finds: the
     // web component factories (foy-processor, through the Servlet codegen bundle), the REST adapter,
     // routes and @ApplicationPath descriptor (Cassini codegen bundle) and the instantiation and
     // injection of the beans (Vauban). The test boots the runtime without the application layer
     // that `Vidocq.run` creates, so the module declares the providers itself.
-    provides io.vidocq.foy.spi.gen.WebComponent with
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent with
             io.vidocq.runtime.it.foyservlet.AccountServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.CartServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.ContextStartListener$$FoyComponent,
@@ -42,12 +42,12 @@ module io.vidocq.runtime.it.foyservlet {
             io.vidocq.runtime.it.foyservlet.SessionEventsServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.TicketServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.WhoAmIServlet$$FoyComponent;
-    provides io.vidocq.cassini.spi.gen.ResourceAdapter
+    provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter
             with io.vidocq.runtime.it.foyservlet.ItemsResource$$CassiniAdapter;
-    provides io.vidocq.cassini.spi.gen.ApplicationDescriptor
+    provides io.vidocq.jakartaee.cassini.spi.gen.ApplicationDescriptor
             with io.vidocq.runtime.it.foyservlet.ItemsApplication$$CassiniApplication;
-    provides io.vidocq.cassini.spi.gen.RouteProvider
+    provides io.vidocq.jakartaee.cassini.spi.gen.RouteProvider
             with io.vidocq.runtime.it.foyservlet.ItemsResource$$CassiniRoutes;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.foyservlet._VaubanComponents;
 }

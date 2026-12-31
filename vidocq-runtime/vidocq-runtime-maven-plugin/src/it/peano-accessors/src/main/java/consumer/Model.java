@@ -19,5 +19,5 @@
  */
 
 package consumer;
-@io.vidocq.peano.annotation.ELAccessible
+@io.vidocq.jakartaee.peano.annotation.ELAccessible
 public record Model(String name) {}

@@ -31,7 +31,7 @@ A _probe_ is a category of checks answering a specific operational question. Kno
 
 == Registry
 
-The _registry_ holds the registered checks and returns them filtered by probe type. The contract is the `HealthCheckRegistry` interface (in `knock-api`): `register(ProbeType, String, HealthCheck)`, `unregister(String)`, `getChecks(ProbeType)`. Instances are created through the exported factory `HealthCheckRegistries.newRegistry()` (in `knock-core`); the implementation, `KnockHealthCheckRegistry`, lives in the unexported `io.vidocq.knock.internal` package. It is virtual-thread friendly: state lives in a `ConcurrentHashMap`, never guarded by `synchronized`.
+The _registry_ holds the registered checks and returns them filtered by probe type. The contract is the `HealthCheckRegistry` interface (in `knock-api`): `register(ProbeType, String, HealthCheck)`, `unregister(String)`, `getChecks(ProbeType)`. Instances are created through the exported factory `HealthCheckRegistries.newRegistry()` (in `knock-core`); the implementation, `KnockHealthCheckRegistry`, lives in the unexported `io.vidocq.microprofile.knock.internal` package. It is virtual-thread friendly: state lives in a `ConcurrentHashMap`, never guarded by `synchronized`.
 
 [#last-results]
 == Last results
@@ -73,7 +73,7 @@ Knock keeps responsibilities split so the core stays dependency-light:
 * `knock-cdi-vauban` — CDI discovery and auto-registration.
 * `knock-jaxrs` — the `/health*` Jakarta REST resource.
 
-Internal packages (`io.vidocq.knock.internal`, `io.vidocq.knock.cdi.internal`) are never exported.
+Internal packages (`io.vidocq.microprofile.knock.internal`, `io.vidocq.microprofile.knock.cdi.internal`) are never exported.
 
 == See also
 

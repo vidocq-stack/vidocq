@@ -26,7 +26,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.grimm</groupId>
+            <groupId>io.vidocq.microprofile.grimm</groupId>
             <artifactId>grimm-processor</artifactId>
             <version>${grimm.version}</version>
         </dependency>
@@ -34,7 +34,7 @@
              runs it at build time, as the Ravel bundle does with ravel-cdi-vauban. Without it Vauban warns that the
              extension is on the module path only and will not run at build time. -->
         <dependency>
-            <groupId>io.vidocq.grimm</groupId>
+            <groupId>io.vidocq.microprofile.grimm</groupId>
             <artifactId>grimm-cdi-vauban</artifactId>
             <version>${grimm.version}</version>
         </dependency>

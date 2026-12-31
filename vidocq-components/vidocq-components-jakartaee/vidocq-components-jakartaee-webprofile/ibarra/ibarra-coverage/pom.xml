@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.ibarra</groupId>
+        <groupId>io.vidocq.jakartaee.ibarra</groupId>
         <artifactId>ibarra-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -36,33 +36,33 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-api</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-core</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-compiler</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-maven-plugin</artifactId>
             <version>${project.version}</version>
             <type>maven-plugin</type>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-foy</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-arquillian</artifactId>
             <version>${project.version}</version>
         </dependency>

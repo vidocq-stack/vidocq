@@ -110,7 +110,7 @@ class KnownExtensionsTest {
         // Without Foy's extensions on the processor path, @WebServlet classes are no beans and the
         // session context is never registered (the runtime skips extensions the processor ran).
         assertEquals(java.util.Optional.of(new ExtensionCoordinate(
-                        "io.vidocq.runtime.extensions.jakartaee.web",
+                        "io.vidocq.runtime.extensions.jakartaee",
                         "vidocq-runtime-foy-servlet-extension-codegen")),
                 KnownExtensions.codegenBundle("servlet-foy"));
         assertEquals("vidocq-runtime-foy-servlet-extension", KnownExtensions.resolve("servlet-foy").artifactId());
@@ -118,12 +118,12 @@ class KnownExtensionsTest {
 
     /**
      * BUG-20261204-70: a servlet reads the Servlet API, and the {@code $$FoyComponent} Foy's processor generates for it
-     * reads Foy's SPI. The extension re-exports {@code io.vidocq.foy.api}, which gives both (Vidocq/vidocq#1241), so
+     * reads Foy's SPI. The extension re-exports {@code io.vidocq.jakartaee.foy.api}, which gives both (Vidocq/vidocq#1241), so
      * the application requires the extension alone.
      */
     @Test
     void foyServletReExportsTheApiAServletAndItsGeneratedComponentUse() {
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.foy"),
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.foy"),
                 KnownExtensions.moduleDirectives("servlet-foy"));
     }
 
@@ -166,11 +166,11 @@ class KnownExtensionsTest {
     /** vidocq#232: the module compiles its pages into itself, so it requires the Ibarra and Peano APIs directly. */
     @Test
     void ibarraPagesRequiresTheApisItsCompiledPagesUse() {
-        assertEquals("io.vidocq.runtime.extensions.jakartaee.web", KnownExtensions.resolve("pages-ibarra").groupId());
+        assertEquals("io.vidocq.runtime.extensions.jakartaee", KnownExtensions.resolve("pages-ibarra").groupId());
         assertEquals("vidocq-runtime-ibarra-pages-extension", KnownExtensions.resolve("pages-ibarra").artifactId());
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("pages-ibarra"));
         // The extension re-exports the Ibarra and Peano APIs (Vidocq/vidocq#1241).
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.ibarra"),
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.ibarra"),
                 KnownExtensions.moduleDirectives("pages-ibarra"));
     }
 
@@ -180,20 +180,20 @@ class KnownExtensionsTest {
         assertEquals("vidocq-runtime-bodoni-jstl-extension", KnownExtensions.resolve("jstl-bodoni").artifactId());
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("jstl-bodoni"));
         // The extension re-exports Bodoni's tag handlers and the Ibarra and Peano APIs (Vidocq/vidocq#1241).
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.bodoni"),
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.bodoni"),
                 KnownExtensions.moduleDirectives("jstl-bodoni"));
     }
 
     /** vidocq#65: the endpoints of the application read the WebSocket API, and its bundle makes them beans. */
     @Test
     void foyWebsocketRequiresTheWebSocketApiItsEndpointsRead() {
-        assertEquals("io.vidocq.runtime.extensions.jakartaee.web", KnownExtensions.resolve("websocket-foy").groupId());
+        assertEquals("io.vidocq.runtime.extensions.jakartaee", KnownExtensions.resolve("websocket-foy").groupId());
         assertEquals("vidocq-runtime-foy-websocket-extension", KnownExtensions.resolve("websocket-foy").artifactId());
         assertEquals(java.util.Optional.of(new ExtensionCoordinate(
-                        "io.vidocq.runtime.extensions.jakartaee.web",
+                        "io.vidocq.runtime.extensions.jakartaee",
                         "vidocq-runtime-foy-websocket-extension-codegen")),
                 KnownExtensions.codegenBundle("websocket-foy"));
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.websocket",
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.websocket",
                         "requires jakarta.websocket"),
                 KnownExtensions.moduleDirectives("websocket-foy"));
     }
@@ -201,21 +201,21 @@ class KnownExtensionsTest {
     /** vidocq#297: the java: namespace needs no codegen and no directive beyond its module. */
     @Test
     void namingIsAWebExtensionWithoutCodegen() {
-        assertEquals("io.vidocq.runtime.extensions.jakartaee.web", KnownExtensions.resolve("naming").groupId());
+        assertEquals("io.vidocq.runtime.extensions.jakartaee", KnownExtensions.resolve("naming").groupId());
         assertEquals("vidocq-runtime-naming-extension", KnownExtensions.resolve("naming").artifactId());
         assertEquals(java.util.Optional.empty(), KnownExtensions.codegenBundle("naming"));
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.naming"),
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.naming"),
                 KnownExtensions.moduleDirectives("naming"));
     }
 
     @Test
     void peanoElShipsItsAccessorCodegenBundle() {
-        assertEquals("io.vidocq.runtime.extensions.jakartaee.core",KnownExtensions.resolve("el-peano").groupId());
+        assertEquals("io.vidocq.runtime.extensions.jakartaee",KnownExtensions.resolve("el-peano").groupId());
         assertEquals("vidocq-runtime-peano-el-extension",KnownExtensions.resolve("el-peano").artifactId());
         assertEquals(java.util.Optional.of(new ExtensionCoordinate(
-                "io.vidocq.runtime.extensions.jakartaee.core","vidocq-runtime-peano-el-extension-codegen")),
+                "io.vidocq.runtime.extensions.jakartaee","vidocq-runtime-peano-el-extension-codegen")),
                 KnownExtensions.codegenBundle("el-peano"));
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.peano"),
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.peano"),
                 KnownExtensions.moduleDirectives("el-peano"));
     }
 
@@ -437,7 +437,7 @@ class KnownExtensionsTest {
         List<String> directives = KnownExtensions.moduleDirectives("rest-cassini");
 
         // The extension gives CDI, Inject, Jakarta REST and JSON-B through its requires transitive (Vidocq/vidocq#1241).
-        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.core.cassini"), directives);
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.cassini"), directives);
         assertEquals(List.of("requires io.vidocq.runtime.extensions.microprofile.knock"),
                 KnownExtensions.moduleDirectives("health-knock"));
         assertEquals(List.of(), KnownExtensions.moduleDirectives("com.acme:unknown"));

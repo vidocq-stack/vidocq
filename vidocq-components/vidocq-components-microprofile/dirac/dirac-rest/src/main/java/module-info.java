@@ -20,31 +20,31 @@
 /**
  * Module REST optionnel de Dirac exposant l'endpoint MicroProfile Metrics §2.3.
  */
-module io.vidocq.dirac.rest {
-    requires io.vidocq.dirac.core;
+module io.vidocq.microprofile.dirac.rest {
+    requires io.vidocq.microprofile.dirac.core;
 
     requires static jakarta.cdi;
     requires static jakarta.inject;
     requires static jakarta.ws.rs;
     // Required at runtime under any CDI container, not only Vauban: the build weaves a
-    // `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
+    // `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
     // classes cannot be loaded without this module. It also supplies the VaubanComponentProvider
     // service type.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
     // Compile-only (optional at runtime): the generated MetricsResource$$CassiniAdapter implements a
     // cassini-api type. `requires static` keeps dirac-rest runtime-agnostic — the pre-generated
     // adapter stays dormant unless a Cassini runtime is present.
-    requires static io.vidocq.cassini.api;
+    requires static io.vidocq.jakartaee.cassini.api;
 
-    exports io.vidocq.dirac.rest;
+    exports io.vidocq.microprofile.dirac.rest;
 
     // In-module instantiation of MetricsResource through its package-private @Inject constructor
     // (an in-package `new` with the three MetricRegistry arguments) by the generated
-    // _VaubanComponents — so Vauban needs no `opens … to io.vidocq.vauban.core`.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.dirac.rest._VaubanComponents;
+    // _VaubanComponents — so Vauban needs no `opens … to io.vidocq.jakartaee.vauban.core`.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.dirac.rest._VaubanComponents;
 
     // Still opened to the CDI/JAX-RS runtime for its own introspection (not to Vauban).
-    opens io.vidocq.dirac.rest to jakarta.cdi, jakarta.ws.rs;
+    opens io.vidocq.microprofile.dirac.rest to jakarta.cdi, jakarta.ws.rs;
 }
 

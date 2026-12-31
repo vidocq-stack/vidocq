@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.ravel;
 
-import io.vidocq.ravel.spi.LayeredConfigProviderResolver;
+import io.vidocq.microprofile.ravel.spi.LayeredConfigProviderResolver;
 import io.vidocq.runtime.spi.config.LayerConfigRelease;
 import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
 

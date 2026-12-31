@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock.live;
 
-import io.vidocq.knock.spi.HealthCheckRegistry;
+import io.vidocq.microprofile.knock.spi.HealthCheckRegistry;
 import jakarta.enterprise.context.spi.Context;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;

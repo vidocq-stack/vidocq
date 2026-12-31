@@ -7,6 +7,6 @@
        bean-discovery-mode="annotated">
     <!-- The beans of WeldClaimScopeTest: one of them stops the start, as it must -->
     <scan>
-        <exclude name="io.vidocq.cervantes.it.weld.scope.**"/>
+        <exclude name="io.vidocq.microprofile.cervantes.it.weld.scope.**"/>
     </scan>
 </beans>

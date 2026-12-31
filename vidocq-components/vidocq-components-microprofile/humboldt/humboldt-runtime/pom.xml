@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,41 +16,41 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-grpc</artifactId>
             <version>${chappe.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-common</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-trace</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-metric</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-sdk-log</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-propagator-w3c</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-exporter-otlp-http</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-api</artifactId>
         </dependency>
         <!--
@@ -59,14 +59,14 @@
             brings it. Without it, grpc fails the start with a message that names the artifact.
         -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-exporter-otlp-grpc</artifactId>
             <scope>provided</scope>
         </dependency>
 
         <!-- Test only: Chappe's server, as the gRPC OTLP receiver of HumboldtAutoConfigureGrpcTest. -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${chappe.version}</version>
             <scope>test</scope>
@@ -86,7 +86,7 @@
                 <configuration>
                     <!-- Tests only: HumboldtAutoConfigureGrpcTest starts Chappe's server as its gRPC receiver.
                          @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.humboldt.runtime=io.vidocq.chappe.api --add-reads io.vidocq.humboldt.runtime=io.vidocq.chappe.grpc</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.microprofile.humboldt.runtime=io.vidocq.transport.chappe.api --add-reads io.vidocq.microprofile.humboldt.runtime=io.vidocq.transport.chappe.grpc</argLine>
                 </configuration>
             </plugin>
         </plugins>

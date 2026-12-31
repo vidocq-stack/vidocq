@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,7 +14,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.dirac</groupId>
+            <groupId>io.vidocq.microprofile.dirac</groupId>
             <artifactId>dirac-core</artifactId>
         </dependency>
         <dependency>
@@ -43,13 +43,13 @@
              <scope>test</scope>
          </dependency>
         <!-- Runtime dependency under any CDI container, not only Vauban: the build weaves a
-             `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
+             `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
              (MetricRegistryProducerBean, GaugeRegistrationBean). Without this jar Weld cannot load their classes and skips the beans silently
              (WELD-000119), then fails the deployment on unsatisfied injection points. API types
              only, no code runs outside Vauban (vidocq-workspace#15, dirac-it-weld). Its Jakarta CDI
              dependencies are excluded: the container brings the CDI API. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <exclusions>
                 <exclusion>
@@ -64,12 +64,12 @@
         </dependency>
          <!-- Vauban CDI container for integration tests -->
          <dependency>
-             <groupId>io.vidocq.vauban</groupId>
+             <groupId>io.vidocq.jakartaee.vauban</groupId>
              <artifactId>vauban-core</artifactId>
              <scope>test</scope>
          </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
@@ -91,7 +91,7 @@
                     <!-- Vauban APT processes this module's own beans at compile time. -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -107,7 +107,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.logging</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.dirac.cdi.vauban=java.logging</arg>
+                                <arg>io.vidocq.microprofile.dirac.cdi.vauban=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -115,7 +115,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
@@ -131,9 +131,9 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.dirac.cdi.vauban=io.vidocq.vauban.core
-                        --add-opens io.vidocq.dirac.cdi.vauban/io.vidocq.dirac.cdi.internal=io.vidocq.vauban.core
-                        --add-reads io.vidocq.dirac.cdi.vauban=java.logging
+                        --add-reads io.vidocq.microprofile.dirac.cdi.vauban=io.vidocq.jakartaee.vauban.core
+                        --add-opens io.vidocq.microprofile.dirac.cdi.vauban/io.vidocq.microprofile.dirac.cdi.internal=io.vidocq.jakartaee.vauban.core
+                        --add-reads io.vidocq.microprofile.dirac.cdi.vauban=java.logging
                     </argLine>
                 </configuration>
             </plugin>

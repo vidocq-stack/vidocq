@@ -25,15 +25,15 @@
  * (cdi-proxifier built in), then defines it. Deliberately container-free: the loader
  * precedes the container.
  */
-module io.vidocq.vauban.classloader {
-    requires transitive io.vidocq.vauban.classloader.spi;
-    requires io.vidocq.vauban.weaver;
+module io.vidocq.jakartaee.vauban.classloader {
+    requires transitive io.vidocq.jakartaee.vauban.classloader.spi;
+    requires io.vidocq.jakartaee.vauban.weaver;
 
-    uses io.vidocq.vauban.classloader.spi.ByteSourcePlugin;
-    uses io.vidocq.vauban.classloader.spi.ClassTransformerPlugin;
+    uses io.vidocq.jakartaee.vauban.classloader.spi.ByteSourcePlugin;
+    uses io.vidocq.jakartaee.vauban.classloader.spi.ClassTransformerPlugin;
 
-    exports io.vidocq.vauban.classloader;
+    exports io.vidocq.jakartaee.vauban.classloader;
 
-    provides io.vidocq.vauban.classloader.spi.ClassTransformerPlugin
-            with io.vidocq.vauban.classloader.CdiProxifierTransformer;
+    provides io.vidocq.jakartaee.vauban.classloader.spi.ClassTransformerPlugin
+            with io.vidocq.jakartaee.vauban.classloader.CdiProxifierTransformer;
 }

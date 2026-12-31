@@ -115,12 +115,12 @@ vidocq.chappe.listener.internal.port=9000
 
 vidocq.http.mount.api.type=restful
 vidocq.http.mount.api.path=/api
-vidocq.http.mount.api.exclude-packages=io.vidocq.knock
+vidocq.http.mount.api.exclude-packages=io.vidocq.microprofile.knock
 
 vidocq.http.mount.health.type=restful
 vidocq.http.mount.health.path=/health
 vidocq.http.mount.health.strip-prefix=false
-vidocq.http.mount.health.include-packages=io.vidocq.knock
+vidocq.http.mount.health.include-packages=io.vidocq.microprofile.knock
 vidocq.http.mount.health.listener=internal
 ----
 

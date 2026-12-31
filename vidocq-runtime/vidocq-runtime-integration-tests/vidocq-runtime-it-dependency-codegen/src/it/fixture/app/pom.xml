@@ -32,7 +32,7 @@
             <artifactId>vidocq-runtime-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
         </dependency>
         <!-- The library of ../lib, whose @WebListener only vidocq:generate can make visible to Foy. -->
@@ -53,7 +53,7 @@
                          discrimination IT deletes this block. -->
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
                             <version>@project.version@</version>
                         </path>

@@ -30,7 +30,7 @@ JAX-RS extensions mount on top of it via a dedicated SPI, without coupling.
 ## Quick Start
 
 ```java
-import io.vidocq.chappe.api.*;
+import io.vidocq.transport.chappe.api.*;
 import java.nio.charset.StandardCharsets;
 
 void main() {
@@ -135,8 +135,8 @@ Body.ofOutputStream(out -> {
 
 ### Static files
 
-`StaticFileHandler` is in the artifact `chappe-files` (package `io.vidocq.chappe.files`,
-`requires io.vidocq.chappe.files;`).
+`StaticFileHandler` is in the artifact `chappe-files` (package `io.vidocq.transport.chappe.files`,
+`requires io.vidocq.transport.chappe.files;`).
 
 ```java
 // Simple
@@ -310,7 +310,7 @@ The mounted handler has access to all connection metadata:
 ### WebSocket (RFC 6455)
 
 A WebSocket endpoint is registered like a route, from the artifact `chappe-websocket`
-(package `io.vidocq.chappe.websocket`, `requires io.vidocq.chappe.websocket;`), through
+(package `io.vidocq.transport.chappe.websocket`, `requires io.vidocq.transport.chappe.websocket;`), through
 `Router.Builder#add(Routes)`. The `Upgrade`/`Sec-WebSocket-Accept` handshake is fully handled
 by Chappe; the `WebSocketHandler` only sees application events. The route accepts the server's
 own origin only, unless given a `WebSocketOrigins` policy: `WebSocketRoutes.webSocket(pattern,
@@ -363,7 +363,7 @@ Useful constants in `CloseCodes`: `NORMAL_CLOSURE` (1000), `GOING_AWAY` (1001),
 Chappe implements the gRPC **transport layer**: core framing (5-byte prefix) over
 HTTP/2 + trailers (RFC 9113 §8.1), without a protobuf dependency. Serialization is the
 handler's responsibility (or that of an extension like `champollion` for protobuf). It is the
-artifact `chappe-grpc` (package `io.vidocq.chappe.grpc`, `requires io.vidocq.chappe.grpc;`):
+artifact `chappe-grpc` (package `io.vidocq.transport.chappe.grpc`, `requires io.vidocq.transport.chappe.grpc;`):
 `GrpcRoutes.grpc` serves gRPC, `grpcWeb` gRPC-Web for browsers, and `grpcAndGrpcWeb` both on
 one path, the `content-type` choosing.
 
@@ -526,7 +526,7 @@ generated at build time with:
 
 ```xml
 <plugin>
-  <groupId>io.vidocq.chappe</groupId>
+  <groupId>io.vidocq.transport.chappe</groupId>
   <artifactId>chappe-static-index-maven-plugin</artifactId>
   <configuration><compress>gzip</compress></configuration>
 </plugin>

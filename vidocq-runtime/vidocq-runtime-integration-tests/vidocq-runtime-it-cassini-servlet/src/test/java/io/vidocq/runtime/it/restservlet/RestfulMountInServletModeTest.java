@@ -79,7 +79,7 @@ class RestfulMountInServletModeTest {
             "vidocq.http.mount.health.type", "restful",
             "vidocq.http.mount.health.path", "/health",
             "vidocq.http.mount.health.strip-prefix", "false",
-            "vidocq.http.mount.health.include-packages", "io.vidocq.knock");
+            "vidocq.http.mount.health.include-packages", "io.vidocq.microprofile.knock");
 
     private static final String ALICE = "alice";
 

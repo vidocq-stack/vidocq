@@ -114,9 +114,9 @@ HTTP 200 if `status=UP`, HTTP 503 if `status=DOWN`.
 
 - **Explicit Java modules**: all modules have a `module-info.java`.
 - **Packages**:
-  - `io.vidocq.knock.spi.*` = stable public SPI (third-party registry extensions)
-  - `io.vidocq.knock.internal.*` = internal code (may break between versions)
-- **Maven groupId**: `io.vidocq.knock`.
+  - `io.vidocq.microprofile.knock.spi.*` = stable public SPI (third-party registry extensions)
+  - `io.vidocq.microprofile.knock.internal.*` = internal code (may break between versions)
+- **Maven groupId**: `io.vidocq.microprofile.knock`.
 - **Records** for immutable objects (`HealthCheckResult`, `HealthSnapshot`);
   **sealed interfaces** for closed hierarchies (status, probe types).
 - **Exhaustive pattern matching** on switch — no `if/else if` chains.

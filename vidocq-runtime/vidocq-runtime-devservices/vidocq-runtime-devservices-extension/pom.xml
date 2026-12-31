@@ -29,10 +29,10 @@
         </dependency>
 
         <!-- vauban-core, which vidocq-runtime-spi requires transitively, requires
-             io.vidocq.vauban.classloader.spi but declares it optional: the tests run on the module
+             io.vidocq.jakartaee.vauban.classloader.spi but declares it optional: the tests run on the module
              path, where it must be present. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>

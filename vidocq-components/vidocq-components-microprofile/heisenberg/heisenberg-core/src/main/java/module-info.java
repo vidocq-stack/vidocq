@@ -33,14 +33,14 @@
  *   <li>{@code ConfigResolver} — MP Config §9 precedence (method > class > global).</li>
  * </ul>
  */
-module io.vidocq.heisenberg.core {
-    requires transitive io.vidocq.heisenberg.api;
+module io.vidocq.microprofile.heisenberg.core {
+    requires transitive io.vidocq.microprofile.heisenberg.api;
 
     // External configuration through MicroProfile Config (Ravel at run time)
     requires org.eclipse.microprofile.config;
 
-    exports io.vidocq.heisenberg.internal to io.vidocq.heisenberg.cdi.vauban;
+    exports io.vidocq.microprofile.heisenberg.internal to io.vidocq.microprofile.heisenberg.cdi.vauban;
 
     // The $$HeisenbergPolicies companions generated in application modules.
-    uses io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion;
+    uses io.vidocq.microprofile.heisenberg.spi.gen.FaultToleranceCompanion;
 }

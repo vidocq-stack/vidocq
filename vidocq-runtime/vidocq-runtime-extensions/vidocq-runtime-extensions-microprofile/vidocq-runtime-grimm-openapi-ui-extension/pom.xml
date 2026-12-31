@@ -18,7 +18,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-files</artifactId>
         </dependency>
         <dependency>
@@ -37,7 +37,7 @@
         </dependency>
         <!-- StaticFileHandler + Handler. -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
 

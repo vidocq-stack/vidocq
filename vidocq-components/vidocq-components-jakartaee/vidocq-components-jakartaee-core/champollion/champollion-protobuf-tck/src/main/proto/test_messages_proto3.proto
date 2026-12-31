@@ -26,7 +26,7 @@
 //
 // Le proto fullname reste 'protobuf_test_messages.proto3.TestAllTypesProto3'
 // (attendu par le runner Google) ; le Java package est forcé via le plugin
-// Maven (cf. POM) à io.vidocq.champollion.protobuf.tck.proto3.
+// Maven (cf. POM) à io.vidocq.jakartaee.champollion.protobuf.tck.proto3.
 
 syntax = "proto3";
 
@@ -56,7 +56,7 @@ message TestAllTypesProto3 {
 
   // Well-known type wrappers (M5.5.4)
   // google.protobuf.* — pas encore résolus par notre SchemaResolver,
-  // donc l'émetteur Java cible directement io.vidocq.champollion.protobuf.wkt.*
+  // donc l'émetteur Java cible directement io.vidocq.jakartaee.champollion.protobuf.wkt.*
   // (édition manuelle du record généré, cf. M5.5.4 note dans TestAllTypesProto3.java).
   // google.protobuf.BoolValue optional_bool_wrapper = 201;
   // google.protobuf.Int32Value optional_int32_wrapper = 202;

@@ -183,7 +183,7 @@ class ApplicationBomAndParentTest {
         Element plugin = elements(project, "build", "pluginManagement", "plugins", "plugin").stream()
                 .filter(p -> "vauban-maven-plugin".equals(child(p, "artifactId")))
                 .findFirst().orElseThrow(() -> new AssertionError("the parent does not manage the Vauban plugin"));
-        assertEquals("io.vidocq.vauban", child(plugin, "groupId"));
+        assertEquals("io.vidocq.jakartaee.vauban", child(plugin, "groupId"));
         assertEquals("${vauban.version}", child(plugin, "version"));
     }
 

@@ -206,7 +206,7 @@ Inject the pool by its name, or set `vidocq.pool.url`.
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                 <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
                 <version>${vidocq.version}</version>
             </path>
@@ -258,7 +258,7 @@ public class Orders {
 }
 ----
 
-It is a named pool like the others, and needs the same generator on the annotation processor path (<<named-explained>>). The module must also read the pool extension, or the compilation warns that no pool opens: `requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;`. The name of the pool is the JNDI name without `java:comp/env/`, `java:module/`, `java:app/` or `java:global/`; a name without `java:` is under `java:comp/env`. With the naming extension, a lookup of `java:app/jdbc/orders` and `@Resource(lookup = "java:app/jdbc/orders")` give the pool too, and its connections join the current transaction when the application has Mansart Transactions. A persistence unit names the pool, not the JNDI name: `<jta-data-source>jdbc/orders</jta-data-source>` in its `persistence.xml`; with `java:app/jdbc/orders`, the start fails, as the unit finds no pool of that name (xref:{page-component-version}@vidocq::migrating-from/jakarta-ee-server.adoc#persistence[From a Jakarta EE server, Persistence]).
+It is a named pool like the others, and needs the same generator on the annotation processor path (<<named-explained>>). The module must also read the pool extension, or the compilation warns that no pool opens: `requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;`. The name of the pool is the JNDI name without `java:comp/env/`, `java:module/`, `java:app/` or `java:global/`; a name without `java:` is under `java:comp/env`. With the naming extension, a lookup of `java:app/jdbc/orders` and `@Resource(lookup = "java:app/jdbc/orders")` give the pool too, and its connections join the current transaction when the application has Mansart Transactions. A persistence unit names the pool, not the JNDI name: `<jta-data-source>jdbc/orders</jta-data-source>` in its `persistence.xml`; with `java:app/jdbc/orders`, the start fails, as the unit finds no pool of that name (xref:{page-component-version}@vidocq::migrating-from/jakarta-ee-server.adoc#persistence[From a Jakarta EE server, Persistence]).
 
 *The configuration has the last word.* The keys of the pool are `vidocq.pool.jdbc/orders.*`, and the environment variables `VIDOCQ_POOL_JDBC_ORDERS_*`:
 
@@ -315,7 +315,7 @@ Three things to add:
 
 * the dependency `vidocq-runtime-mansart-pool-webxml-extension`, which hands the elements to the pool extension. `vidocq extension add datasource-webxml` adds it. No `requires` is needed;
 * the generator of named pools on the annotation processor path (<<named-explained>>), which writes the bean of each one;
-* the module of the application reads the pool extension: `requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;`.
+* the module of the application reads the pool extension: `requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;`.
 
 It is then a named pool like the others: `@Inject @Named("jdbc/orders")`, and with the naming extension a lookup of `java:app/jdbc/orders` or a `@Resource` of that name. The names, the keys and what the configuration replaces are those of <<data-source-definition>>. *A `<data-source>` replaces the `@DataSourceDefinition` of the same pool whole*, and `web.xml` replaces the element of that name in a web fragment. An element without a `<url>` replaces the annotation too, and its pool waits for a configured URL.
 
@@ -376,7 +376,7 @@ WARNING: A password in the element is in clear in the packaged application, and 
 
 [source,text]
 ----
-io.vidocq.mansart.pool.PoolException: no connection available within PT1S
+io.vidocq.jakartaee.mansart.pool.PoolException: no connection available within PT1S
 ----
 
 Through a repository called by a REST resource, the client gets a `500` with an empty body, and the exception is in the log. In the report and the dev console, `waiting` grows, then `timeouts`.
@@ -483,7 +483,7 @@ Or keep `periodic` and make the passes more frequent. A pass is every quarter of
 vidocq.pool.idleTimeout=PT1M
 ----
 
-*What it does not cover.* A statement that runs while the database stops fails, whatever the setting: only the application knows if it can run it again. A wrong value stops the start: `No enum constant io.vidocq.mansart.pool.ValidationMode.ALWAYS`.
+*What it does not cover.* A statement that runs while the database stops fails, whatever the setting: only the application knows if it can run it again. A wrong value stops the start: `No enum constant io.vidocq.jakartaee.mansart.pool.ValidationMode.ALWAYS`.
 ====
 
 [#leak-explained%collapsible]
@@ -612,7 +612,7 @@ After a crash, the second line is a warning instead: `recovery scan — committe
 [IMPORTANT]
 .Plain JDBC does not join the transaction by itself
 ====
-Repositories and persistence units use the connection of the transaction. The injected pool does not: in a `@Transactional` method, what `dataSource.getConnection()` writes is committed at once, and stays after a rollback. To write with JDBC inside the transaction, take the data source through `JtaDataSource`, from `io.vidocq.mansart.transactions.jdbc`:
+Repositories and persistence units use the connection of the transaction. The injected pool does not: in a `@Transactional` method, what `dataSource.getConnection()` writes is committed at once, and stays after a rollback. To write with JDBC inside the transaction, take the data source through `JtaDataSource`, from `io.vidocq.jakartaee.mansart.transactions.jdbc`:
 
 [source,java]
 ----
@@ -627,7 +627,7 @@ public void rename(long id, String title) throws SQLException {
 }
 ----
 
-`module-info.java` needs `requires io.vidocq.mansart.transactions.jdbc;`. See xref:modules/mansart-transactions.adoc#jta-datasource[One connection per transaction and data source].
+`module-info.java` needs `requires io.vidocq.jakartaee.mansart.transactions.jdbc;`. See xref:modules/mansart-transactions.adoc#jta-datasource[One connection per transaction and data source].
 ====
 
 [#data-keys]
@@ -654,7 +654,7 @@ The SQL dialect has no key: Mansart asks the database its name and picks H2 or P
 [source,text]
 ----
 java.lang.IllegalStateException: Mansart Data: cannot reach the configured DataSource on boot
-Caused by: io.vidocq.mansart.pool.PoolException: failed to open new connection: ...
+Caused by: io.vidocq.jakartaee.mansart.pool.PoolException: failed to open new connection: ...
 ----
 
 A database that is neither H2 nor PostgreSQL: `Mansart Data: no SQL dialect for the database '...'`.
@@ -786,7 +786,7 @@ MansartDataSource pool = MansartDataSource.of(PoolConfig.builder()
 
 | `leakDetectionThreshold`
 | off
-| A connection held for longer is reported in the log, by the JDK logger `io.vidocq.mansart.pool`. <<leak-explained,How to read it>>
+| A connection held for longer is reported in the log, by the JDK logger `io.vidocq.jakartaee.mansart.pool`. <<leak-explained,How to read it>>
 
 | `xaDataSourceClassName`
 | none

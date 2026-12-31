@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

@@ -10,7 +10,7 @@
 Vauban is a build-time-first CDI 4.1 Lite implementation with native Java Modules support.
 The default path is 100 % static: the annotation processor (`vauban-processor`) emits
 `<Bean>_ClientProxy` and `<Bean>$$Intercepted` **as Java sources in the bean's own package**,
-plus one `_VaubanComponents` per package (implements `io.vidocq.vauban.api.VaubanComponentProvider`,
+plus one `_VaubanComponents` per package (implements `io.vidocq.jakartaee.vauban.api.VaubanComponentProvider`,
 registered via `provides` in the app's `module-info.java`). ServiceLoader instantiates the
 provider, so the container needs **no `opens`, no `exports`** on application packages.
 
@@ -28,7 +28,7 @@ with build-time diagnostics) every runtime-generation path.
      proxy targeted at the produced type's **own package** → `loadOrDefineClassRobustly`
      (:454-463) → `VaubanLookup.lookupFor()` → `MethodHandles.privateLookupIn` +
      `Lookup.defineClass`. On the module path this **requires the produced type's module to
-     `opens` its package to `io.vidocq.vauban.core`** (error surfaced at
+     `opens` its package to `io.vidocq.jakartaee.vauban.core`** (error surfaced at
      `VaubanLookup.java:319-327`), which contradicts the zero-`opens` story.
    - Interface-typed producers are fine: `java.lang.reflect.Proxy`
      (`InterceptorBeanWrapper.java:224`), needs only `exports`.
@@ -122,8 +122,8 @@ New goal in `vauban-maven-plugin` (opt-in, off by default), for the cases stage 
   - generate `Foo_ClientProxy` and a `_VaubanComponents` **inside `Foo`'s own package**
     (legal here: we are rewriting that jar, no split package);
   - rewrite `module-info.class` (Class-File API) to add the
-    `provides io.vidocq.vauban.api.VaubanComponentProvider with ...` entry
-    (and `requires io.vidocq.vauban.api` if absent);
+    `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with ...` entry
+    (and `requires io.vidocq.jakartaee.vauban.api` if absent);
   - automatic-module / classpath jars: document behavior, don't crash.
 - Substitution on the module path follows the copy-dependencies pattern used by the
   Vidocq CLI (transitive closure copied to a directory; the enhanced copy shadows the
@@ -137,7 +137,7 @@ New goal in `vauban-maven-plugin` (opt-in, off by default), for the cases stage 
   by an enhanced dependency, emit a **compile-time error** (configurable down to warning
   via a processor option, e.g. `-Avauban.producerProxy=error|warn`) with an actionable
   message: produce an interface type, or add the `(ProxyLink)` constructor upstream, or
-  `opens <pkg> to io.vidocq.vauban.core` in the owning module, or enable
+  `opens <pkg> to io.vidocq.jakartaee.vauban.core` in the owning module, or enable
   `vauban:enhance-dependencies`.
 - Runtime: keep the fallback (SE classpath users, synthetic beans) but make the error
   message at `VaubanLookup.java:319-327` carry the same actionable guidance.
@@ -151,7 +151,7 @@ New goal in `vauban-maven-plugin` (opt-in, off by default), for the cases stage 
 For the genuinely irreducible residue (a class from a CDI-agnostic third-party module,
 with package-private virtuals, whose jar we do NOT rewrite), the `opens` cannot be removed:
 the runtime proxy does `MethodHandles.privateLookupIn(Foo.class, vaubanCoreLookup)`, so
-`Foo`'s package must be open to `io.vidocq.vauban.core`. The goal here is not to remove it
+`Foo`'s package must be open to `io.vidocq.jakartaee.vauban.core`. The goal here is not to remove it
 but to make it **computed, never hand-written**.
 
 **Build-time descriptor (shared by all mechanisms).** The producer-type analysis of Stage 3
@@ -209,11 +209,11 @@ resolve the target `Module` from the app layer and call:
 
 **Fallbacks (document, do not implement unless asked):**
 - **B — launcher-computed `--add-opens`.** The Vidocq CLI / jlink image reads the same
-  descriptor and injects `--add-opens <module>/<pkg>=io.vidocq.vauban.core` (argfile or
+  descriptor and injects `--add-opens <module>/<pkg>=io.vidocq.jakartaee.vauban.core` (argfile or
   `JDK_JAVA_OPTIONS`). Explicit and agent-free, but it is exactly the pattern JEP 8305968
   (integrity by default) discourages; use it only as the SE/classpath safety net.
 - **C — descriptor-only jar rewrite (Stage 2 subset).** Class-File API adds
-  `opens <pkg> to io.vidocq.vauban.core;` to `Foo`'s `module-info.class` in a shadowing copy.
+  `opens <pkg> to io.vidocq.jakartaee.vauban.core;` to `Foo`'s `module-info.class` in a shadowing copy.
   Zero runtime opens and no agent (good for a locked-down jlink image / attestation), but it
   touches the jar and invalidates its signature, hence opt-in.
 

@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe.spi;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
 
 import java.util.Objects;
 import java.util.function.Predicate;

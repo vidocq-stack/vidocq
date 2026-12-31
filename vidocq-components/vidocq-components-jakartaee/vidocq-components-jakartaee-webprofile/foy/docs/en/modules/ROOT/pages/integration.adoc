@@ -60,11 +60,11 @@ Open `src/main/java/module-info.java` and add one line. The code generated for y
 [source,java]
 ----
 module com.acme.web.app {
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy; // vidocq:servlet-foy
+    requires io.vidocq.runtime.extensions.jakartaee.foy; // vidocq:servlet-foy
 }
 ----
 
-The extension gives the Servlet API and `io.vidocq.foy.api` through `requires transitive` (Vidocq/vidocq#1241): the module declares neither.
+The extension gives the Servlet API and `io.vidocq.jakartaee.foy.api` through `requires transitive` (Vidocq/vidocq#1241): the module declares neither.
 
 A first servlet, `src/main/java/com/acme/web/app/HelloServlet.java`:
 
@@ -108,12 +108,12 @@ vidocq extension add servlet-foy
 vidocq dev
 ----
 
-`extension add` writes in your files, and shows what it did: the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.web.foy;` in `module-info.java`. Nothing to add by hand: the extension gives the Servlet API (Vidocq/vidocq#1241).
+`extension add` writes in your files, and shows what it did: the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.foy;` in `module-info.java`. Nothing to add by hand: the extension gives the Servlet API (Vidocq/vidocq#1241).
 
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
 </dependency>
 ----
@@ -142,7 +142,7 @@ The Vidocq plugin, declared with `<extensions>true</extensions>`, gives the comp
 <!-- maven-compiler-plugin -->
 <annotationProcessorPaths combine.children="append">
     <path>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
         <version>{project-version}</version>
     </path>
@@ -207,14 +207,14 @@ Add both extensions. They share the port, and you choose how close they are:
 | The REST resources are on the HTTP server directly. The servlet filters, the session and the login do not apply to them.
 
 | REST resources behind the same filters and login
-| add `io.vidocq.cassini:cassini-servlet`
+| add `io.vidocq.jakartaee.cassini:cassini-servlet`
 | The resources are served as a servlet of the application. They also get its context path.
 |===
 
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-servlet</artifactId>
 </dependency>
 ----
@@ -292,8 +292,8 @@ public class WebSockets implements ServletContextListener {
 [source,java]
 ----
 module com.acme.chat {
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;       // vidocq:servlet-foy
-    requires io.vidocq.runtime.extensions.jakartaee.web.websocket; // vidocq:websocket-foy
+    requires io.vidocq.runtime.extensions.jakartaee.foy;       // vidocq:servlet-foy
+    requires io.vidocq.runtime.extensions.jakartaee.websocket; // vidocq:websocket-foy
     requires jakarta.websocket;                                    // vidocq:websocket-foy
 }
 ----

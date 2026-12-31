@@ -25,7 +25,7 @@
  * <p>The generated client is a plain Java source file emitted via
  * {@code Filer.createSourceFile} — no bytecode manipulation (APT-first rule of the
  * Vidocq workspace, codegen audit CG-01). It embeds a literal
- * {@link io.vidocq.cyrano.spi.gen.ClientDescriptor} and a nested
+ * {@link io.vidocq.microprofile.cyrano.spi.gen.ClientDescriptor} and a nested
  * {@code Factory implements ClientProxyFactory} resolved at runtime by
  * {@code ClientProxyRegistry} before any runtime generation, making the
  * application AOT-safe (GraalVM native-image, Project Leyden CDS).</p>
@@ -34,14 +34,14 @@
  * NOTE — correctness never depends on the processor, the runtime fallback always
  * preserves exact spec behaviour.</p>
  */
-module io.vidocq.cyrano.processor {
+module io.vidocq.microprofile.cyrano.processor {
     requires java.compiler;
-    // Transitively provides io.vidocq.cyrano.mp.rest.client.api and jakarta.ws.rs.
-    requires io.vidocq.cyrano.api;
+    // Transitively provides io.vidocq.microprofile.cyrano.mp.rest.client.api and jakarta.ws.rs.
+    requires io.vidocq.microprofile.cyrano.api;
     requires jakarta.ws.rs;
 
     // No exports: an APT processor is consumed exclusively through the
     // javax.annotation.processing.Processor SPI below (javac ServiceLoader).
     provides javax.annotation.processing.Processor
-            with io.vidocq.cyrano.processor.CyranoClientProcessor;
+            with io.vidocq.microprofile.cyrano.processor.CyranoClientProcessor;
 }

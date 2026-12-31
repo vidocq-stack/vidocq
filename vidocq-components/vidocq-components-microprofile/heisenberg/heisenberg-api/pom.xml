@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.heisenberg</groupId>
+        <groupId>io.vidocq.microprofile.heisenberg</groupId>
         <artifactId>heisenberg-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -17,7 +17,7 @@
     <dependencies>
         <!-- MP FT 4.1 spec — modularised version, re-exported transitively -->
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-mp-ft-api</artifactId>
         </dependency>
         <!-- Interceptors API: InvocationContext is exposed in the public SPI PolicyContext -->

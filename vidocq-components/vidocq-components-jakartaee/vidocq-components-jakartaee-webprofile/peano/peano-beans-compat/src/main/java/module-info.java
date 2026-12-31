@@ -18,10 +18,10 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** Opt-in legacy registry support; the sole approved desktop-dependent Peano module. */
-module io.vidocq.peano.beans.compat {
-    requires io.vidocq.peano.api;
+module io.vidocq.jakartaee.peano.beans.compat {
+    requires io.vidocq.jakartaee.peano.api;
     requires java.desktop;
-    provides io.vidocq.peano.spi.TypeConversionProvider
-        with io.vidocq.peano.beans.compat.internal.PropertyEditorConversions;
+    provides io.vidocq.jakartaee.peano.spi.TypeConversionProvider
+        with io.vidocq.jakartaee.peano.beans.compat.internal.PropertyEditorConversions;
 }
 

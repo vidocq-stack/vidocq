@@ -19,10 +19,10 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.settings.MountSettings;
-import io.vidocq.chappe.websocket.WebSocketHandler;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.settings.MountSettings;
+import io.vidocq.transport.chappe.websocket.WebSocketHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider;
 import io.vidocq.runtime.spi.ExtensionContext;

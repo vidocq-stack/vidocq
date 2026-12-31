@@ -35,45 +35,45 @@ is written before a test justifies it. Beyond the internal TDD cycle:
 ## Module architecture
 
 ```
-dirac-mp-metrics-api io.vidocq.dirac.mp.metrics.api (artifact module: microprofile.metrics.api)
+dirac-mp-metrics-api io.vidocq.microprofile.dirac.mp.metrics.api (artifact module: microprofile.metrics.api)
   → Local repackage of microprofile-metrics-api with explicit module-info
 
-dirac-api            io.vidocq.dirac.api
-  exports io.vidocq.dirac.api
+dirac-api            io.vidocq.microprofile.dirac.api
+  exports io.vidocq.microprofile.dirac.api
   requires microprofile.metrics.api
   → Public SPI: MetricRegistryProducer, DiracContext,
                HistogramSnapshot, TimerSnapshot
 
-dirac-core           io.vidocq.dirac.core
-  exports io.vidocq.dirac.core to io.vidocq.dirac.cdi.vauban, io.vidocq.dirac.rest
-  requires io.vidocq.dirac.api
+dirac-core           io.vidocq.microprofile.dirac.core
+  exports io.vidocq.microprofile.dirac.core to io.vidocq.microprofile.dirac.cdi.vauban, io.vidocq.microprofile.dirac.rest
+  requires io.vidocq.microprofile.dirac.api
   requires microprofile.metrics.api
   → Implementations: CounterImpl, GaugeImpl, HistogramImpl, TimerImpl,
                      MetricRegistryImpl, OpenMetricsFormatter, JsonMetricsFormatter,
                      BaseMetricsRegistrar
 
-dirac-cdi-vauban     io.vidocq.dirac.cdi.vauban
-  requires io.vidocq.dirac.api
-  requires io.vidocq.dirac.core
+dirac-cdi-vauban     io.vidocq.microprofile.dirac.cdi.vauban
+  requires io.vidocq.microprofile.dirac.api
+  requires io.vidocq.microprofile.dirac.core
   requires jakarta.enterprise.cdi
   requires jakarta.interceptor
-  requires io.vidocq.vauban.api
+  requires io.vidocq.jakartaee.vauban.api
   → Implementations: CountedInterceptor, TimedInterceptor, DiracExtension (BCE),
                      MetricRegistryProducerBean, DiracAutoDiscovery
 
-dirac-rest           io.vidocq.dirac.rest
-  requires io.vidocq.dirac.api
-  requires io.vidocq.dirac.core
+dirac-rest           io.vidocq.microprofile.dirac.rest
+  requires io.vidocq.microprofile.dirac.api
+  requires io.vidocq.microprofile.dirac.core
   requires jakarta.ws.rs
   → Implementations: MetricsResource, ContentNegotiationFilter
 
-dirac-bench          io.vidocq.dirac.bench
+dirac-bench          io.vidocq.microprofile.dirac.bench
   → JMH benchmarks vs Micrometer, SmallRye Metrics
 
 dirac-tck            (outside reactor — Model 4.0.0)
   → TestNG + Arquillian + Vauban embedded + Chappe, official MP Metrics 5.1.1 TCK runner
 
-dirac-examples       io.vidocq.dirac.examples
+dirac-examples       io.vidocq.microprofile.dirac.examples
   → Standalone and vidocq-mps examples
 ```
 
@@ -194,7 +194,7 @@ on `dirac-api`, `dirac-core`, `dirac-cdi-vauban`, non-reactor TCK compilable.
 **M4 decisions:**
 - `TimerImpl` uses `System.nanoTime()` only — never `currentTimeMillis()`.
 - `TimedInterceptor` overhead must remain < 1 µs p99 on a warmed JVM (performance target).
-- M4 benchmarks implemented in `dirac-bench/src/main/java/io/vidocq/dirac/bench/M4TimerBenchmarks.java`.
+- M4 benchmarks implemented in `dirac-bench/src/main/java/io/vidocq/microprofile/dirac/bench/M4TimerBenchmarks.java`.
 
 **M4 deliverable ✅:** operational `@Timed` (core + CDI) and JMH baseline available in `dirac-bench`.
 
@@ -348,7 +348,7 @@ java --module-path "<module-path>" --validate-modules
 
 # Build the runtime image (minimum target)
 jlink --module-path "$JAVA_HOME/jmods:<module-path>" \
-  --add-modules io.vidocq.dirac.api,io.vidocq.dirac.core \
+  --add-modules io.vidocq.microprofile.dirac.api,io.vidocq.microprofile.dirac.core \
   --output target/dirac-image
 
 # Smoke run

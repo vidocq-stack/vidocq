@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$SharedClassParent"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$SharedClassParent"
       access="FIELD" metadata-complete="true">
-    <id-class class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"/>
+    <id-class class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"/>
     <attributes><id name="serial"/><id name="region"/></attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$SharedIdClassOwner"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$SharedIdClassOwner"
       name="SharedIdClassOwner" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"/>
@@ -17,7 +17,7 @@
       </element-collection>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$SharedIdClassTarget"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$SharedIdClassTarget"
       name="SharedIdClassTarget" access="FIELD" metadata-complete="true">
     <attributes>
       <embedded-id name="id"/>
@@ -28,7 +28,7 @@
       </one-to-one>
     </attributes>
   </entity>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$SharedIdClassValue"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$SharedIdClassValue"
       access="FIELD" metadata-complete="true">
     <attributes>
       <basic name="label"/>
@@ -38,7 +38,7 @@
       </many-to-one>
     </attributes>
   </embeddable>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$IdClassKey"
       access="FIELD" metadata-complete="true">
     <attributes><basic name="region"/><basic name="serial"/></attributes>
   </embeddable>

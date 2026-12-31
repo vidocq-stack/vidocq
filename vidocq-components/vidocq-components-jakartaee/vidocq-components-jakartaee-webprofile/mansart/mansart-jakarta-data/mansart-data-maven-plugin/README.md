@@ -10,7 +10,7 @@ annotation processor and therefore ship no `*RepositoryImpl`.
 repositories declared in the application itself. A `@Repository` provided by a dependency jar has no
 generated implementation; at runtime the `mansart-data-cdi` `BuildCompatibleExtension` falls back to a
 **reflective** path (a proxy generated at startup via the Class-File API, requiring `opens … to
-io.vidocq.vauban.core`).
+io.vidocq.jakartaee.vauban.core`).
 
 This plugin closes that gap for application builds: it generates the missing implementations at
 compile time, so library-provided repositories are wired as **static** CDI beans with no runtime
@@ -26,7 +26,7 @@ build (TCK suites, opaque jars).
 1. Scans the compile classpath with the JDK **Class-File API** (JEP 484) for `@Repository`
    interfaces, skipping any already mapped in a `META-INF/mansart-repositories*.list`.
 2. Runs a **source-less `javac` task** over the compile classpath and drives
-   `io.vidocq.mansart.data.processor.ExternalRepositoryCodegen`, which reuses the *exact same*
+   `io.vidocq.jakartaee.mansart.data.processor.ExternalRepositoryCodegen`, which reuses the *exact same*
    emitters as the APT (no duplicated codegen).
 3. Emits each `*RepositoryImpl` (and any missing `_Entity` metamodel) into an
    **application-owned package**, referencing the external types by fully-qualified name so the
@@ -38,7 +38,7 @@ build (TCK suites, opaque jars).
 
 ```xml
 <plugin>
-  <groupId>io.vidocq.mansart</groupId>
+  <groupId>io.vidocq.jakartaee.mansart</groupId>
   <artifactId>mansart-data-maven-plugin</artifactId>
   <version>${mansart.version}</version>
   <executions>

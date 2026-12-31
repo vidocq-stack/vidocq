@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.vauban.core.container.CodegenCoverage;
+import io.vidocq.jakartaee.vauban.core.container.CodegenCoverage;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;

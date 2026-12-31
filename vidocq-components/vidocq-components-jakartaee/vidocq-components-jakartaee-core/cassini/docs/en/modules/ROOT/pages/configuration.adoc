@@ -130,7 +130,7 @@ vidocq.rest.context-path=/api
 
 *What you observe.* `auto` serves the resources as a Servlet when both the Foy Servlet extension and `cassini-servlet` are there, and on Chappe otherwise. In Servlet mode the log says `The REST resources are served as a Servlet of the Foy deployment (cassini-servlet)`. A mode that cannot run stops the start, for instance `vidocq.rest.mode=servlet, but cassini-servlet is not there: add it, or leave the mode to auto`, and so does any other value.
 
-*When to change it.* Set `servlet` when the resources must be protected like servlets and a missing piece must stop the start rather than fall back to Chappe. Set `chappe` to keep the resources off Servlet in an application that has both. The REST extension does not bring `cassini-servlet`: add `io.vidocq.cassini:cassini-servlet` yourself.
+*When to change it.* Set `servlet` when the resources must be protected like servlets and a missing piece must stop the start rather than fall back to Chappe. Set `chappe` to keep the resources off Servlet in an application that has both. The REST extension does not bring `cassini-servlet`: add `io.vidocq.jakartaee.cassini:cassini-servlet` yourself.
 
 [source,properties]
 ----
@@ -503,7 +503,7 @@ The plugin works in any Maven build, whatever runs the application afterwards. `
 [source,xml,subs=attributes+]
 ----
 <plugin>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-maven-plugin</artifactId>
     <version>{project-version}</version>
     <executions>

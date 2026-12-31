@@ -9,13 +9,13 @@
   <short-name>c</short-name>
   <uri>jakarta.tags.core</uri>
   <validator>
-    <validator-class>io.vidocq.bodoni.core.tags.core.CoreTagLibraryValidator</validator-class>
+    <validator-class>io.vidocq.jakartaee.bodoni.core.tags.core.CoreTagLibraryValidator</validator-class>
   </validator>
 
   <tag>
     <description>Evaluates an expression and outputs the result to the current JspWriter.</description>
     <name>out</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.OutTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.OutTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Expression to be evaluated.</description>
@@ -43,7 +43,7 @@
   <tag>
     <description>Sets the value of a scoped variable or a property of a target object.</description>
     <name>set</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.SetTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.SetTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Expression to be evaluated.</description>
@@ -87,7 +87,7 @@
   <tag>
     <description>Removes a scoped variable.</description>
     <name>remove</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.RemoveTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.RemoveTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>Name of the scoped variable to be removed.</description>
@@ -108,7 +108,7 @@
   <tag>
     <description>Catches a java.lang.Throwable thrown by any of its nested actions.</description>
     <name>catch</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.CatchTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.CatchTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Name of the exported scoped variable for the exception thrown from a nested action.</description>
@@ -122,7 +122,7 @@
   <tag>
     <description>Evaluates its body content if the test condition is true.</description>
     <name>if</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.IfTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.IfTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The test condition that determines whether the body content is processed.</description>
@@ -150,14 +150,14 @@
   <tag>
     <description>Provides the context for mutually exclusive conditional execution.</description>
     <name>choose</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.ChooseTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.ChooseTag</tag-class>
     <body-content>JSP</body-content>
   </tag>
 
   <tag>
     <description>Represents an alternative within a choose action.</description>
     <name>when</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.WhenTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.WhenTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The test condition that determines whether the body content is processed.</description>
@@ -171,14 +171,14 @@
   <tag>
     <description>Represents the last alternative within a choose action.</description>
     <name>otherwise</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.OtherwiseTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.OtherwiseTag</tag-class>
     <body-content>JSP</body-content>
   </tag>
 
   <tag>
     <description>Repeats its body content over a collection of objects, or a fixed number of times.</description>
     <name>forEach</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.ForEachTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.ForEachTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Name of the exported scoped variable for the current item.</description>
@@ -229,7 +229,7 @@
   <tag>
     <description>Iterates over tokens, separated by the supplied delimiters.</description>
     <name>forTokens</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.ForTokensTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.ForTokensTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Name of the exported scoped variable for the current item.</description>
@@ -287,7 +287,7 @@
   <tag>
     <description>Imports the content of a URL-based resource.</description>
     <name>import</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.ImportTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.ImportTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The URL of the resource to import.</description>
@@ -336,7 +336,7 @@
   <tag>
     <description>Builds a URL with the proper rewriting rules applied.</description>
     <name>url</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.UrlTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.UrlTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The URL to be processed.</description>
@@ -371,7 +371,7 @@
   <tag>
     <description>Sends an HTTP redirect to the client.</description>
     <name>redirect</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.RedirectTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.RedirectTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The URL of the resource to redirect to.</description>
@@ -392,7 +392,7 @@
   <tag>
     <description>Adds a request parameter to the URL of the enclosing import, url or redirect action.</description>
     <name>param</name>
-    <tag-class>io.vidocq.bodoni.core.tags.core.ParamTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.core.ParamTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Name of the query string parameter.</description>

@@ -22,19 +22,19 @@
  * the Jakarta Transactions API, never on a transaction manager: the application or its runtime
  * brings the implementation.
  */
-module io.vidocq.tassis.jta {
-    requires transitive io.vidocq.tassis.core;
+module io.vidocq.jakartaee.tassis.jta {
+    requires transitive io.vidocq.jakartaee.tassis.core;
     requires transitive jakarta.transaction;
 
     // Only for the injected contexts (TassisJtaCdi): TassisJta needs no CDI container, no Vauban
     // and no tassis-cdi-vauban. The CDI API jars are still needed: jakarta.transaction requires them.
-    requires static io.vidocq.tassis.cdi.vauban;
+    requires static io.vidocq.jakartaee.tassis.cdi.vauban;
     requires static jakarta.cdi;
     requires static jakarta.inject;
-    requires static io.vidocq.vauban.api;
+    requires static io.vidocq.jakartaee.vauban.api;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.tassis.jta.internal.cdi._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.tassis.jta.internal.cdi._VaubanComponents;
 
-    exports io.vidocq.tassis.jta;
+    exports io.vidocq.jakartaee.tassis.jta;
 }

@@ -16,7 +16,7 @@ zero or few external production dependencies. Independent runtime building block
 
 Persistence and the provisional Validation provider were extracted on 2026-10-11.
 They are external [Noether](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) building blocks,
-under `io.vidocq.noether`, not Mansart modules. Their roadmaps are
+under `io.vidocq.jakartaee.noether`, not Mansart modules. Their roadmaps are
 [Persistence](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether/noether-persistence/ROADMAP.md)
 and [Validation](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether/noether-validation/ROADMAP.md).
 Data remains frozen; a Data/JPA bridge stays deferred.

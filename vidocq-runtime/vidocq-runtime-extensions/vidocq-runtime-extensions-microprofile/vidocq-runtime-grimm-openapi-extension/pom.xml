@@ -39,12 +39,12 @@
         </dependency>
         <!-- Handler / Request / Response / Body. -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <!-- VaubanContainer.select(OpenApiResource.class). -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <!--
@@ -53,7 +53,7 @@
             (which exposes render(format, accept)); it pulls grimm-core + microprofile-openapi-api.
         -->
         <dependency>
-            <groupId>io.vidocq.grimm</groupId>
+            <groupId>io.vidocq.microprofile.grimm</groupId>
             <artifactId>grimm-cdi-vauban</artifactId>
             <version>${grimm.version}</version>
         </dependency>
@@ -75,7 +75,7 @@
              requires it transitively for an application's @ConfigProperty. The application declares the
              implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>

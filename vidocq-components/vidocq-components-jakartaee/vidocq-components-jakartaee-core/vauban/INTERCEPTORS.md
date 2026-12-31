@@ -4,7 +4,7 @@
 > The hard half is that (a) the interceptor **chain is deployment-dynamic**, so it can only be
 > resolved at run time, and (b) every run-time touch-point on the generated class — instantiating
 > it, injecting it, invoking the original method — is a *reflective* operation that, on the strict
-> module path, demands `opens … to io.vidocq.vauban.core`. Making all of that reflection-free
+> module path, demands `opens … to io.vidocq.jakartaee.vauban.core`. Making all of that reflection-free
 > (so an application module needs **no `opens`** and stays AOT-friendly) is what the
 > F2 / F3 / B1 / B2 work was about.
 
@@ -146,10 +146,10 @@ sequenceDiagram
 Generating `$$Intercepted` is done by the APT. But the container still has to **use** that class, and
 each interaction is, naïvely, a reflective operation. On the strict module path,
 `MethodHandles.privateLookupIn(...)` (Vauban's reflection choke-point) **throws unless the bean's
-package is `opens`-ed to `io.vidocq.vauban.core`**:
+package is `opens`-ed to `io.vidocq.jakartaee.vauban.core`**:
 
 ```
-IllegalAccessException: module <app> does not open <pkg> to module io.vidocq.vauban.core
+IllegalAccessException: module <app> does not open <pkg> to module io.vidocq.jakartaee.vauban.core
 ```
 
 The whole goal of the ecosystem is **zero `opens`** (and, ultimately, **zero reflection**, for
@@ -177,7 +177,7 @@ flowchart LR
     subgraph IntMod["interceptor module — keeps opens (site 4)"]
       Int[AuditInterceptor @AroundInvoke]
     end
-    Core[io.vidocq.vauban.core] -. "in-module via SPI (1,2,3)" .-> Comp
+    Core[io.vidocq.jakartaee.vauban.core] -. "in-module via SPI (1,2,3)" .-> Comp
     Core -. "reflective @AroundInvoke (4)" .-> Int
 ```
 
@@ -337,7 +337,7 @@ So the question "can the proxy live in `Foo`'s package without `opens`?" has a p
 |---|---|---|---|
 | **Interface**, any module | build time, producer's package (`InterfaceProxySourceRenderer`, `implements`) | `javac` | none |
 | **Fully public class** — public, non-final, non-sealed, non-abstract; a public or protected ctor; *only public* non-final virtuals, checked over the whole superclass chain | build time, producer's package (`ClientProxySourceRenderer.renderAt`, `extends it.liba.Foo`) | `javac` | none |
-| **Class needing its own package** — a package-private or `protected` overridable member, declared or inherited, or no accessible ctor — **and the library is defined by a Vauban loader** (`Launch`, `Vidocq.run`) | build time, as bytecode shipped in the bean archive (`META-INF/vauban/placed/<pkg>/<Type>_ClientProxy.class` + `META-INF/vauban/required-opens.list`) | `VaubanClassLoader` *places* it into `Foo`'s package on a `findClass` miss | none (the package must still be `exports`-ed: `io.vidocq.vauban.core` instantiates the proxy) |
+| **Class needing its own package** — a package-private or `protected` overridable member, declared or inherited, or no accessible ctor — **and the library is defined by a Vauban loader** (`Launch`, `Vidocq.run`) | build time, as bytecode shipped in the bean archive (`META-INF/vauban/placed/<pkg>/<Type>_ClientProxy.class` + `META-INF/vauban/required-opens.list`) | `VaubanClassLoader` *places* it into `Foo`'s package on a `findClass` miss | none (the package must still be `exports`-ed: `io.vidocq.jakartaee.vauban.core` instantiates the proxy) |
 | **Same shapes, bare boot layer** (no launcher, or a module the launcher *keeps*) | runtime, `RuntimeClientProxyGenerator` into `Foo`'s package | `privateLookupIn(Foo).defineClass` | **required** — the container refuses by default and names the remedies |
 | **Unproxyable outright** (CDI 4.1 §3.10: `final`/`sealed` class, non-private `final` virtual, abstract) | nowhere | — | deployment error, as the spec requires |
 

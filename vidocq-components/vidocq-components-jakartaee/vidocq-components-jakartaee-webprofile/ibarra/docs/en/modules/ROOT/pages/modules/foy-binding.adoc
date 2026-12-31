@@ -4,12 +4,12 @@
 == Runtime modules
 
 `ibarra-foy` requires its own `ibarra-api`/`ibarra-core` and `foy-api`. It provides
-`io.vidocq.foy.spi.jsp.JspEngine`, exports no packages and opens none.
+`io.vidocq.jakartaee.foy.spi.jsp.JspEngine`, exports no packages and opens none.
 Core exposes its binding API only to this module. Foy itself has no Jakarta
 Pages dependency and continues to run without an engine.
 
 Deploy with `WebAppDeployer.deploy(model, options, applicationLayer)`.
-The application's named module requires `io.vidocq.ibarra.api` and carries the
+The application's named module requires `io.vidocq.jakartaee.ibarra.api` and carries the
 generated `PageIndex` service declaration. Indexes belong to the supplied
 layer: indexes from its parents are excluded before construction. Use the
 precompiler's constructor-based index providers; static providers returning
@@ -89,7 +89,7 @@ The HTTP fixture uses Arquillian's `DeployableContainer` lifecycle and
 ShrinkWrap archives, starts Foy/Chappe in a subprocess, and deploys pages in a
 child Java module layer. It checks JSP/JSPX, includes, named registrations,
 virtual request threads and HTTP 404. Neither `java.compiler` nor
-`io.vidocq.ibarra.compiler` is resolved in that runtime process.
+`io.vidocq.jakartaee.ibarra.compiler` is resolved in that runtime process.
 
 Test-only dependencies are JUnit, Ibarra compiler, Foy core, Chappe core,
 `arquillian-container-spi:1.8.0.Final`, and ShrinkWrap API/implementation

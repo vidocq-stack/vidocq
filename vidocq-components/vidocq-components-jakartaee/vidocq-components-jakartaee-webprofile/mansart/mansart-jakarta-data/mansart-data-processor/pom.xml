@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.mansart</groupId>
+        <groupId>io.vidocq.jakartaee.mansart</groupId>
         <artifactId>mansart-jakarta-data</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -21,13 +21,13 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-dialect-spi</artifactId>
         </dependency>
         <!-- M7-2: QueryMethodParser moved here so it is shared with the runtime path
              (mansart-data-core). -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-core</artifactId>
         </dependency>
         <!-- M7-29: jakarta.persistence-api is the sole entity-mapping API surface (no more

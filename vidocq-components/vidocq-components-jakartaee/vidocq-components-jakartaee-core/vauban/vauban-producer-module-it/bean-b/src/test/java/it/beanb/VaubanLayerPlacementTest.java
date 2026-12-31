@@ -19,7 +19,7 @@
  */
 package it.beanb;
 
-import io.vidocq.vauban.classloader.Launch;
+import io.vidocq.jakartaee.vauban.classloader.Launch;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

@@ -2,14 +2,14 @@
 :description: A static file handler for Chappe's router: directories, class path, ETag, conditional GET, precompressed files and single-page applications.
 
 [.lead]
-`chappe-files` holds `StaticFileHandler`, a plain `Handler` that serves files from directories and from the class path, with `ETag` and conditional requests, `Cache-Control`, precompressed `.br` and `.gz` files, clean URLs and single-page-application fallback. It takes nothing over from HTTP, so it needs no protocol machinery: it depends on `chappe-api` alone. It is new as a module in 1.0.0 [.tag-new]#NEW#; up to 0.5.0 it was `io.vidocq.chappe.api.StaticFileHandler` (xref:migration.adoc#protocol-modules[Migration]).
+`chappe-files` holds `StaticFileHandler`, a plain `Handler` that serves files from directories and from the class path, with `ETag` and conditional requests, `Cache-Control`, precompressed `.br` and `.gz` files, clean URLs and single-page-application fallback. It takes nothing over from HTTP, so it needs no protocol machinery: it depends on `chappe-api` alone. It is new as a module in 1.0.0 [.tag-new]#NEW#; up to 0.5.0 it was `io.vidocq.transport.chappe.api.StaticFileHandler` (xref:migration.adoc#protocol-modules[Migration]).
 
 == Getting the module
 
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.chappe</groupId>
+    <groupId>io.vidocq.transport.chappe</groupId>
     <artifactId>chappe-files</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -18,11 +18,11 @@
 [source,java]
 ----
 module my.app {
-    requires io.vidocq.chappe.files; // requires transitive io.vidocq.chappe.api
+    requires io.vidocq.transport.chappe.files; // requires transitive io.vidocq.transport.chappe.api
 }
 ----
 
-The module `io.vidocq.chappe.files` `requires transitive io.vidocq.chappe.api` and exports one package, `io.vidocq.chappe.files`. It does not require `chappe-http`: a Cassini or Foy application never needs it, and the standalone `chappe serve` command requires it.
+The module `io.vidocq.transport.chappe.files` `requires transitive io.vidocq.transport.chappe.api` and exports one package, `io.vidocq.transport.chappe.files`. It does not require `chappe-http`: a Cassini or Foy application never needs it, and the standalone `chappe serve` command requires it.
 
 == The public API
 
@@ -49,11 +49,11 @@ The module `io.vidocq.chappe.files` `requires transitive io.vidocq.chappe.api` a
 ----
 import java.nio.file.Path;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.chappe.files.StaticFileHandler;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.Router;
+import io.vidocq.transport.chappe.api.Server;
+import io.vidocq.transport.chappe.files.StaticFileHandler;
 
 public class Main {
 
@@ -116,7 +116,7 @@ A mount needs `.classpath` or `.filesystem`, not both: the start fails with a me
 
 == Migrating from 0.5.0
 
-The class moved from `io.vidocq.chappe.api` to `io.vidocq.chappe.files`, and `MountSettings#staticFiles()` became `StaticFileHandler.of(MountSettings)`. Mounting does not change: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
+The class moved from `io.vidocq.transport.chappe.api` to `io.vidocq.transport.chappe.files`, and `MountSettings#staticFiles()` became `StaticFileHandler.of(MountSettings)`. Mounting does not change: xref:migration.adoc#protocol-modules[Migration, protocols are modules of their own].
 
 == Tests
 

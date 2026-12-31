@@ -21,13 +21,13 @@
  * An application module compiled with noether-jpa-processor: its entity package is neither opened nor exported; the
  * accesses generated for it are handed over to Noether by the provides clause the processor asks for.
  */
-module io.vidocq.noether.jpa.processorit {
+module io.vidocq.jakartaee.noether.jpa.processorit {
     requires jakarta.persistence;
-    requires io.vidocq.noether.jpa.core;
+    requires io.vidocq.jakartaee.noether.jpa.core;
 
-    provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider
-        with io.vidocq.noether.jpa.processorit.closed._NoetherJpaAccess;
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider
+        with io.vidocq.jakartaee.noether.jpa.processorit.closed._NoetherJpaAccess;
     // a unit declared by a runtime's source rather than a persistence.xml (Vidocq/vidocq#551)
-    provides io.vidocq.noether.jpa.core.spi.PersistenceUnitSource
-        with io.vidocq.noether.jpa.processorit.ConfiguredUnits;
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.PersistenceUnitSource
+        with io.vidocq.jakartaee.noether.jpa.processorit.ConfiguredUnits;
 }

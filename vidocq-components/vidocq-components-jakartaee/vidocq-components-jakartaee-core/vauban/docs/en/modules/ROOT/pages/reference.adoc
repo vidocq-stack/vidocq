@@ -10,63 +10,63 @@ This page lists every artefact published by Vauban, the Java Modules packages th
 |===
 | Artefact | Recommended scope | Role
 
-| `io.vidocq.vauban:vauban-api:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-api:{project-version}`
 | `compile`
 | Version marker (`Vauban.VERSION`), the generated-code SPI (`ProxyLink`, `VaubanComponentProvider`), `ClientProxies`, which asks the processor for the client proxies of the interfaces synthetic beans have (xref:concepts.adoc#synthetic-interface-proxies[Client proxies of synthetic beans]), `HostBeans`, with which a module declares the types of the beans it adds at start, so that the processor accepts a plain injection of them (xref:concepts.adoc#host-beans[Beans a runtime adds at start]), and `AnnotationInstanceFactory`, which builds an annotation instance from members written as text (provided by `vauban-core`). `Passivation` binds the container that reads back a session moved from another one: a web container wraps its reads in `Passivation.importInto(beanManager, importer)`, and Vauban's serial forms read it with `importingBeanManager()` (xref:internals.adoc#session-swap[Session entries across a container swap])
 
-| `io.vidocq.vauban:vauban-core:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-core:{project-version}`
 | `compile`
 | CDI 4.1 Lite container runtime. The classes the processor generates compile against it
 
-| `io.vidocq.vauban:vauban-processor:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-processor:{project-version}`
 | `annotationProcessorPaths` of the compiler plugin
 | APT (emits `_ClientProxy`, `$$Intercepted` and `_VaubanComponents` at `process-classes`)
 
-| `io.vidocq.vauban:vauban-indexer:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-indexer:{project-version}`
 | `provided`
 | Build-time bean indexer (zero dependency)
 
-| `io.vidocq.vauban:vauban-maven-plugin:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-maven-plugin:{project-version}`
 | `build`
 | Maven plugin (goals: `generate`, `dist`, `encrypt`, `enhance-dependencies`, `modularize`)
 
-| `io.vidocq.vauban:vauban-classloader-spi:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-classloader-spi:{project-version}`
 | `runtime`
 | ClassLoader SPI (`ByteSourcePlugin`, `ArchiveReader`)
 
-| `io.vidocq.vauban:vauban-classloader:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-classloader:{project-version}`
 | `runtime`
 | Universal class-loader engine (`VaubanClassLoader`, `VaubanLayerFactory`) and the Java SE launcher (`Launch`)
 
-| `io.vidocq.vauban:vauban-webcontexts:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-webcontexts:{project-version}`
 | `runtime`
 | The session context for a web container to drive (`WebContexts`, `SessionStore`), see xref:usage.adoc#web-contexts[Web contexts]. `SessionStore.isSession(Object)`, `false` by default, tells the context that an instance is the very session the store adapts: that entry stays out of a moved session, and the producer gives the imported session at its first use (xref:internals.adoc#session-swap[Session entries across a container swap])
 
-| `io.vidocq.vauban:vauban-naming:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-naming:{project-version}`
 | `runtime`
 | The JNDI `java:` namespace answered by the running container (`JavaNaming`, `JndiBindings`, `JndiTarget`, `JndiNameProvider`, `NamingService`), see xref:jndi.adoc[The JNDI java: namespace]
 
-| `io.vidocq.vauban:vauban-resources:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-resources:{project-version}`
 | `runtime`
 | `@Resource` injection into CDI beans (`ResourcesExtension`, `ResourceName`), on top of `vauban-naming`, see xref:resources.adoc[@Resource injection]
 
-| `io.vidocq.vauban:vauban-weaver:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-weaver:{project-version}`
 | `runtime`
 | Client-proxy weaving transforms (Class-File API), also packaged as a load-time agent
 
-| `io.vidocq.vauban:vauban-sjar:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-sjar:{project-version}`
 | `runtime` (optional)
 | `.sjar` (AES-256-GCM encrypted) implementation
 
-| `io.vidocq.vauban:vauban-junit:{project-version}`
+| `io.vidocq.jakartaee.vauban:vauban-junit:{project-version}`
 | `test`
 | JUnit Jupiter extension (`@VaubanTest`)
 
-| `io.vidocq.vauban:vauban-bench`
+| `io.vidocq.jakartaee.vauban:vauban-bench`
 | not published
 | JMH benchmarks of qualifier resolution on injection, lookups, events and interceptors, run from `vauban-bench/target/benchmarks.jar`; results in `BENCH.md`, read in xref:performance.adoc[Performance]. JMH is build tooling: no published artefact depends on it.
 
-| `io.vidocq.vauban:vauban-architecture-tests`
+| `io.vidocq.jakartaee.vauban:vauban-architecture-tests`
 | not published
 | **Test only**, never released. Runs Vauban's architecture rules on the classes of every shipped module, see <<architecture-rules>>. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`, in test scope; it brings ArchUnit (Apache-2.0), also test scope. No published artefact depends on either.
 |===
@@ -77,44 +77,44 @@ This page lists every artefact published by Vauban, the Java Modules packages th
 |===
 | Module | Exported packages
 
-| `io.vidocq.vauban.api`
-| `io.vidocq.vauban.api`
+| `io.vidocq.jakartaee.vauban.api`
+| `io.vidocq.jakartaee.vauban.api`
 
-| `io.vidocq.vauban.core`
-| `io.vidocq.vauban.core`, `.container`, `.langmodel`, `.langmodel.declarations`, `.langmodel.types`, `.types`, `.annotation`, `.bean.model`, `.bean.discovery`, `.bean.resolution`, `.bean.validation`, `.context`, `.event`, `.interceptor`, `.enrichment`, `.extensions`, `.weaving`; `.proxy` and `.codegen` are qualified exports to `io.vidocq.vauban.processor`, which gets them through `ProcessorAccess` when javac defines it in a layer above vauban-core's (`--processor-module-path`)
+| `io.vidocq.jakartaee.vauban.core`
+| `io.vidocq.jakartaee.vauban.core`, `.container`, `.langmodel`, `.langmodel.declarations`, `.langmodel.types`, `.types`, `.annotation`, `.bean.model`, `.bean.discovery`, `.bean.resolution`, `.bean.validation`, `.context`, `.event`, `.interceptor`, `.enrichment`, `.extensions`, `.weaving`; `.proxy` and `.codegen` are qualified exports to `io.vidocq.jakartaee.vauban.processor`, which gets them through `ProcessorAccess` when javac defines it in a layer above vauban-core's (`--processor-module-path`)
 
-| `io.vidocq.vauban.indexer`
-| `io.vidocq.vauban.indexer`, `.indexer.codegen`, `.indexer.model`, `.indexer.scanner`
+| `io.vidocq.jakartaee.vauban.indexer`
+| `io.vidocq.jakartaee.vauban.indexer`, `.indexer.codegen`, `.indexer.model`, `.indexer.scanner`
 
-| `io.vidocq.vauban.processor`
-| `io.vidocq.vauban.processor`, `.processor.apt`, `.processor.codegen`, `.processor.codegen.proxy`, `.processor.codegen.interceptor` (internal — requires `java.compiler`)
+| `io.vidocq.jakartaee.vauban.processor`
+| `io.vidocq.jakartaee.vauban.processor`, `.processor.apt`, `.processor.codegen`, `.processor.codegen.proxy`, `.processor.codegen.interceptor` (internal — requires `java.compiler`)
 
-| `io.vidocq.vauban.classloader.spi`
-| `io.vidocq.vauban.classloader.spi`
+| `io.vidocq.jakartaee.vauban.classloader.spi`
+| `io.vidocq.jakartaee.vauban.classloader.spi`
 
-| `io.vidocq.vauban.classloader`
-| `io.vidocq.vauban.classloader`
+| `io.vidocq.jakartaee.vauban.classloader`
+| `io.vidocq.jakartaee.vauban.classloader`
 
-| `io.vidocq.vauban.weaver`
-| `io.vidocq.vauban.weaver`
+| `io.vidocq.jakartaee.vauban.weaver`
+| `io.vidocq.jakartaee.vauban.weaver`
 
-| `io.vidocq.vauban.webcontexts`
-| `io.vidocq.vauban.webcontexts`
+| `io.vidocq.jakartaee.vauban.webcontexts`
+| `io.vidocq.jakartaee.vauban.webcontexts`
 
-| `io.vidocq.vauban.naming`
-| `io.vidocq.vauban.naming`
+| `io.vidocq.jakartaee.vauban.naming`
+| `io.vidocq.jakartaee.vauban.naming`
 
-| `io.vidocq.vauban.resources`
-| `io.vidocq.vauban.resources`
+| `io.vidocq.jakartaee.vauban.resources`
+| `io.vidocq.jakartaee.vauban.resources`
 
-| `io.vidocq.vauban.sjar`
-| `io.vidocq.vauban.sjar`, `.sjar.cli`
+| `io.vidocq.jakartaee.vauban.sjar`
+| `io.vidocq.jakartaee.vauban.sjar`, `.sjar.cli`
 
-| `io.vidocq.vauban.junit`
-| `io.vidocq.vauban.junit`
+| `io.vidocq.jakartaee.vauban.junit`
+| `io.vidocq.jakartaee.vauban.junit`
 |===
 
-`io.vidocq.vauban.core` provides `jakarta.enterprise.inject.spi.CDIProvider` (`VaubanCDIProvider`), `jakarta.enterprise.inject.se.SeContainerInitializer` (`VaubanSeContainerInitializer`) and `jakarta.enterprise.inject.build.compatible.spi.BuildServices` (`VaubanBuildServices`) via `provides`. No unjustified `opens`.
+`io.vidocq.jakartaee.vauban.core` provides `jakarta.enterprise.inject.spi.CDIProvider` (`VaubanCDIProvider`), `jakarta.enterprise.inject.se.SeContainerInitializer` (`VaubanSeContainerInitializer`) and `jakarta.enterprise.inject.build.compatible.spi.BuildServices` (`VaubanBuildServices`) via `provides`. No unjustified `opens`.
 
 == Maven plugin goals
 
@@ -156,7 +156,7 @@ The goal has no binding of its own — declare an execution. Its default phase i
 [source,xml]
 ----
 <plugin>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-maven-plugin</artifactId>
     <executions>
         <execution>
@@ -451,14 +451,14 @@ modules it depends on:
 
 * a dependency type that is itself a bean, found through `Elements` on the compile path (vauban#23);
 * since VAU-APT-006, a bean of a *bean archive module* on the module path, a named module that
-  `provides io.vidocq.vauban.api.VaubanComponentProvider`. Each implementation of that service is the
+  `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider`. Each implementation of that service is the
   `_VaubanComponents` of one package of its beans. The processor reads those packages through `Elements`, from their
   class files, without loading or running anything of theirs, and replays bean discovery on them. An application that
   injects `JsonWebToken` now validates against the producer of `cervantes-cdi-vauban` instead of warning that the
   type is unsatisfied.
 * since BUG-20261115-04, a bean of a *bean archive on the processor path*, a jar compiled with Vauban, which lists
   its beans in `META-INF/vauban-beans.list`. javac only shows a processor the modules the compilation reads: a
-  Vidocq application does not require `io.vidocq.foy.cdi.vauban`, which produces `HttpServletRequest`, `HttpSession`
+  Vidocq application does not require `io.vidocq.jakartaee.foy.cdi.vauban`, which produces `HttpServletRequest`, `HttpSession`
   and `ServletContext`, and has it as a runtime dependency, absent from the compile module path. The extension's
   `-codegen` bundle puts that jar on the processor path, where the processor
   reads the list and the class files of the beans it names, again without loading or running anything of theirs.
@@ -488,7 +488,7 @@ The properties that act on the container, on the class loader and on the encrypt
 [source,shell]
 ----
 java -p mods --add-modules ALL-MODULE-PATH \
-     -m io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch <module>/<main-class> [args]
+     -m io.vidocq.jakartaee.vauban.classloader/io.vidocq.jakartaee.vauban.classloader.Launch <module>/<main-class> [args]
 ----
 
 `--add-modules ALL-MODULE-PATH` is required: with `-m`, the launcher is the only root module. `Launch` re-layers the application modules of the boot layer under a Vauban class loader and invokes the application's `public static void main(String[])` from inside the layer. `Launch.run(target, args)` is the programmatic form: it returns `true` when it ran the target in a fresh layer, and `false`, doing nothing, when the calling thread already runs in one — so `if (Launch.run("app/app.Main", args)) return;` can open an application's own `main`. In a Vauban layer, in-package client proxies of the libraries it re-layers are *placed* (zero `opens`, no agent, no rewritten jar), their constructors do not run for the proxy, and unwoven beans are woven at definition without the load-time agent. The selection is public as `VaubanLayerFactory.applicationPaths(configuration, keptPrefixes, roots)`, which `Vidocq.run` uses too, with the Vidocq bricks as extra kept prefixes. A named target module is a root: no keep prefix holds it back. Full story: xref:se.adoc[Vauban in Java SE].
@@ -525,7 +525,7 @@ Both JUnit lifecycles get their `@Inject` fields. With the default `@TestInstanc
 [#instance-overrides]
 == Instance overrides [.tag-new]#NEW#
 
-A test can put an instance of its own behind the client proxies of a normal-scoped bean, a Mockito mock for instance: every call through a client proxy of that bean, an injected field of another bean, the test's own field or a request served on another thread, reaches the instance until the test closes the handle. The container is not restarted. The Vauban `BeanManager` implements `io.vidocq.vauban.api.InstanceOverrides`:
+A test can put an instance of its own behind the client proxies of a normal-scoped bean, a Mockito mock for instance: every call through a client proxy of that bean, an injected field of another bean, the test's own field or a request served on another thread, reaches the instance until the test closes the handle. The container is not restarted. The Vauban `BeanManager` implements `io.vidocq.jakartaee.vauban.api.InstanceOverrides`:
 
 [source,java]
 ----
@@ -550,7 +550,7 @@ Overrides are off unless the container is built with `VaubanContainer.builder().
 [#transaction-notifier]
 == Transaction notifier [.tag-new]#NEW#
 
-Vauban knows no transaction manager. Whoever provides the transactions makes xref:usage.adoc#transactional-observers[transactional observers] wait for their phase by giving one CDI bean, `@ApplicationScoped` or `@Singleton`, that implements `io.vidocq.vauban.api.TransactionNotifier`:
+Vauban knows no transaction manager. Whoever provides the transactions makes xref:usage.adoc#transactional-observers[transactional observers] wait for their phase by giving one CDI bean, `@ApplicationScoped` or `@Singleton`, that implements `io.vidocq.jakartaee.vauban.api.TransactionNotifier`:
 
 [source,java]
 ----

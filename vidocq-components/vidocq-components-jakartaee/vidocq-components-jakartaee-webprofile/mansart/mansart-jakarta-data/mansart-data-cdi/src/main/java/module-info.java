@@ -21,8 +21,8 @@
  * CDI 4.1 bootstrap for Mansart Data — BuildCompatibleExtension reading {@code META-INF/mansart-repositories.list}.
  * Implementation in M3.
  */
-module io.vidocq.mansart.data.cdi {
-    requires transitive io.vidocq.mansart.data.core;
+module io.vidocq.jakartaee.mansart.data.cdi {
+    requires transitive io.vidocq.jakartaee.mansart.data.core;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.data;        // M7-4 — @Enhancement uses Repository.class in the typed BCE API
@@ -33,20 +33,20 @@ module io.vidocq.mansart.data.cdi {
     // on Weld) keeps working: JtaBridgeActivator probes both APIs by name before it loads any
     // class that uses them.
     requires static jakarta.transaction;
-    requires static io.vidocq.mansart.transactions.jdbc;
+    requires static io.vidocq.jakartaee.mansart.transactions.jdbc;
 
-    exports io.vidocq.mansart.data.cdi;
+    exports io.vidocq.jakartaee.mansart.data.cdi;
 
     // Required with the `provides` below: supplies the VaubanComponentProvider service type.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
 
     // No `opens` (mansart#35): the default RepositoryRuntime producer is instantiated and its
     // producer method invoked in-module by the APT-generated _VaubanComponents provider below; the
     // synthetic-bean creators are public classes of this exported package. Other CDI containers
     // run on a class path, where the descriptor is ignored.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.mansart.data.cdi._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.mansart.data.cdi._VaubanComponents;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.mansart.data.cdi.MansartDataExtension;
+            with io.vidocq.jakartaee.mansart.data.cdi.MansartDataExtension;
 }

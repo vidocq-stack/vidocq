@@ -112,15 +112,15 @@ class LayerSplitTest {
         var jni = automaticWith("acme.jni", null, List.of());
         var vaadin = explicitWith("flow.server", "com.vaadin:flow-server", List.of(), "flow.commons");
         var commons = explicit("flow.commons");
-        var brick = explicitWith("io.vidocq.foy.core", null, List.of("flow.server")); // its Vidocq-Parent-Layer
+        var brick = explicitWith("io.vidocq.jakartaee.foy.core", null, List.of("flow.server")); // its Vidocq-Parent-Layer
         var result = LayerSplit.split(List.of(jni, vaadin, commons, brick), Set.of(), List.of("acme.j*"),
                 Map.of());
 
-        assertEquals(List.of("acme.jni", "flow.server", "flow.commons", "io.vidocq.foy.core"),
+        assertEquals(List.of("acme.jni", "flow.server", "flow.commons", "io.vidocq.jakartaee.foy.core"),
                 names(result.parent()));
         assertEquals(new LinkedHashMap<>(Map.of(
                         "acme.jni", "vidocq.app.layer.keep",
-                        "flow.server", "Vidocq-Parent-Layer of io.vidocq.foy.core")).entrySet(),
+                        "flow.server", "Vidocq-Parent-Layer of io.vidocq.jakartaee.foy.core")).entrySet(),
                 result.pinned().entrySet());
     }
 
@@ -249,7 +249,7 @@ class LayerSplitTest {
     void pinnedEncoding() {
         var pinned = new LinkedHashMap<String, String>();
         pinned.put("acme.jni", "vidocq.app.layer.keep");
-        pinned.put("flow.server", "Vidocq-Parent-Layer of io.vidocq.foy.core");
+        pinned.put("flow.server", "Vidocq-Parent-Layer of io.vidocq.jakartaee.foy.core");
         assertEquals(pinned, LayerSplit.decodePinned(LayerSplit.encodePinned(pinned)));
         assertEquals(Map.of(), LayerSplit.decodePinned(""));
         assertEquals(Map.of(), LayerSplit.decodePinned(null));
@@ -282,13 +282,13 @@ class LayerSplitTest {
         var core = explicit("io.vidocq.runtime.core");
         var vaadin = automatic("flow.server");
         var integration = new LayerSplit.Candidate(ModuleDescriptor.newModule(
-                "io.vidocq.runtime.extensions.jakartaee.web.vaadin").requires("flow.server")
-                .packages(Set.of("io.vidocq.runtime.extensions.jakartaee.web.vaadin")).build(),
+                "io.vidocq.runtime.extensions.jakartaee.vaadin").requires("flow.server")
+                .packages(Set.of("io.vidocq.runtime.extensions.jakartaee.vaadin")).build(),
                 Path.of("/libs/vaadin-extension.jar"), null, List.of(), true);
         var result = LayerSplit.split(List.of(core, vaadin, integration), Set.of("acme.app"), List.of(), Map.of());
 
         assertEquals(List.of("io.vidocq.runtime.core"), names(result.parent()));
-        assertEquals(List.of("flow.server", "io.vidocq.runtime.extensions.jakartaee.web.vaadin"),
+        assertEquals(List.of("flow.server", "io.vidocq.runtime.extensions.jakartaee.vaadin"),
                 names(result.application()), "the integration stays with Vaadin, which needs the application layer");
     }
 

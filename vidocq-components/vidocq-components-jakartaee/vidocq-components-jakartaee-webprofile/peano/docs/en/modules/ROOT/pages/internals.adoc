@@ -66,10 +66,10 @@ page never needs the fallback.
 |===
 | Artefact | Java module | Role
 
-| `peano-core` | `io.vidocq.peano.core` | Engine — syntax export qualified only to the build-time compiler; provides `jakarta.el.ExpressionFactory`
-| `peano-api` | `io.vidocq.peano.api` | AccessorProvider/AccessorTable contract and SOURCE-retained ELAccessible annotation
-| `peano-processor` | `io.vidocq.peano.processor` | Annotation processor generating property tables — implemented, build time only
-| `peano-compiler` | `io.vidocq.peano.compiler` | AST literal/constant templates to Class-File API classes — implemented, P7, build time only
+| `peano-core` | `io.vidocq.jakartaee.peano.core` | Engine — syntax export qualified only to the build-time compiler; provides `jakarta.el.ExpressionFactory`
+| `peano-api` | `io.vidocq.jakartaee.peano.api` | AccessorProvider/AccessorTable contract and SOURCE-retained ELAccessible annotation
+| `peano-processor` | `io.vidocq.jakartaee.peano.processor` | Annotation processor generating property tables — implemented, build time only
+| `peano-compiler` | `io.vidocq.jakartaee.peano.compiler` | AST literal/constant templates to Class-File API classes — implemented, P7, build time only
 | `peano-tck` | — | Official TCK runner, `-Ptck` profile only
 |===
 

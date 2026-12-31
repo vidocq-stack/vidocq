@@ -22,7 +22,7 @@ package io.vidocq.runtime.core;
 import io.vidocq.runtime.spi.ContainerCustomizer;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

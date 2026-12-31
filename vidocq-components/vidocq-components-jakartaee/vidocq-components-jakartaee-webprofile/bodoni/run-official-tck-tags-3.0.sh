@@ -92,7 +92,7 @@ check_installed_snapshots() {
     fi
     local module jar newer
     for module in bodoni-core bodoni-peano; do
-        jar="$repository/io/vidocq/bodoni/$module/$version/$module-$version.jar"
+        jar="$repository/io/vidocq/jakartaee/bodoni/$module/$version/$module-$version.jar"
         if [[ ! -f "$jar" ]] \
             || ! newer="$(find "$module/src/main" "$module/pom.xml" pom.xml -newer "$jar" 2>/dev/null)" \
             || [[ -n "$newer" ]]; then

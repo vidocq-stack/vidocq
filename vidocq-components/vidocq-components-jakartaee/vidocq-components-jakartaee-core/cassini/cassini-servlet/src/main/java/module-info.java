@@ -17,17 +17,17 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.cassini.servlet {
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.cassini.core;  // in the module graph: ServiceLoader CassiniStack.BuilderFactory
+module io.vidocq.jakartaee.cassini.servlet {
+    requires io.vidocq.jakartaee.cassini.api;
+    requires io.vidocq.jakartaee.cassini.core;  // in the module graph: ServiceLoader CassiniStack.BuilderFactory
     requires jakarta.servlet;
     requires jakarta.ws.rs;
 
-    exports io.vidocq.cassini.servlet;
+    exports io.vidocq.jakartaee.cassini.servlet;
 
     provides jakarta.ws.rs.ext.RuntimeDelegate
-            with io.vidocq.cassini.servlet.ServletRuntimeDelegate;
+            with io.vidocq.jakartaee.cassini.servlet.ServletRuntimeDelegate;
 
     provides jakarta.servlet.ServletContainerInitializer
-            with io.vidocq.cassini.servlet.CassiniServletInitializer;
+            with io.vidocq.jakartaee.cassini.servlet.CassiniServletInitializer;
 }

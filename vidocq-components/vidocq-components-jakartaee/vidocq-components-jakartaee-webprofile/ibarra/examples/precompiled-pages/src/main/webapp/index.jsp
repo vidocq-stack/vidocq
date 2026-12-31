@@ -6,7 +6,7 @@
 <jsp:attribute name="label">Build-generated tag ${1 + 2}</jsp:attribute>
 <jsp:attribute name="heading" trim="false"> with a named fragment</jsp:attribute>
 <jsp:body>
-<jsp:useBean id="greeting" class="io.vidocq.ibarra.example.Greeting" scope="application">
+<jsp:useBean id="greeting" class="io.vidocq.jakartaee.ibarra.example.Greeting" scope="application">
 <p>Application greeting created.</p>
 </jsp:useBean>
 <h1>Hello, <jsp:getProperty name="greeting" property="name"/></h1>

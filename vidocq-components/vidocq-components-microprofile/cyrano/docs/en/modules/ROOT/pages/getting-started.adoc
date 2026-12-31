@@ -170,7 +170,7 @@ A single, complete `pom.xml`:
     <dependencies>
         <!-- the client, and the MicroProfile REST Client annotations -->
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -182,7 +182,7 @@ A single, complete `pom.xml`:
         </dependency>
         <!-- JSON-B implementation -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>{project-version}</version>
             <scope>runtime</scope>
@@ -198,7 +198,7 @@ A single, complete `pom.xml`:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.cyrano</groupId>
+                            <groupId>io.vidocq.microprofile.cyrano</groupId>
                             <artifactId>cyrano-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
@@ -284,9 +284,9 @@ This project runs on the class path. On the module path, add a `module-info.java
 [source,java]
 ----
 module com.example.shop {
-    requires io.vidocq.cyrano.core;
-    requires io.vidocq.cyrano.api;
-    requires io.vidocq.cyrano.mp.rest.client.api;
+    requires io.vidocq.microprofile.cyrano.core;
+    requires io.vidocq.microprofile.cyrano.api;
+    requires io.vidocq.microprofile.cyrano.mp.rest.client.api;
     requires jakarta.ws.rs;
     requires jakarta.json.bind;
     requires jdk.httpserver;        // the stand-in for the other service

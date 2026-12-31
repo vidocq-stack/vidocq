@@ -19,16 +19,16 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.vauban.core.bean.model.BeanDescriptor;
-import io.vidocq.vauban.core.bean.model.InterceptorDescriptor;
-import io.vidocq.vauban.core.bean.model.ObserverDescriptor;
-import io.vidocq.vauban.core.bean.model.QualifierInstance;
-import io.vidocq.vauban.core.container.BuiltInBean;
-import io.vidocq.vauban.core.container.CodegenCoverage;
-import io.vidocq.vauban.core.container.ManagedBean;
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.indexer.model.DotName;
-import io.vidocq.vauban.indexer.model.TypeInfo;
+import io.vidocq.jakartaee.vauban.core.bean.model.BeanDescriptor;
+import io.vidocq.jakartaee.vauban.core.bean.model.InterceptorDescriptor;
+import io.vidocq.jakartaee.vauban.core.bean.model.ObserverDescriptor;
+import io.vidocq.jakartaee.vauban.core.bean.model.QualifierInstance;
+import io.vidocq.jakartaee.vauban.core.container.BuiltInBean;
+import io.vidocq.jakartaee.vauban.core.container.CodegenCoverage;
+import io.vidocq.jakartaee.vauban.core.container.ManagedBean;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.indexer.model.DotName;
+import io.vidocq.jakartaee.vauban.indexer.model.TypeInfo;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;

@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.microprofile.knock.dev;
 
-import io.vidocq.knock.spi.CheckResult;
-import io.vidocq.knock.spi.HealthCheckRegistry;
-import io.vidocq.knock.spi.ProbeType;
+import io.vidocq.microprofile.knock.spi.CheckResult;
+import io.vidocq.microprofile.knock.spi.HealthCheckRegistry;
+import io.vidocq.microprofile.knock.spi.ProbeType;
 import io.vidocq.runtime.extensions.microprofile.knock.live.CheckKeys;
 import io.vidocq.runtime.spi.devconsole.Chart;
 import io.vidocq.runtime.spi.devconsole.PanelSample;

@@ -19,11 +19,11 @@
  */
 package io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.files.StaticFileHandler;
-import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.files.StaticFileHandler;
+import io.vidocq.transport.chappe.api.StatusCode;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;

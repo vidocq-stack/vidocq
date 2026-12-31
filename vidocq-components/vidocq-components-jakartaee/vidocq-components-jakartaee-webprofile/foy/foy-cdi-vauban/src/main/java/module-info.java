@@ -17,27 +17,27 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.foy.cdi.vauban {
-    requires transitive io.vidocq.foy.api;
+module io.vidocq.jakartaee.foy.cdi.vauban {
+    requires transitive io.vidocq.jakartaee.foy.api;
     requires jakarta.cdi;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
     // The provider and the client proxies vauban-processor generates for the Servlet built-in beans name its types,
     // and Passivation binds the container that a session import at a Vidocq dev swap reads back into.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
     // The session context (foy#21), driven from the servlet container's request and session events.
-    requires io.vidocq.vauban.webcontexts;
+    requires io.vidocq.jakartaee.vauban.webcontexts;
 
-    exports io.vidocq.foy.cdi.vauban;
+    exports io.vidocq.jakartaee.foy.cdi.vauban;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.foy.cdi.vauban.FoyWebExtension;
+            with io.vidocq.jakartaee.foy.cdi.vauban.FoyWebExtension;
 
-    provides io.vidocq.foy.spi.cdi.CdiContextListeners
-            with io.vidocq.foy.cdi.vauban.VaubanCdiContextListeners;
+    provides io.vidocq.jakartaee.foy.spi.cdi.CdiContextListeners
+            with io.vidocq.jakartaee.foy.cdi.vauban.VaubanCdiContextListeners;
 
     // The HttpServletRequest, HttpSession and ServletContext beans (ServletBuiltInBeans): vauban-processor generates
     // at this module's build their client proxies and the provider that creates them, the producers and their
-    // holders in-module, without reflection and without `opens … to io.vidocq.vauban.core`.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.foy.cdi.vauban._VaubanComponents;
+    // holders in-module, without reflection and without `opens … to io.vidocq.jakartaee.vauban.core`.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.foy.cdi.vauban._VaubanComponents;
 }

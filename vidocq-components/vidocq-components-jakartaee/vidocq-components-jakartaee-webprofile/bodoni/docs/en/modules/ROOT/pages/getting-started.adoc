@@ -64,7 +64,7 @@ On a server with a Pages engine, Bodoni is one dependency of the WAR.
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.bodoni</groupId>
+    <groupId>io.vidocq.jakartaee.bodoni</groupId>
     <artifactId>bodoni-core</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -89,7 +89,7 @@ When the application is itself a Java module and its code names a type of the JS
 [source,java]
 ----
 module com.acme.shop {
-    requires io.vidocq.bodoni.core;   // brings jakarta.servlet.jsp.jstl transitively
+    requires io.vidocq.jakartaee.bodoni.core;   // brings jakarta.servlet.jsp.jstl transitively
 }
 ----
 

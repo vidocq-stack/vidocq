@@ -67,12 +67,12 @@ class VidocqCheckPomMojoTest {
     void isVidocqRuntimeGroup_recognizesLegacyAndReorganizedSubgroups() {
         assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime"));
         assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.essentials"));
-        assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.jakartaee.core"));
-        assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.jakartaee.web"));
+        assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.jakartaee"));
+        assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.jakartaee"));
         assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.microprofile"));
         assertTrue(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtime.extensions.repackaged"));
 
-        assertFalse(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.cassini"));
+        assertFalse(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.jakartaee.cassini"));
         // Prefix match must be dot-anchored: a group that merely *starts with* the string is not a member.
         assertFalse(VidocqCheckPomMojo.isVidocqRuntimeGroup("io.vidocq.runtimexyz"));
         assertFalse(VidocqCheckPomMojo.isVidocqRuntimeGroup(null));
@@ -81,16 +81,16 @@ class VidocqCheckPomMojoTest {
     @Test
     void collectExtensions_recordsTheGroupOfEachExtensionDependency() throws Exception {
         Model model = new Model();
-        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee.core",
+        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee",
                 "vidocq-runtime-cassini-rest-extension", "0.2.0-SNAPSHOT"));
         // The codegen bundle shares the artifactId prefix but must be excluded — it is an APT
         // bundle, not a runtime extension.
-        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee.core",
+        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee",
                 "vidocq-runtime-cassini-rest-extension-codegen", "0.2.0-SNAPSHOT"));
         // A non-extension runtime module must be ignored.
         model.addDependency(dep("io.vidocq.runtime", "vidocq-runtime-spi", "0.2.0-SNAPSHOT"));
         // A foreign group must be ignored.
-        model.addDependency(dep("io.vidocq.cassini", "cassini-api", "0.1.0-SNAPSHOT"));
+        model.addDependency(dep("io.vidocq.jakartaee.cassini", "cassini-api", "0.1.0-SNAPSHOT"));
 
         VidocqCheckPomMojo mojo = new VidocqCheckPomMojo();
         setProject(mojo, new MavenProject(model));
@@ -100,7 +100,7 @@ class VidocqCheckPomMojoTest {
 
         assertEquals(1, extensions.size(), "only the runtime extension should be collected");
         assertTrue(extensions.containsKey("vidocq-runtime-cassini-rest-extension"));
-        assertEquals("io.vidocq.runtime.extensions.jakartaee.core",
+        assertEquals("io.vidocq.runtime.extensions.jakartaee",
                 groups.get("vidocq-runtime-cassini-rest-extension"),
                 "the extension's actual sub-group must be recorded so the codegen resolves there");
     }
@@ -253,7 +253,7 @@ class VidocqCheckPomMojoTest {
         Model model = new Model();
         model.setPackaging("jar");
         Dependency cassini = new Dependency();
-        cassini.setGroupId("io.vidocq.runtime.extensions.jakartaee.core");
+        cassini.setGroupId("io.vidocq.runtime.extensions.jakartaee");
         cassini.setArtifactId("vidocq-runtime-cassini-rest-extension");
         cassini.setVersion("0.4.0");
         model.addDependency(cassini);
@@ -263,7 +263,7 @@ class VidocqCheckPomMojoTest {
         compiler.setConfiguration(Xpp3DomBuilder.build(new StringReader("<configuration><annotationProcessorPaths>"
                 + "<path><groupId>io.vidocq.runtime</groupId><artifactId>vidocq-runtime-core-codegen</artifactId>"
                 + "<version>0.4.0</version></path>"
-                + "<path><groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>"
+                + "<path><groupId>io.vidocq.runtime.extensions.jakartaee</groupId>"
                 + "<artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId><version>0.4.0</version>"
                 + "<type>pom</type></path></annotationProcessorPaths></configuration>")));
         Build build = new Build();
@@ -373,7 +373,7 @@ class VidocqCheckPomMojoTest {
     private static final String CORE_CODEGEN_PATH = "<path><groupId>io.vidocq.runtime</groupId>"
             + "<artifactId>vidocq-runtime-core-codegen</artifactId><version>0.4.0</version></path>";
 
-    private static final String CASSINI_CODEGEN_PATH = "<path><groupId>io.vidocq.runtime.extensions.jakartaee.core"
+    private static final String CASSINI_CODEGEN_PATH = "<path><groupId>io.vidocq.runtime.extensions.jakartaee"
             + "</groupId><artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>"
             + "<version>0.4.0</version></path>";
 
@@ -432,11 +432,11 @@ class VidocqCheckPomMojoTest {
         Path websocket = jarWithDescriptor(dir, "id = websocket-foy\n");
         Model model = new Model();
         model.setPackaging("jar");
-        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee.web", "vidocq-runtime-foy-websocket-extension",
+        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee", "vidocq-runtime-foy-websocket-extension",
                 "0.4.0"));
         model.setBuild(compilerWith(CORE_CODEGEN_PATH + """
                 <path>
-                    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                     <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
                     <version>0.4.0</version>
                 </path>
@@ -465,7 +465,7 @@ class VidocqCheckPomMojoTest {
 
     private static Dependency cassini() {
         Dependency cassini = new Dependency();
-        cassini.setGroupId("io.vidocq.runtime.extensions.jakartaee.core");
+        cassini.setGroupId("io.vidocq.runtime.extensions.jakartaee");
         cassini.setArtifactId("vidocq-runtime-cassini-rest-extension");
         cassini.setVersion("0.4.0");
         return cassini;
@@ -561,7 +561,7 @@ class VidocqCheckPomMojoTest {
      */
     @Test
     void aDevServiceWithoutItsPiecesIsReported() {
-        Dependency pool = dep("io.vidocq.runtime.extensions.jakartaee.web", "vidocq-runtime-mansart-pool-extension",
+        Dependency pool = dep("io.vidocq.runtime.extensions.jakartaee", "vidocq-runtime-mansart-pool-extension",
                 "0.4.0");
         Plugin plugin = new Plugin();
         plugin.setGroupId("io.vidocq.runtime");

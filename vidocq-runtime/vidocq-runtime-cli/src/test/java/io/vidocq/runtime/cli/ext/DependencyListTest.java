@@ -34,7 +34,7 @@ class DependencyListTest {
         String output = """
                 The following files have been resolved:
                    io.vidocq.runtime:vidocq-runtime-core:jar:0.4.0:compile:/m2/vidocq-runtime-core-0.4.0.jar -- module io.vidocq.runtime.core
-                   io.vidocq.chappe:chappe-http:jar:0.4.0:runtime:/m2/chappe-http-0.4.0.jar
+                   io.vidocq.transport.chappe:chappe-http:jar:0.4.0:runtime:/m2/chappe-http-0.4.0.jar
 
                 """;
 
@@ -43,7 +43,7 @@ class DependencyListTest {
         assertEquals(List.of(
                 new ResolvedArtifact("io.vidocq.runtime", "vidocq-runtime-core", "0.4.0",
                         Path.of("/m2/vidocq-runtime-core-0.4.0.jar")),
-                new ResolvedArtifact("io.vidocq.chappe", "chappe-http", "0.4.0",
+                new ResolvedArtifact("io.vidocq.transport.chappe", "chappe-http", "0.4.0",
                         Path.of("/m2/chappe-http-0.4.0.jar"))), artifacts);
     }
 

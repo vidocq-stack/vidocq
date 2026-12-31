@@ -18,10 +18,10 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** Build-time expression compilation; never required by emitted application classes. */
-module io.vidocq.peano.compiler {
-    requires io.vidocq.peano.core;
-    requires io.vidocq.peano.api;
+module io.vidocq.jakartaee.peano.compiler {
+    requires io.vidocq.jakartaee.peano.core;
+    requires io.vidocq.jakartaee.peano.api;
     requires java.compiler;
-    exports io.vidocq.peano.compiler;
+    exports io.vidocq.jakartaee.peano.compiler;
 }
 

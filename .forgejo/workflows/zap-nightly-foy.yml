@@ -54,7 +54,7 @@ jobs:
           set -uo pipefail
           # Foy and Vauban are Java Modules: the target runs on the module path, never the class path.
           java -p foy-zap-target/target/lib:foy-zap-target/target/classes --add-modules ALL-MODULE-PATH \
-            -m io.vidocq.foy.zap/io.vidocq.foy.zap.ZapTarget 18080 > "$RUNNER_TEMP/target.log" 2>&1 &
+            -m io.vidocq.jakartaee.foy.zap/io.vidocq.jakartaee.foy.zap.ZapTarget 18080 > "$RUNNER_TEMP/target.log" 2>&1 &
           pid=$!
           for _ in $(seq 1 60); do curl -fs -o /dev/null http://127.0.0.1:18080/ && break; sleep 0.5; done
           export ZAP_TARGET=http://127.0.0.1:18080/ ZAP_REPORT_DIR="$RUNNER_TEMP/zap-report"

@@ -77,13 +77,13 @@ class HumboldtIntegrationTest {
                 // scans them in this isolated Arquillian Deployment (the classes
                 // exist on the classpath via Maven deps, but scoping
                 // Arquillian Vidocq requires their explicit presence).
-                .addClass(io.vidocq.humboldt.rest.HumboldtServerRequestFilter.class)
-                .addClass(io.vidocq.humboldt.rest.HumboldtServerResponseFilter.class)
-                .addClass(io.vidocq.humboldt.rest.HumboldtSpanFinalizer.class)
-                .addClass(io.vidocq.humboldt.rest.HumboldtEntityReadInterceptor.class)
-                .addClass(io.vidocq.humboldt.cdi.WithSpanInterceptor.class)
-                .addClass(io.vidocq.humboldt.cdi.SpanBinding.class)
-                .addClass(io.vidocq.humboldt.cdi.HumboldtBuildCompatibleExtension.class);
+                .addClass(io.vidocq.microprofile.humboldt.rest.HumboldtServerRequestFilter.class)
+                .addClass(io.vidocq.microprofile.humboldt.rest.HumboldtServerResponseFilter.class)
+                .addClass(io.vidocq.microprofile.humboldt.rest.HumboldtSpanFinalizer.class)
+                .addClass(io.vidocq.microprofile.humboldt.rest.HumboldtEntityReadInterceptor.class)
+                .addClass(io.vidocq.microprofile.humboldt.cdi.WithSpanInterceptor.class)
+                .addClass(io.vidocq.microprofile.humboldt.cdi.SpanBinding.class)
+                .addClass(io.vidocq.microprofile.humboldt.cdi.HumboldtBuildCompatibleExtension.class);
     }
 
     @BeforeEach

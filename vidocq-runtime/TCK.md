@@ -52,7 +52,7 @@ native SE-Bootstrap).
 ### Official challenges (TCK Process 1.4.1)
 
 Six tests are disabled via the
-`TckChallengeExclusions` (`cassini-tck/src/test/java/io/vidocq/cassini/tck/TckChallengeExclusions.java`
+`TckChallengeExclusions` (`cassini-tck/src/test/java/io/vidocq/jakartaee/cassini/tck/TckChallengeExclusions.java`
 in the Cassini repository) class (JUnit 5 `ExecutionCondition` auto-discovered) with documented
 justification:
 
@@ -70,7 +70,7 @@ justification:
 ### Delivered modules
 
 ```
-vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-core/
+vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee/
 └── vidocq-runtime-cassini-rest-extension/   ← the Cassini implementation
 
 cassini/ (separate repository, in-reactor under the `tck` profile)

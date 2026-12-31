@@ -17,13 +17,13 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.mansart.data.processor {
+module io.vidocq.jakartaee.mansart.data.processor {
     requires java.compiler;
-    requires io.vidocq.mansart.data.dialect.spi;
-    requires io.vidocq.mansart.data.core;
+    requires io.vidocq.jakartaee.mansart.data.dialect.spi;
+    requires io.vidocq.jakartaee.mansart.data.core;
 
-    exports io.vidocq.mansart.data.processor;
+    exports io.vidocq.jakartaee.mansart.data.processor;
 
     provides javax.annotation.processing.Processor
-            with io.vidocq.mansart.data.processor.MansartProcessor;
+            with io.vidocq.jakartaee.mansart.data.processor.MansartProcessor;
 }

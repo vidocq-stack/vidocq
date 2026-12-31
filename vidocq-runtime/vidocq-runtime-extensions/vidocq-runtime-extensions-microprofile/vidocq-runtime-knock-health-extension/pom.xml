@@ -33,12 +33,12 @@
             knock-cdi-vauban contains the BCE that auto-discovers @Liveness/@Readiness/@Startup.
         -->
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-jaxrs</artifactId>
             <version>${knock.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.knock</groupId>
+            <groupId>io.vidocq.microprofile.knock</groupId>
             <artifactId>knock-cdi-vauban</artifactId>
             <version>${knock.version}</version>
         </dependency>
@@ -48,7 +48,7 @@
             used by knock-core to serialize HealthCheckResponse.
         -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <version>${champollion.version}</version>
             <scope>runtime</scope>
@@ -60,7 +60,7 @@
             queries VaubanBeanProvider.getResourceClasses() at startup.
         -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
 
@@ -100,7 +100,7 @@
              requires it transitively for an application's @ConfigProperty. The application declares the
              implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>
@@ -113,7 +113,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -122,7 +122,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -139,7 +139,7 @@
                         runtime SPI no longer makes it readable (Vidocq/vidocq#1175), so the test reads it. @{argLine}
                         keeps the JaCoCo agent of the quality profile (vidocq-parent).
                     -->
-                    <argLine>@{argLine} --add-reads io.vidocq.runtime.extensions.microprofile.knock=io.vidocq.vauban.core</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.runtime.extensions.microprofile.knock=io.vidocq.jakartaee.vauban.core</argLine>
                 </configuration>
             </plugin>
         </plugins>

@@ -58,19 +58,19 @@
         </dependency>
         <!-- The JSP-only application of the fixture (vidocq#232). -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-ibarra-pages-extension</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- The application whose hot reloads must release their layer (vidocq#631): REST and configuration, with
              the codegen bundle of each, a jar on the fixture's annotationProcessorPaths. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
@@ -128,12 +128,12 @@
              BUG-20261117-12): the Servlet extension, and its codegen bundle, a jar on the fixture's
              annotationProcessorPaths. -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
@@ -141,7 +141,7 @@
         <!-- The plugin wires it for the JSP fixture, with the Servlet one: the Pages extension brings both
              (BUG-20261204-76). -->
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-peano-el-extension-codegen</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

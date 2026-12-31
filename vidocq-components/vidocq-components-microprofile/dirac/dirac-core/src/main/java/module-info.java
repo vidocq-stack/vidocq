@@ -32,12 +32,12 @@
  *   <li>{@code BaseMetricsRegistrar} — mandatory JVM metrics (GC, threads, heap, uptime).</li>
  * </ul>
  */
-module io.vidocq.dirac.core {
-    requires transitive io.vidocq.dirac.api;
+module io.vidocq.microprofile.dirac.core {
+    requires transitive io.vidocq.microprofile.dirac.api;
     // BaseMetricsRegistrar reads the JVM MXBeans (GC, threads, heap, uptime) for the BASE registry.
     requires java.management;
     // MetricsConfig reads the mp.metrics.* keys through MicroProfile Config when it is present.
     requires static org.eclipse.microprofile.config;
 
-    exports io.vidocq.dirac.internal to io.vidocq.dirac.cdi.vauban, io.vidocq.dirac.rest;
+    exports io.vidocq.microprofile.dirac.internal to io.vidocq.microprofile.dirac.cdi.vauban, io.vidocq.microprofile.dirac.rest;
 }

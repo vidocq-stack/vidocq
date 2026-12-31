@@ -41,21 +41,21 @@
   `HeisenbergAutoDiscovery` (ServiceLoader bridge to Ravel),
   **§9 / §10 metrics recorders** (`DiracFtMetricsRecorder` + `OtelFtMetricsRecorder`,
   fan-out via `CompositeFtMetricsRecorder` and `MetricsRecorderResolver`).
-- Effective Java modules: `io.vidocq.heisenberg.api`, `io.vidocq.heisenberg.core`,
-  `io.vidocq.heisenberg.cdi.vauban` (note: suffix `.vauban`, not just `.cdi`).
+- Effective Java modules: `io.vidocq.microprofile.heisenberg.api`, `io.vidocq.microprofile.heisenberg.core`,
+  `io.vidocq.microprofile.heisenberg.cdi.vauban` (note: suffix `.vauban`, not just `.cdi`).
 - `heisenberg-core` exports its internal package **as a qualified export**:
-  `exports io.vidocq.heisenberg.internal to io.vidocq.heisenberg.cdi.vauban;` — any
+  `exports io.vidocq.microprofile.heisenberg.internal to io.vidocq.microprofile.heisenberg.cdi.vauban;` — any
   new internal class remains invisible outside `cdi-vauban` without modifying
   `module-info.java`.
 - The BCEs are **CDI 4.1 Build Compatible Extensions**
   (`jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension`) — not
   the old portable `jakarta.enterprise.inject.spi.Extension`. Each one is declared twice:
-  `provides … with io.vidocq.heisenberg.cdi.internal.HeisenbergExtension,
-  io.vidocq.heisenberg.cdi.internal.InterceptorPriorityExtension` in the `cdi-vauban`
+  `provides … with io.vidocq.microprofile.heisenberg.cdi.internal.HeisenbergExtension,
+  io.vidocq.microprofile.heisenberg.cdi.internal.InterceptorPriorityExtension` in the `cdi-vauban`
   module-info (module path) and in `META-INF/services` (class path); `BeanArchiveTest`
   checks that both lists agree.
 - Work that depends on the configuration the application starts with goes in an extension
-  that asks `io.vidocq.vauban.api.ExtensionPhase.isBuildTime()` and does nothing at build
+  that asks `io.vidocq.jakartaee.vauban.api.ExtensionPhase.isBuildTime()` and does nothing at build
   time: Vauban freezes what extensions produce at build and, with Vidocq/vauban#288, runs an
   extension again at start only if it asked. Keep such work out of `HeisenbergExtension`,
   whose result must stay freezable.
@@ -69,7 +69,7 @@
   `CircuitBreakerState` and `BulkheadSemaphore` state through
   `ConcurrentHashMap<StateKey, ...>` where
   `StateKey = (beanClass.getName() + "#" + method.getName() + descriptor)`.
-- The exported SPI is `io.vidocq.heisenberg.api.*`:
+- The exported SPI is `io.vidocq.microprofile.heisenberg.api.*`:
   `FaultToleranceException`, `FtMetricsRecorder` (with `NOOP` and enums
   `RetryResult` / `CBCallResult` / `CBState`).
 
@@ -105,7 +105,7 @@
 - A `@Fallback(fallbackMethod = ...)` in a named application module needs no `opens`: under
   Vauban, `FallbackResolver` takes its private lookup from Vauban's `ModuleLookups`, supplied by
   the generated `_VaubanComponents` of the bean's package (BUG-003). Without it, an
-  `opens <package> to io.vidocq.heisenberg.core` is enough; the core adds the read edge itself.
+  `opens <package> to io.vidocq.microprofile.heisenberg.core` is enough; the core adds the read edge itself.
 - The compilation module-path is built through `maven-dependency-plugin` during the
   `initialize` phase, which copies required JARs into `target/javamodules/`. Any dependency added
   to the module-path must be referenced in that copy step.
@@ -173,7 +173,7 @@ java -jar heisenberg-bench/target/benchmarks.jar
   (the only Fault Tolerance interceptor; base priority 4010, moved by
   `mp.fault.tolerance.interceptor.priority`, the TCK's 3850 included),
   `HeisenbergExtension` (CDI 4.1 BCE `BuildCompatibleExtension` under
-  `io.vidocq.heisenberg.cdi.internal`, which validates annotations at container startup),
+  `io.vidocq.microprofile.heisenberg.cdi.internal`, which validates annotations at container startup),
   `InterceptorPriorityExtension` (BCE that rewrites `@Priority` according to config when the
   container starts; under Vauban it needs the fix of Vauban's BUG-20261113-12, see BUG-019),
   `StateRegistryBean` + `BulkheadStateRegistryBean` (`@ApplicationScoped`),
@@ -279,7 +279,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

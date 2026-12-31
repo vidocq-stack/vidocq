@@ -12,7 +12,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-protobuf-tck</artifactId>
     <!--
         The version of the Champollion reactor, kept in step by hand: this POM has no parent, so the
@@ -33,7 +33,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-protobuf</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -55,7 +55,7 @@
                     <release>25</release>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.champollion</groupId>
+                            <groupId>io.vidocq.jakartaee.champollion</groupId>
                             <artifactId>champollion-protobuf-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -74,7 +74,7 @@
                 <configuration>
                     <archive>
                         <manifest>
-                            <mainClass>io.vidocq.champollion.protobuf.conformance.ConformanceRunner</mainClass>
+                            <mainClass>io.vidocq.jakartaee.champollion.protobuf.conformance.ConformanceRunner</mainClass>
                         </manifest>
                     </archive>
                 </configuration>

@@ -28,7 +28,7 @@ Internal Mansart Data integration tests. **Not a deliverable** — used to valid
 ./mvnw -pl mansart-data-tests -Ppg-it test
 ```
 
-The entities/repositories used by the tests are declared in `src/main/java/io/vidocq/mansart/data/tests/` (`Author`, `Book`, `Article`, and their `*Repository`) — the APT runs on them at module compilation.
+The entities/repositories used by the tests are declared in `src/main/java/io/vidocq/jakartaee/mansart/data/tests/` (`Author`, `Book`, `Article`, and their `*Repository`) — the APT runs on them at module compilation.
 
 ## Current results
 

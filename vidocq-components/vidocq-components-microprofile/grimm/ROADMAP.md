@@ -31,9 +31,9 @@
 ## Module Architecture
 
 ```
-grimm-core              io.vidocq.grimm.core
-  exports io.vidocq.grimm.internal
-          to io.vidocq.grimm.cdi.vauban     (qualified export)
+grimm-core              io.vidocq.microprofile.grimm.core
+  exports io.vidocq.microprofile.grimm.internal
+          to io.vidocq.microprofile.grimm.cdi.vauban     (qualified export)
   requires org.eclipse.microprofile.openapi
   requires jakarta.ws.rs
   requires jakarta.annotation
@@ -43,14 +43,14 @@ grimm-core              io.vidocq.grimm.core
     ModelReaderInvoker, JsonSerializer, YamlSerializer,
     ScanConfig (record), FilterConfig (record), ServerConfig (record)
 
-grimm-cdi-vauban        io.vidocq.grimm.cdi.vauban
-  requires io.vidocq.grimm.core
+grimm-cdi-vauban        io.vidocq.microprofile.grimm.cdi.vauban
+  requires io.vidocq.microprofile.grimm.core
   requires org.eclipse.microprofile.openapi
   requires jakarta.enterprise.cdi
   requires jakarta.ws.rs
   requires jakarta.annotation
   requires org.eclipse.microprofile.config
-  requires io.vidocq.vauban.api
+  requires io.vidocq.jakartaee.vauban.api
   → GrimmExtension (BCE CDI 4.1 BuildCompatibleExtension),
     GrimmModelCache (@ApplicationScoped),
     OpenApiResource (@Path("/openapi") @ApplicationScoped),
@@ -60,10 +60,10 @@ grimm-cdi-vauban        io.vidocq.grimm.cdi.vauban
 grimm-tck               (out-of-reactor — Model 4.0.0)
   → TestNG + Arquillian + Vauban embedded + Cassini/Chappe, official TCK runner
 
-grimm-bench             io.vidocq.grimm.bench
+grimm-bench             io.vidocq.microprofile.grimm.bench
   → JMH benchmarks: scanning throughput, serialization latency vs SmallRye OpenAPI
 
-grimm-examples          io.vidocq.grimm.examples
+grimm-examples          io.vidocq.microprofile.grimm.examples
   → Standalone examples and integrated Vidocq usage
 ```
 
@@ -118,7 +118,7 @@ compilable.
   API; immutable records cannot satisfy it). Use `null` for absent optional fields.
 - `OASFactory` is discovered by the API itself via `ServiceLoader` — declare
   `provides org.eclipse.microprofile.openapi.spi.OASFactoryResolver with
-  io.vidocq.grimm.internal.factory.GrimmOASFactoryResolver` in `module-info.java`.
+  io.vidocq.microprofile.grimm.internal.factory.GrimmOASFactoryResolver` in `module-info.java`.
 
 **Deliverable:** All MP OpenAPI model interfaces implemented; `OASFactory` wired via
 ServiceLoader.
@@ -348,7 +348,7 @@ endpoint, integrated with Vauban (CDI) and Cassini (JAX-RS).
 - [x] `/openapi` endpoint as a plain JAX-RS resource discovered by Cassini — no special adapter
 - [x] M1 completed: all MP OpenAPI model POJOs + `OASFactoryResolver` ServiceLoader wiring
 - [x] Java Modules alignment: use `requires org.eclipse.microprofile.openapi` (real module name in MP OpenAPI 4.1)
-- [x] MP Config API is consumed via `io.vidocq.ravel:ravel-mp-config-api` (repackaged modular API)
+- [x] MP Config API is consumed via `io.vidocq.microprofile.ravel:ravel-mp-config-api` (repackaged modular API)
 - [x] M2 completed: JSON/YAML serialization with round-trip tests
 - [x] M3 completed: StaticFileReader with classpath scanning
 - [x] M4 completed: AnnotationScanner with document-level annotations + ScanConfig filtering

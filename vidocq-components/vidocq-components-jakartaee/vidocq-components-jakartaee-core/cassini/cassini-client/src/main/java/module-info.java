@@ -26,10 +26,10 @@
  * {@code CassiniResponse}, {@code CassiniUriBuilder} and {@code CassiniRuntimeDelegate}
  * from {@code cassini-core} to share request/response serialization.</p>
  */
-module io.vidocq.cassini.client {
-    requires transitive io.vidocq.cassini.api;
+module io.vidocq.jakartaee.cassini.client {
+    requires transitive io.vidocq.jakartaee.cassini.api;
     requires transitive jakarta.ws.rs;
-    requires io.vidocq.cassini.core;
+    requires io.vidocq.jakartaee.cassini.core;
     requires java.net.http;
 
     // Client-side JSON-B entity (de)serialisation (ClientEntityJsonb) — mirrors
@@ -48,7 +48,7 @@ module io.vidocq.cassini.client {
     // via jakarta.ws.rs.client.* interfaces and the `provides` discovery below.
 
     provides jakarta.ws.rs.client.ClientBuilder
-            with io.vidocq.cassini.client.internal.CassiniClientBuilder;
+            with io.vidocq.jakartaee.cassini.client.internal.CassiniClientBuilder;
 
     // Auto-discovery of third-party Features (OTel instrumentation, auth, logging...) that
     // self-register via ServiceLoader. CassiniClientBuilder.build() invokes them on
@@ -63,5 +63,5 @@ module io.vidocq.cassini.client {
     // resolves one of the three providers (chappe, jdk-http or client) from the module path,
     // and all three point to CassiniRuntimeDelegate, so there is no runtime divergence.
     provides jakarta.ws.rs.ext.RuntimeDelegate
-            with io.vidocq.cassini.client.internal.CassiniClientRuntimeDelegate;
+            with io.vidocq.jakartaee.cassini.client.internal.CassiniClientRuntimeDelegate;
 }

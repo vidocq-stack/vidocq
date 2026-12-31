@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.files.StaticFileHandler;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.files.StaticFileHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.essentials.chappe.ListenerOptions;

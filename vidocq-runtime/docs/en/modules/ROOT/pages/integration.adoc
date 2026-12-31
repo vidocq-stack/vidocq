@@ -232,7 +232,7 @@ vidocq doctor --fix
 [source,java]
 ----
 module com.acme.orders {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini
 }
 ----
 

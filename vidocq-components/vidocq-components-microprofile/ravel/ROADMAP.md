@@ -215,7 +215,7 @@ Smallrye Config as the default implementation. Documented in
 | `cassini-examples-vauban/ConfigDemoResourceTest` end-to-end test | ✅ | 2/2 PASS after rebuilding Cassini on corrected Vauban snapshot (VAU-BCE-001) |
 | BCE Vauban test in `ravel-cdi-vauban` (`resolves_config_property_injection_through_bce_pipeline`) | ✅ | Re-enabled after fix VAU-BCE-001. Covers `@Registration` reading `BeanInfo.injectionPoints()`, `@Synthesis` synthesising a `SyntheticBean<String>` (scalar) + `SyntheticBean<Optional<String>>` (parameterised). ravel-cdi-vauban suite: 21/21 PASS, 0 skip |
 | End-to-end bench Cassini + Ravel vs Cassini + Smallrye Config | ⏳ | To be triggered in a dedicated session |
-| `vidocq`: integrate Ravel as MicroProfile Config 3.1 implementation | ✅ | `ravel-cdi-vauban` added to `vidocq-runtime-core`; `requires transitive io.vidocq.ravel.cdi.vauban` in module-info; `RavelConfigPropertyIntegrationTest` 1/1 PASS (String, Integer, Optional<String>) — all vidocq apps can use `@ConfigProperty` without additional dependencies |
+| `vidocq`: integrate Ravel as MicroProfile Config 3.1 implementation | ✅ | `ravel-cdi-vauban` added to `vidocq-runtime-core`; `requires transitive io.vidocq.microprofile.ravel.cdi.vauban` in module-info; `RavelConfigPropertyIntegrationTest` 1/1 PASS (String, Integer, Optional<String>) — all vidocq apps can use `@ConfigProperty` without additional dependencies |
 
 **Deliverable:** complete documentation, discovery artifacts (ServiceLoader +
 Java Modules + `vauban-beans.list`) packaged, Cassini integration operational

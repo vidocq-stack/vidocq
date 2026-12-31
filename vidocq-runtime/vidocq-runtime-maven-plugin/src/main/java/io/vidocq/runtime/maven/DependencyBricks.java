@@ -23,7 +23,7 @@ import io.vidocq.runtime.maven.depgen.AetherArtifactResolver;
 import io.vidocq.runtime.maven.depgen.Brick;
 import io.vidocq.runtime.maven.depgen.CodegenBundles;
 import io.vidocq.runtime.maven.depgen.DependencyCodegenCache;
-import io.vidocq.vauban.maven.modularize.ModularizedJars;
+import io.vidocq.jakartaee.vauban.maven.modularize.ModularizedJars;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
 import org.eclipse.aether.RepositorySystem;

@@ -18,14 +18,14 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 module acme.faulttolerance {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.cassini.api;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
+    requires io.vidocq.jakartaee.cassini.api;
     requires io.vidocq.runtime.extensions.microprofile.heisenberg;
 
     // What the processors generate: Cassini's adapter and routes, Heisenberg's policies, Vauban's components. No
     // package is open.
-    provides io.vidocq.cassini.spi.gen.ResourceAdapter with acme.faulttolerance.PriorityResource$$CassiniAdapter;
-    provides io.vidocq.cassini.spi.gen.RouteProvider with acme.faulttolerance.PriorityResource$$CassiniRoutes;
-    provides io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion with acme.faulttolerance.FlakyService$$HeisenbergPolicies;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with acme.faulttolerance._VaubanComponents;
+    provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter with acme.faulttolerance.PriorityResource$$CassiniAdapter;
+    provides io.vidocq.jakartaee.cassini.spi.gen.RouteProvider with acme.faulttolerance.PriorityResource$$CassiniRoutes;
+    provides io.vidocq.microprofile.heisenberg.spi.gen.FaultToleranceCompanion with acme.faulttolerance.FlakyService$$HeisenbergPolicies;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with acme.faulttolerance._VaubanComponents;
 }

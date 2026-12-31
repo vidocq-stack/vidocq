@@ -25,11 +25,11 @@ module vauban.plugin.it {
     requires jakarta.inject;
     requires jakarta.interceptor;
     requires jakarta.annotation;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
 
     exports vauban.plugin.it.api;
-    exports vauban.plugin.it.beans to io.vidocq.vauban.core;
+    exports vauban.plugin.it.beans to io.vidocq.jakartaee.vauban.core;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with vauban.plugin.it.beans._VaubanComponents;
 }

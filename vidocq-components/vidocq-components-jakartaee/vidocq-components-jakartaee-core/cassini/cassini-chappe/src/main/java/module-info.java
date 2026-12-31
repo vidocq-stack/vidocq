@@ -17,15 +17,15 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.cassini.chappe {
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.cassini.core;  // in the module graph — ServiceLoader CassiniStack.BuilderFactory
-    requires io.vidocq.chappe.api;
+module io.vidocq.jakartaee.cassini.chappe {
+    requires io.vidocq.jakartaee.cassini.api;
+    requires io.vidocq.jakartaee.cassini.core;  // in the module graph — ServiceLoader CassiniStack.BuilderFactory
+    requires io.vidocq.transport.chappe.api;
     requires jakarta.ws.rs;
     requires static jakarta.cdi;
 
-    exports io.vidocq.cassini.chappe;
+    exports io.vidocq.jakartaee.cassini.chappe;
 
     provides jakarta.ws.rs.ext.RuntimeDelegate
-            with io.vidocq.cassini.chappe.ChappeRuntimeDelegate;
+            with io.vidocq.jakartaee.cassini.chappe.ChappeRuntimeDelegate;
 }

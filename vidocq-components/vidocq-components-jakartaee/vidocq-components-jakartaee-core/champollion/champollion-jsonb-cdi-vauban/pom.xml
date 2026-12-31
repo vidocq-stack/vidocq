@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -19,14 +19,14 @@
     </properties>
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb-cdi</artifactId>
             <version>${project.version}</version>
         </dependency>
         <!-- The VaubanComponentProvider service type this module provides. API types only: the container is the
              application's, Vauban under Vidocq. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
         </dependency>
@@ -44,13 +44,13 @@
         </dependency>
         <!-- The container the tests boot, on the module path, to prove the registry needs no reflection. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>
@@ -73,7 +73,7 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.champollion.jsonb.cdi.vauban=io.vidocq.vauban.core
+                        --add-reads io.vidocq.jakartaee.champollion.jsonb.cdi.vauban=io.vidocq.jakartaee.vauban.core
                     </argLine>
                 </configuration>
             </plugin>

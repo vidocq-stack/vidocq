@@ -17,12 +17,12 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.heisenberg.processor {
+module io.vidocq.microprofile.heisenberg.processor {
     requires java.compiler;
     // Transitively brings microprofile.fault.tolerance.api (the six annotations).
-    requires io.vidocq.heisenberg.api;
+    requires io.vidocq.microprofile.heisenberg.api;
 
     // No exports: javac finds the processor through the Processor service.
     provides javax.annotation.processing.Processor
-            with io.vidocq.heisenberg.processor.FaultTolerancePoliciesProcessor;
+            with io.vidocq.microprofile.heisenberg.processor.FaultTolerancePoliciesProcessor;
 }

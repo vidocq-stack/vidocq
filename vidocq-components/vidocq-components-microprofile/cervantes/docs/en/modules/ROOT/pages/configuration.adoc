@@ -78,7 +78,7 @@ mp.jwt.verify.audiences=orders-api
 
 WARNING: *Without a key, MicroProfile JWT is off.* The application starts, no token is read, not even a false one, and every caller is anonymous: a `@RolesAllowed` method answers `401` to everybody, and a method without an annotation answers everybody. [.tag-new]#NEW# The first token that arrives is said once per start, as a warning: `A bearer token was received and ignored, and so is every other one: no verification key is configured, so callers stay anonymous.` On 0.5.0 nothing said so.
 
-TIP: *Use an RSA key of 2048 bits or more.* [.tag-new]#NEW# A shorter key, read from a PEM or from a JWK Set, is still accepted: MicroProfile JWT 2.2 requires 1024-bit RSA keys to work. Each such key is said once, as a warning of the logger `io.vidocq.cervantes.internal.WeakRsaKeys`: `An RSA verification key of 1024 bits was read from a JWK Set. It is accepted, as MicroProfile JWT requires, but a key of 2048 bits or more is recommended.` The message gives the size, never the key. On 0.5.0 nothing said so. An EC key is on P-256, P-384 or P-521.
+TIP: *Use an RSA key of 2048 bits or more.* [.tag-new]#NEW# A shorter key, read from a PEM or from a JWK Set, is still accepted: MicroProfile JWT 2.2 requires 1024-bit RSA keys to work. Each such key is said once, as a warning of the logger `io.vidocq.microprofile.cervantes.internal.WeakRsaKeys`: `An RSA verification key of 1024 bits was read from a JWK Set. It is accepted, as MicroProfile JWT requires, but a key of 2048 bits or more is recommended.` The message gives the size, never the key. On 0.5.0 nothing said so. An EC key is on P-256, P-384 or P-521.
 
 [#location-explained%collapsible]
 .mp.jwt.verify.publickey.location: what can I write here, and when is it read?
@@ -236,7 +236,7 @@ Every key above applies. Cervantes reads them through MicroProfile Config, whate
 | Where Cervantes runs | Where the keys go
 
 | A `main`, or Tomcat
-| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.ravel:ravel-core`.
+| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.microprofile.ravel:ravel-core`.
 
 | Open Liberty
 | The same file in the WAR, with the `mpConfig` feature of the server.
@@ -250,7 +250,7 @@ Except for the two keys of <<token-transport>>, they are read when the applicati
 [#why-401]
 == Why does my token get a 401?
 
-[.tag-new]#NEW# The answer is a `401` with an empty body and the header of RFC 6750, `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`: the reason is not in it, an attacker learns nothing. The log has it, at `DEBUG`, so that clients that send false tokens cannot fill the disk. Turn on the logger `io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter` at `DEBUG` (`FINE` for `java.util.logging`):
+[.tag-new]#NEW# The answer is a `401` with an empty body and the header of RFC 6750, `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`: the reason is not in it, an attacker learns nothing. The log has it, at `DEBUG`, so that clients that send false tokens cannot fill the disk. Turn on the logger `io.vidocq.microprofile.cervantes.jaxrs.JwtAuthenticationFilter` at `DEBUG` (`FINE` for `java.util.logging`):
 
 [source,text]
 ----
@@ -263,8 +263,8 @@ You can also ask the object that checks the tokens, with a resource you add for 
 
 [source,java]
 ----
-import io.vidocq.cervantes.api.JwtValidationException;
-import io.vidocq.cervantes.api.JwtValidator;
+import io.vidocq.microprofile.cervantes.api.JwtValidationException;
+import io.vidocq.microprofile.cervantes.api.JwtValidator;
 
 @ApplicationScoped
 @Path("/dev/token-check")

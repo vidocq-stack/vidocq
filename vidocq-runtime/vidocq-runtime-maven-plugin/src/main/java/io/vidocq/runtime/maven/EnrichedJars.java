@@ -20,10 +20,10 @@
 package io.vidocq.runtime.maven;
 
 import io.vidocq.runtime.maven.depgen.ModuleDescriptorAugmenter;
-import io.vidocq.vauban.maven.enhance.ModuleInfoRewriter;
-import io.vidocq.vauban.maven.enhance.VaubanModuleReferences;
-import io.vidocq.vauban.maven.modularize.ModularizedJars;
-import io.vidocq.vauban.maven.modularize.Modularizer;
+import io.vidocq.jakartaee.vauban.maven.enhance.ModuleInfoRewriter;
+import io.vidocq.jakartaee.vauban.maven.enhance.VaubanModuleReferences;
+import io.vidocq.jakartaee.vauban.maven.modularize.ModularizedJars;
+import io.vidocq.jakartaee.vauban.maven.modularize.Modularizer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -76,7 +76,7 @@ public final class EnrichedJars {
 
     /** Directory under {@code target/} holding the enriched copies, under the original file names. */
     public static final String DIR_NAME = "vidocq-enriched";
-    static final String SERVICE_FILE = "META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider";
+    static final String SERVICE_FILE = "META-INF/services/io.vidocq.jakartaee.vauban.api.VaubanComponentProvider";
     static final String MODULE_INFO = "module-info.class";
     static final String ENRICHED_FROM = "Vidocq-Enriched-From";
     static final String ENRICHED_DIGEST = "Vidocq-Enriched-Digest";
@@ -104,7 +104,7 @@ public final class EnrichedJars {
      *
      * @param bricks      the names of the bricks that processed the jar, sorted; empty for Vauban alone
      * @param brickInputs lines added to the inputs digest, so that a processor change rewrites the copy, e.g.
-     *                    {@code brick Foy io.vidocq.foy:foy-codegen:0.4.0 sha256:<processor classpath>}
+     *                    {@code brick Foy io.vidocq.jakartaee.foy:foy-codegen:0.4.0 sha256:<processor classpath>}
      */
     public record Scanned(Path originalJar, String artifactId, String coordinates, List<String> bricks,
                           List<String> brickInputs, boolean selectedByBrick) {

@@ -30,32 +30,32 @@
  * below. Surefire runs the test on the MODULE PATH because this module-info exists — the
  * class-path test suite cannot see these bugs (opens/exports are not enforced there).</p>
  */
-module io.vidocq.vauban.moduleit {
-    requires io.vidocq.vauban.core;
+module io.vidocq.jakartaee.vauban.moduleit {
+    requires io.vidocq.jakartaee.vauban.core;
     // The session context: a session that holds client proxies moves to another container on the module path
     // (SessionMoveModulePathTest, foy#114).
-    requires io.vidocq.vauban.webcontexts;
+    requires io.vidocq.jakartaee.vauban.webcontexts;
     // StartProbe defines an application layer before it starts a container, as a Vidocq application does (vauban#347).
-    requires io.vidocq.vauban.classloader;
-    requires io.vidocq.vauban.classloader.spi;
+    requires io.vidocq.jakartaee.vauban.classloader;
+    requires io.vidocq.jakartaee.vauban.classloader.spi;
 
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.interceptor;
     requires jakarta.annotation;
 
-    exports io.vidocq.vauban.moduleit;
+    exports io.vidocq.jakartaee.vauban.moduleit;
 
     // Build-time, in-module instantiation + field injection of every bean and interceptor —
-    // the container needs no `opens … to io.vidocq.vauban.core`.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.vauban.moduleit._VaubanComponents,
-                 // io.vidocq.vauban.moduleit.internal is neither exported nor opened.
-                 io.vidocq.vauban.moduleit.internal._VaubanComponents,
+    // the container needs no `opens … to io.vidocq.jakartaee.vauban.core`.
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.vauban.moduleit._VaubanComponents,
+                 // io.vidocq.jakartaee.vauban.moduleit.internal is neither exported nor opened.
+                 io.vidocq.jakartaee.vauban.moduleit.internal._VaubanComponents,
                  // Packages that hold nothing but beans with a private constructor: neither exported nor opened, and
                  // the container builds them through the lookup their provider grants (vauban#694).
-                 io.vidocq.vauban.moduleit.privatector.alone._VaubanComponents,
-                 io.vidocq.vauban.moduleit.privatector.injected._VaubanComponents,
-                 io.vidocq.vauban.moduleit.privatector.nested._VaubanComponents,
-                 io.vidocq.vauban.moduleit.privatector.record._VaubanComponents;
+                 io.vidocq.jakartaee.vauban.moduleit.privatector.alone._VaubanComponents,
+                 io.vidocq.jakartaee.vauban.moduleit.privatector.injected._VaubanComponents,
+                 io.vidocq.jakartaee.vauban.moduleit.privatector.nested._VaubanComponents,
+                 io.vidocq.jakartaee.vauban.moduleit.privatector.record._VaubanComponents;
 }

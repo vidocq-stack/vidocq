@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.weaver.ProxyLinkWeaver;
+import io.vidocq.jakartaee.vauban.weaver.ProxyLinkWeaver;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -57,7 +57,7 @@ class StagedProxiesTest {
     private static final String GADGET = "acme.gadget.Gadget";
     private static final String PROXY_ENTRY = "acme/gadget/Gadget_ClientProxy.class";
     private static final String PLACED_ENTRY = "META-INF/vauban/placed/" + PROXY_ENTRY;
-    private static final String PROVIDER_SERVICE = "io.vidocq.vauban.api.VaubanComponentProvider";
+    private static final String PROVIDER_SERVICE = "io.vidocq.jakartaee.vauban.api.VaubanComponentProvider";
     private static final String VERSIONED = "META-INF/versions/";
 
     /** A class a proxy outside its package cannot serve: a package-private member a subclass may override. */
@@ -419,7 +419,7 @@ class StagedProxiesTest {
     private static void assertMarker(Class<?> type) {
         var markers = Stream.of(type.getDeclaredConstructors())
                 .filter(constructor -> constructor.getParameterCount() == 1
-                        && constructor.getParameterTypes()[0] == io.vidocq.vauban.api.ProxyLink.class).toList();
+                        && constructor.getParameterTypes()[0] == io.vidocq.jakartaee.vauban.api.ProxyLink.class).toList();
         assertEquals(1, markers.size(), () -> type + " has no (ProxyLink) constructor");
         assertTrue(java.lang.reflect.Modifier.isProtected(markers.getFirst().getModifiers()), type::toString);
         assertTrue(markers.getFirst().isSynthetic(), type::toString);
@@ -448,7 +448,7 @@ class StagedProxiesTest {
         assertEquals(List.of("acme.gadget._VaubanComponents"), descriptor.provides().stream()
                 .filter(provides -> provides.service().equals(PROVIDER_SERVICE))
                 .flatMap(provides -> provides.providers().stream()).toList());
-        assertTrue(descriptor.requires().stream().anyMatch(r -> r.name().equals("io.vidocq.vauban.api")),
+        assertTrue(descriptor.requires().stream().anyMatch(r -> r.name().equals("io.vidocq.jakartaee.vauban.api")),
                 () -> "the module reads Vauban's API: " + descriptor.requires());
     }
 

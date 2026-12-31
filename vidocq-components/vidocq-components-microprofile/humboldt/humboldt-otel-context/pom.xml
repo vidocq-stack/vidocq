@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -87,17 +87,17 @@
                                 io.opentelemetry.common.ServiceLoaderComponentLoader, which replaces the
                                 upstream class of the same name (the default ComponentLoader, which must add
                                 the `uses` of a service before loading it on the module path —
-                                BUG-20261004-04), and io.vidocq.humboldt.otel.context.layer, which extends the
+                                BUG-20261004-04), and io.vidocq.microprofile.humboldt.otel.context.layer, which extends the
                                 qualified exports to a child module layer (BUG-20261004-03). The .java
                                 patterns cover the shaded sources jar.
                             -->
                             <filters>
                                 <filter>
-                                    <artifact>io.vidocq.humboldt:humboldt-otel-context</artifact>
+                                    <artifact>io.vidocq.microprofile.humboldt:humboldt-otel-context</artifact>
                                     <includes>
                                         <include>io/opentelemetry/common/ServiceLoaderComponentLoader.class</include>
                                         <include>io/opentelemetry/common/ServiceLoaderComponentLoader.java</include>
-                                        <include>io/vidocq/humboldt/otel/context/layer/**</include>
+                                        <include>io/vidocq/microprofile/humboldt/otel/context/layer/**</include>
                                     </includes>
                                 </filter>
                                 <filter>

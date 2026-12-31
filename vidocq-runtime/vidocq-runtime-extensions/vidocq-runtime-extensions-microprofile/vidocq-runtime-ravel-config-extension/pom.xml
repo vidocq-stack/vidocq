@@ -33,7 +33,7 @@
              declare it explicitly in case Maven 4 transitivity is not enough
              for the compiler's Java Modules resolution. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 
@@ -41,7 +41,7 @@
              repackaged org.eclipse.microprofile.config spec module. Carries the
              BCE ConfigCdiExtension that wires @ConfigProperty in user beans. -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-cdi-vauban</artifactId>
         </dependency>
 
@@ -81,7 +81,7 @@
                     <!-- Vauban needs reflective access to the test package for
                          @ConfigProperty injection points in beans. -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-opens io.vidocq.runtime.extensions.microprofile.ravel/io.vidocq.runtime.extensions.microprofile.ravel=io.vidocq.vauban.core</argLine>
+                    <argLine>@{argLine} --add-opens io.vidocq.runtime.extensions.microprofile.ravel/io.vidocq.runtime.extensions.microprofile.ravel=io.vidocq.jakartaee.vauban.core</argLine>
                 </configuration>
             </plugin>
         </plugins>

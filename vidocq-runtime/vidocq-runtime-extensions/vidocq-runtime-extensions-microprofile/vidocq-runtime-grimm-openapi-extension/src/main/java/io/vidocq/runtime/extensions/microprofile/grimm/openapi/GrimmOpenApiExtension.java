@@ -19,12 +19,12 @@
  */
 package io.vidocq.runtime.extensions.microprofile.grimm.openapi;
 
-import io.vidocq.chappe.api.Body;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.grimm.cdi.GrimmModelCache;
-import io.vidocq.grimm.cdi.OpenApiResource;
+import io.vidocq.transport.chappe.api.Body;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.StatusCode;
+import io.vidocq.microprofile.grimm.cdi.GrimmModelCache;
+import io.vidocq.microprofile.grimm.cdi.OpenApiResource;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;
@@ -50,7 +50,7 @@ import java.util.function.Function;
  *
  * <p>The OpenAPI model is assembled at startup by grimm-cdi-vauban's CDI BuildCompatibleExtension and
  * cached in {@code GrimmModelCache}. This extension looks up grimm's {@link OpenApiResource} bean and
- * renders it through a thin Chappe {@link io.vidocq.chappe.api.Handler}, so the document is served on
+ * renders it through a thin Chappe {@link io.vidocq.transport.chappe.api.Handler}, so the document is served on
  * the same Chappe engine (and origin) as the Swagger UI from
  * {@code vidocq-runtime-grimm-openapi-ui-extension} — no CORS involved.</p>
  *
@@ -65,7 +65,7 @@ import java.util.function.Function;
  * <p>This only mounts {@code /openapi} when grimm is actually active in the container, i.e. when
  * {@code grimm-cdi-vauban} is a functional vauban bean archive (ships a vauban bean index and
  * registers its CDI {@code BuildCompatibleExtension}, like {@code knock-cdi-vauban} does). As long
- * as grimm-cdi-vauban ships without that wiring, {@link io.vidocq.grimm.cdi.GrimmModelCache} is not
+ * as grimm-cdi-vauban ships without that wiring, {@link io.vidocq.microprofile.grimm.cdi.GrimmModelCache} is not
  * a resolvable bean and the endpoint is skipped (a warning is logged). Enabling it is a grimm-side
  * packaging fix (vauban-processor + {@code META-INF/beans.xml} + BCE service file).</p>
  *

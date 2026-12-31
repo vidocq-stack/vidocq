@@ -33,9 +33,9 @@ rest          REST (Cassini) | 0 ms
   mount vidocq.rest  listener default, prefix /, 4 routes
   resources          dev.langchain4j.cdi.mcp.server.transport.McpEndpoint
   request filters    dev.langchain4j.cdi.mcp.server.transport.McpListenRoutingFilter,
-                     io.vidocq.cassini.cdi.vauban.VaubanRequestScopeFilter
+                     io.vidocq.jakartaee.cassini.cdi.vauban.VaubanRequestScopeFilter
   response filters   dev.langchain4j.cdi.mcp.server.transport.McpSseStreamHeadersFilter,
-                     io.vidocq.cassini.cdi.vauban.VaubanRequestScopeFilter
+                     io.vidocq.jakartaee.cassini.cdi.vauban.VaubanRequestScopeFilter
   exception mappers  dev.langchain4j.cdi.mcp.server.transport.McpExceptionMapper
 ----
 

@@ -8,7 +8,7 @@ Use case: minimal embedded JAX-RS application (CLI tool, microservice, lightweig
 
 ```bash
 mvn -pl cassini-examples/cassini-examples-jdkhttp \
-    exec:java -Dexec.mainClass=io.vidocq.cassini.examples.jdkhttp.Main
+    exec:java -Dexec.mainClass=io.vidocq.jakartaee.cassini.examples.jdkhttp.Main
 ```
 
 or `Main.java` from IntelliJ. The server starts on `http://localhost:8080`.

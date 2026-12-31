@@ -246,7 +246,7 @@
                 <!-- vauban:modularize, which a vidocq:jlink image of a library without a module-info needs: an
                      application declares groupId and artifactId only, and gets the Vauban the runtime runs on. -->
                 <plugin>
-                    <groupId>io.vidocq.vauban</groupId>
+                    <groupId>io.vidocq.jakartaee.vauban</groupId>
                     <artifactId>vauban-maven-plugin</artifactId>
                     <version>${vauban.version}</version>
                 </plugin>

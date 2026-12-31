@@ -21,7 +21,7 @@ A class the expressions read, `src/main/java/com/acme/rules/Order.java`. From `@
 ----
 package com.acme.rules;
 
-import io.vidocq.peano.annotation.ELAccessible;
+import io.vidocq.jakartaee.peano.annotation.ELAccessible;
 
 @ELAccessible
 public record Order(String item, int quantity) {
@@ -101,13 +101,13 @@ A single, complete `pom.xml`:
     <dependencies>
         <!-- The engine; brings the Jakarta Expression Language API -->
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-core</artifactId>
             <version>{project-version}</version>
         </dependency>
         <!-- The @ELAccessible annotation, and the API of the code it generates -->
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-api</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -122,7 +122,7 @@ A single, complete `pom.xml`:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.peano</groupId>
+                            <groupId>io.vidocq.jakartaee.peano</groupId>
                             <artifactId>peano-processor</artifactId>
                             <version>{project-version}</version>
                         </path>
@@ -163,8 +163,8 @@ The annotation, its processor and `peano-api` are optional: without them, the ex
 ----
 module com.example.rules {
     requires jakarta.el;
-    requires io.vidocq.peano.api;
-    provides io.vidocq.peano.spi.AccessorProvider
+    requires io.vidocq.jakartaee.peano.api;
+    provides io.vidocq.jakartaee.peano.spi.AccessorProvider
         with com.example.rules.Order__PeanoAccessors;
 }
 ----
@@ -175,7 +175,7 @@ module com.example.rules {
 ----
 package com.example.rules;
 
-import io.vidocq.peano.annotation.ELAccessible;
+import io.vidocq.jakartaee.peano.annotation.ELAccessible;
 
 @ELAccessible
 public record Order(String item, int quantity, double price) {
@@ -356,8 +356,8 @@ its public AccessorProvider implementation through its own Java module:
 [source,java]
 ----
 module com.example.app {
-    requires io.vidocq.peano.api;
-    provides io.vidocq.peano.spi.AccessorProvider with com.example.model.ApplicationTables;
+    requires io.vidocq.jakartaee.peano.api;
+    provides io.vidocq.jakartaee.peano.spi.AccessorProvider with com.example.model.ApplicationTables;
 }
 ----
 
@@ -377,7 +377,7 @@ The processor generates property tables using this contract.
 ----
 package com.example.model;
 
-@io.vidocq.peano.annotation.ELAccessible
+@io.vidocq.jakartaee.peano.annotation.ELAccessible
 public class Order {
     private int quantity;
     public int getQuantity() { return quantity; }
@@ -399,8 +399,8 @@ not inferred.
 [source,java]
 ----
 module com.example.app {
-    requires io.vidocq.peano.api;
-    provides io.vidocq.peano.spi.AccessorProvider
+    requires io.vidocq.jakartaee.peano.api;
+    provides io.vidocq.jakartaee.peano.spi.AccessorProvider
         with com.example.model.Order__PeanoAccessors;
 }
 ----
@@ -421,7 +421,7 @@ To select unannotated owned types, pass
 Names produced by another annotation processor can resolve in later processing rounds.
 Each generated provider has a matching registration fragment under
 META-INF/peano/accessor-providers in the class output directory.
-The providers are also listed in `META-INF/services/io.vidocq.peano.spi.AccessorProvider`,
+The providers are also listed in `META-INF/services/io.vidocq.jakartaee.peano.spi.AccessorProvider`,
 so a container that turns an application module's services files into `provides` directives, such as
 the Vidocq application layer, or the class path, finds them when no build step merged the fragments
 (an IDE build). An incremental build keeps the providers whose class is still in the output.

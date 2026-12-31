@@ -249,8 +249,8 @@ class ModuleInfoRequirementsTest {
 
     @Test
     void requirementRendersQualifiedOpensDirective() {
-        assertEquals("opens io.app to io.vidocq.vauban.core;",
-                Requirement.opensTo("io.app", Set.of("io.vidocq.vauban.core"), "x").directive());
+        assertEquals("opens io.app to io.vidocq.jakartaee.vauban.core;",
+                Requirement.opensTo("io.app", Set.of("io.vidocq.jakartaee.vauban.core"), "x").directive());
     }
 
     // --- harness ---

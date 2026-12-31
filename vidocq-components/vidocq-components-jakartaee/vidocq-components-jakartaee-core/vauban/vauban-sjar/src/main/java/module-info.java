@@ -17,12 +17,12 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.vauban.sjar {
-    requires io.vidocq.vauban.classloader.spi;
+module io.vidocq.jakartaee.vauban.sjar {
+    requires io.vidocq.jakartaee.vauban.classloader.spi;
 
-    exports io.vidocq.vauban.sjar;
-    exports io.vidocq.vauban.sjar.cli;
+    exports io.vidocq.jakartaee.vauban.sjar;
+    exports io.vidocq.jakartaee.vauban.sjar.cli;
 
-    provides io.vidocq.vauban.classloader.spi.ByteSourcePlugin
-            with io.vidocq.vauban.sjar.SjarPlugin;
+    provides io.vidocq.jakartaee.vauban.classloader.spi.ByteSourcePlugin
+            with io.vidocq.jakartaee.vauban.sjar.SjarPlugin;
 }

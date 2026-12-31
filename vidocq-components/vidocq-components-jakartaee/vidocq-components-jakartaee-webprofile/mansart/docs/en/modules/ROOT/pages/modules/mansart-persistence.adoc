@@ -4,7 +4,7 @@
 Persistence and the provisional Validation provider moved to
 xref:noether::index.adoc[Noether], a component of its own, on 2026-10-11.
 
-Their coordinates and packages now use `io.vidocq.noether`, with artifacts
+Their coordinates and packages now use `io.vidocq.jakartaee.noether`, with artifacts
 `noether-jpa-*` and `noether-validation-*`.
 See xref:noether::migration.adoc[migration instructions] and
 xref:noether::usage.adoc[the detailed Persistence guide].

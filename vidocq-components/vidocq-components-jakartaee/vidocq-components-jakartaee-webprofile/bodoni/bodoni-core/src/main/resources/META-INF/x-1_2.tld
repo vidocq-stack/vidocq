@@ -9,13 +9,13 @@
   <short-name>x</short-name>
   <uri>http://java.sun.com/jsp/jstl/xml</uri>
   <validator>
-    <validator-class>io.vidocq.bodoni.core.tags.xml.XmlTagLibraryValidator</validator-class>
+    <validator-class>io.vidocq.jakartaee.bodoni.core.tags.xml.XmlTagLibraryValidator</validator-class>
   </validator>
 
   <tag>
     <description>Parses an XML document and saves the resulting object in a scoped variable.</description>
     <name>parse</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.ParseTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.ParseTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Source XML document to be parsed: a String or a Reader.</description>
@@ -78,7 +78,7 @@
   <tag>
     <description>Evaluates an XPath expression and outputs the result to the current JspWriter.</description>
     <name>out</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.OutTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.OutTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>XPath expression to be evaluated.</description>
@@ -99,7 +99,7 @@
   <tag>
     <description>Evaluates an XPath expression and stores the result into a scoped variable.</description>
     <name>set</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.SetTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.SetTag</tag-class>
     <body-content>empty</body-content>
     <attribute>
       <description>XPath expression to be evaluated.</description>
@@ -127,7 +127,7 @@
   <tag>
     <description>Evaluates its body content if the XPath test expression evaluates to true.</description>
     <name>if</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.IfTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.IfTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The XPath test condition.</description>
@@ -155,14 +155,14 @@
   <tag>
     <description>Provides the context for mutually exclusive conditional operations, marked by when and otherwise.</description>
     <name>choose</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.ChooseTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.ChooseTag</tag-class>
     <body-content>JSP</body-content>
   </tag>
 
   <tag>
     <description>Represents an alternative within a choose action; evaluates its body content if the XPath test is the first to be true.</description>
     <name>when</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.WhenTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.WhenTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>The XPath test condition.</description>
@@ -176,14 +176,14 @@
   <tag>
     <description>Represents the last alternative within a choose action.</description>
     <name>otherwise</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.OtherwiseTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.OtherwiseTag</tag-class>
     <body-content>JSP</body-content>
   </tag>
 
   <tag>
     <description>Evaluates an XPath expression and repeats its body content over the resulting nodes.</description>
     <name>forEach</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.ForEachTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.ForEachTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>XPath expression to be evaluated.</description>
@@ -232,7 +232,7 @@
   <tag>
     <description>Applies an XSLT stylesheet transformation to an XML document.</description>
     <name>transform</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.TransformTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.TransformTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Source XML document to be transformed.</description>
@@ -302,7 +302,7 @@
   <tag>
     <description>Sets a transformation parameter; nested in transform.</description>
     <name>param</name>
-    <tag-class>io.vidocq.bodoni.core.tags.xml.ParamTag</tag-class>
+    <tag-class>io.vidocq.jakartaee.bodoni.core.tags.xml.ParamTag</tag-class>
     <body-content>JSP</body-content>
     <attribute>
       <description>Name of the transformation parameter.</description>

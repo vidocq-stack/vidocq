@@ -84,10 +84,10 @@ connects the auth filter (jaxrs) to the CDI producer (cdi-vauban) without direct
   (`--add-reads`/`--add-exports`/`--add-opens`) stays test-only in the module's `pom.xml`, with a
   comment (see `cervantes-jaxrs`, `cervantes-cdi-vauban`). The former `src/main/module-info/`
   late-compile workaround is gone: it hid a missing `requires jakarta.json` (CERV-006).
-- **Packages**: `io.vidocq.cervantes.api.*` = stable public SPI;
-  `io.vidocq.cervantes.internal.*` = internal code; `io.vidocq.cervantes.cdi.*` = CDI integration;
-  `io.vidocq.cervantes.jaxrs.*` = JAX-RS integration.
-- **Maven groupId**: `io.vidocq.cervantes`. Version: `0.4.0-SNAPSHOT` — the global dev version (parent `io.vidocq:vidocq-parent:0.4.0-SNAPSHOT`).
+- **Packages**: `io.vidocq.microprofile.cervantes.api.*` = stable public SPI;
+  `io.vidocq.microprofile.cervantes.internal.*` = internal code; `io.vidocq.microprofile.cervantes.cdi.*` = CDI integration;
+  `io.vidocq.microprofile.cervantes.jaxrs.*` = JAX-RS integration.
+- **Maven groupId**: `io.vidocq.microprofile.cervantes`. Version: `0.4.0-SNAPSHOT` — the global dev version (parent `io.vidocq:vidocq-parent:0.4.0-SNAPSHOT`).
 - **Immutable records** for configs (JwtConfig, claims), **sealed interfaces** for validation results.
 - **Language** — commit messages, Javadoc, and all `.md` file content must be written in **English**.
 
@@ -110,10 +110,10 @@ connects the auth filter (jaxrs) to the CDI producer (cdi-vauban) without direct
 
 ```
 org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2.1 (repackaged via cervantes-mp-jwt-api)
-jakarta.json (via io.vidocq.champollion:champollion-api)
+jakarta.json (via io.vidocq.jakartaee.champollion:champollion-api)
 jakarta.enterprise:jakarta.enterprise.cdi-api:4.1            (provided, cdi-vauban)
-jakarta.ws.rs (via io.vidocq.cassini:cassini-api)            (provided, jaxrs)
-io.vidocq.ravel:ravel-mp-config-api                          (config)
+jakarta.ws.rs (via io.vidocq.jakartaee.cassini:cassini-api)            (provided, jaxrs)
+io.vidocq.microprofile.ravel:ravel-mp-config-api                          (config)
 org.junit:junit-bom                                          (test)
 ```
 
@@ -200,7 +200,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

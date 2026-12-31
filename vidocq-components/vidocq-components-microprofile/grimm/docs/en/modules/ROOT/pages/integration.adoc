@@ -127,7 +127,7 @@ public class PetResource {
 
 One artifact does the work everywhere: `grimm-cdi-vauban` builds the document and serves `/openapi`, on any CDI 4 container whatever its name says. It brings the MicroProfile OpenAPI API, and leaves CDI, Jakarta REST and MicroProfile Config to the stack.
 
-IMPORTANT: Grimm needs a MicroProfile Config implementation. Without one, `/openapi` answers `500`. Open Liberty and Quarkus have theirs; elsewhere add `io.vidocq.ravel:ravel-core`, as below.
+IMPORTANT: Grimm needs a MicroProfile Config implementation. Without one, `/openapi` answers `500`. Open Liberty and Quarkus have theirs; elsewhere add `io.vidocq.microprofile.ravel:ravel-core`, as below.
 
 [#processor]
 === The processor, recommended everywhere
@@ -143,7 +143,7 @@ IMPORTANT: Grimm needs a MicroProfile Config implementation. Without one, `/open
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.grimm</groupId>
+                <groupId>io.vidocq.microprofile.grimm</groupId>
                 <artifactId>grimm-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -160,27 +160,27 @@ Cassini serves the resources, Weld runs the beans:
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.grimm</groupId>
+    <groupId>io.vidocq.microprofile.grimm</groupId>
     <artifactId>grimm-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.ravel</groupId>
+    <groupId>io.vidocq.microprofile.ravel</groupId>
     <artifactId>ravel-core</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-chappe</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -191,7 +191,7 @@ Cassini serves the resources, Weld runs the beans:
 </dependency>
 ----
 
-Add `io.vidocq.cassini:cassini-processor` next to <<processor,`grimm-processor`>>, add a `META-INF/beans.xml`, and start the container before Cassini:
+Add `io.vidocq.jakartaee.cassini:cassini-processor` next to <<processor,`grimm-processor`>>, add a `META-INF/beans.xml`, and start the container before Cassini:
 
 [source,java]
 ----
@@ -229,27 +229,27 @@ Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.grimm</groupId>
+        <groupId>io.vidocq.microprofile.grimm</groupId>
         <artifactId>grimm-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-core</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-servlet</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-jsonb</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -268,7 +268,7 @@ Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
 </dependencies>
 ----
 
-Add `io.vidocq.cassini:cassini-processor` next to <<processor,`grimm-processor`>>, a `WEB-INF/beans.xml`, and an empty application class, which gives the address:
+Add `io.vidocq.jakartaee.cassini:cassini-processor` next to <<processor,`grimm-processor`>>, a `WEB-INF/beans.xml`, and an empty application class, which gives the address:
 
 [source,java]
 ----
@@ -308,7 +308,7 @@ Liberty has CDI, REST, JSON and MicroProfile Config: the WAR holds your resource
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.grimm</groupId>
+        <groupId>io.vidocq.microprofile.grimm</groupId>
         <artifactId>grimm-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -373,7 +373,7 @@ Grimm runs on the REST layer of Quarkus. Take `quarkus-rest-jackson`, and *not* 
     <artifactId>quarkus-rest-jackson</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.grimm</groupId>
+    <groupId>io.vidocq.microprofile.grimm</groupId>
     <artifactId>grimm-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -383,7 +383,7 @@ Quarkus looks for beans in the jars it indexes. Name Grimm's in `application.pro
 
 [source,properties]
 ----
-quarkus.index-dependency.grimm-cdi.group-id=io.vidocq.grimm
+quarkus.index-dependency.grimm-cdi.group-id=io.vidocq.microprofile.grimm
 quarkus.index-dependency.grimm-cdi.artifact-id=grimm-cdi-vauban
 
 mp.openapi.servers=https://api.example.com

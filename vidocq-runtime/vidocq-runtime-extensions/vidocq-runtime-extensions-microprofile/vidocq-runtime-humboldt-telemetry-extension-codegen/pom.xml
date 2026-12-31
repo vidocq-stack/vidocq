@@ -33,7 +33,7 @@
              registers no synthetic bean, so running it at build and again at start gives nothing twice
              (BUG-20261030-27). -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-cdi</artifactId>
             <version>${humboldt.version}</version>
         </dependency>

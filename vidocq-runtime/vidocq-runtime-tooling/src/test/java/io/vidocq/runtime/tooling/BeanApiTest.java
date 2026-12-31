@@ -53,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class BeanApiTest {
 
-    private static final String API = "io.vidocq.vauban.api";
+    private static final String API = "io.vidocq.jakartaee.vauban.api";
     private static final Pattern MODULE = Pattern.compile("\\bmodule\\s+([\\w.]+)\\s*\\{");
     private static final Pattern TRANSITIVE = Pattern.compile("\\brequires\\s+transitive\\s+(?:static\\s+)?([\\w.]+)");
     private static final Set<String> SKIPPED = Set.of("target", "node_modules", ".git", "test");
@@ -87,7 +87,7 @@ class BeanApiTest {
     void aProjectWithoutExtensionReadsTheApiOfItsBeans(@TempDir Path dir) throws IOException {
         assertEquals("""
                 module com.acme.demo {
-                    requires io.vidocq.vauban.api;
+                    requires io.vidocq.jakartaee.vauban.api;
                 }
                 """, create(dir, false));
     }
@@ -98,7 +98,7 @@ class BeanApiTest {
     void aProjectWhoseExtensionsDoNotGiveTheApiReadsItToo(String extension, @TempDir Path dir) throws IOException {
         String source = create(dir, false, extension);
 
-        assertTrue(source.startsWith("module com.acme.demo {\n    requires io.vidocq.vauban.api;\n"), source);
+        assertTrue(source.startsWith("module com.acme.demo {\n    requires io.vidocq.jakartaee.vauban.api;\n"), source);
     }
 
     @Test
@@ -126,7 +126,7 @@ class BeanApiTest {
         // The project declares no MicroProfile Config implementation, and the fix adds Ravel's (#925).
         String ravel = directives.contains("ravel") ? ""
                 : "    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel\n";
-        assertEquals("module com.acme.demo {\n" + directives + ravel + "    requires io.vidocq.vauban.api; // vidocq:beans\n}\n",
+        assertEquals("module com.acme.demo {\n" + directives + ravel + "    requires io.vidocq.jakartaee.vauban.api; // vidocq:beans\n}\n",
                 Files.readString(moduleInfo(dir)));
         assertEquals(Diagnostic.Status.OK, directives(dir).status());
     }
@@ -135,8 +135,8 @@ class BeanApiTest {
     @Test
     void aModuleThatMayReadTheApiThroughAnotherIsLeftAlone() {
         assertFalse(BeanApi.unread("module a {\n    requires com.acme.library;\n}\n"));
-        assertFalse(BeanApi.unread("module a { requires static transitive io.vidocq.vauban.api; }"));
-        assertTrue(BeanApi.unread("module a {\n    // requires io.vidocq.vauban.api;\n    requires java.sql;\n}\n"));
+        assertFalse(BeanApi.unread("module a { requires static transitive io.vidocq.jakartaee.vauban.api; }"));
+        assertTrue(BeanApi.unread("module a {\n    // requires io.vidocq.jakartaee.vauban.api;\n    requires java.sql;\n}\n"));
     }
 
     /** {@link BeanApi#GIVEN_BY}, from what the modules of the reactor re-export. */

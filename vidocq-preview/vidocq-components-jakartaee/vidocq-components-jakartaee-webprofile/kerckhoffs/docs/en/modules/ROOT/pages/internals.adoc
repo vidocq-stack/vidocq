@@ -13,25 +13,25 @@ model.
 |===
 | Module | Requires | Exports
 
-| `io.vidocq.kerckhoffs.core`
+| `io.vidocq.jakartaee.kerckhoffs.core`
 | `transitive jakarta.security`, `jakarta.el`
 | Nothing to everybody. Its `internal.*` packages are exported to the Kerckhoffs modules that instantiate them only: `identitystore` to `cdi`; `mechanism` to `authentication`, `cdi` and `foy`; `expression` to `cdi` and `foy`; `context` to `foy`. `internal.openid` is not exported.
 
-| `io.vidocq.kerckhoffs.cdi`
+| `io.vidocq.jakartaee.kerckhoffs.cdi`
 | `core`; `static` `jakarta.cdi`, `jakarta.inject`, `jakarta.interceptor`, `jakarta.annotation`
-| `io.vidocq.kerckhoffs.cdi`, for the container that instantiates its creators, interceptors and start check. Provides `BuildCompatibleExtension` with `KerckhoffsExtension`.
+| `io.vidocq.jakartaee.kerckhoffs.cdi`, for the container that instantiates its creators, interceptors and start check. Provides `BuildCompatibleExtension` with `KerckhoffsExtension`.
 
-| `io.vidocq.kerckhoffs.authentication`
+| `io.vidocq.jakartaee.kerckhoffs.authentication`
 | `transitive jakarta.security.auth.message`, `jakarta.servlet`
-| `io.vidocq.kerckhoffs.authentication` (`ServletContainerProfile`).
+| `io.vidocq.jakartaee.kerckhoffs.authentication` (`ServletContainerProfile`).
 
-| `io.vidocq.kerckhoffs.authorization`
+| `io.vidocq.jakartaee.kerckhoffs.authorization`
 | `transitive jakarta.security.jacc`
-| `io.vidocq.kerckhoffs.authorization` (the policy factory, the default policy, the principals).
+| `io.vidocq.jakartaee.kerckhoffs.authorization` (the policy factory, the default policy, the principals).
 
-| `io.vidocq.kerckhoffs.foy`
-| `core`, `authentication`, `authorization`, `io.vidocq.foy.api`, `jakarta.servlet`; `static` `jakarta.cdi`, `jakarta.inject`
-| `io.vidocq.kerckhoffs.foy`. Provides `BuildCompatibleExtension` with `FoySecurityContextExtension`.
+| `io.vidocq.jakartaee.kerckhoffs.foy`
+| `core`, `authentication`, `authorization`, `io.vidocq.jakartaee.foy.api`, `jakarta.servlet`; `static` `jakarta.cdi`, `jakarta.inject`
+| `io.vidocq.jakartaee.kerckhoffs.foy`. Provides `BuildCompatibleExtension` with `FoySecurityContextExtension`.
 |===
 
 No module `opens` a package. Each `provides` of a module is also listed in its `META-INF/services`, so the two

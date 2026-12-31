@@ -21,10 +21,10 @@
 module io.vidocq.runtime.it.txobservers {
     requires java.sql;
 
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.noether.persistence;
     requires io.vidocq.runtime.extensions.microprofile.ravel;
 }

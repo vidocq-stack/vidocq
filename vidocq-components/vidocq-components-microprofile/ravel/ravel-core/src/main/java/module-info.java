@@ -22,15 +22,15 @@
  * without CDI or a container. Sources, converters, and resolver are provided
  * via ServiceLoader.
  */
-module io.vidocq.ravel.core {
-    requires transitive io.vidocq.ravel.api;
+module io.vidocq.microprofile.ravel.core {
+    requires transitive io.vidocq.microprofile.ravel.api;
 
     provides org.eclipse.microprofile.config.spi.ConfigProviderResolver
-            with io.vidocq.ravel.internal.RavelConfigProviderResolver;
+            with io.vidocq.microprofile.ravel.internal.RavelConfigProviderResolver;
 
     uses org.eclipse.microprofile.config.spi.ConfigSource;
     uses org.eclipse.microprofile.config.spi.ConfigSourceProvider;
     uses org.eclipse.microprofile.config.spi.Converter;
     // Implicit converters generated at build for the application's types (Ravel's processor).
-    uses io.vidocq.ravel.spi.GeneratedConverters;
+    uses io.vidocq.microprofile.ravel.spi.GeneratedConverters;
 }

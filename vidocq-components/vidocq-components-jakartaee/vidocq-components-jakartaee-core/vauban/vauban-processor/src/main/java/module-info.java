@@ -17,24 +17,24 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.vauban.processor {
-    requires io.vidocq.vauban.core;
-    requires io.vidocq.vauban.indexer;
-    requires io.vidocq.vauban.weaver;
+module io.vidocq.jakartaee.vauban.processor {
+    requires io.vidocq.jakartaee.vauban.core;
+    requires io.vidocq.jakartaee.vauban.indexer;
+    requires io.vidocq.jakartaee.vauban.weaver;
     requires java.compiler;
     requires java.logging;
     requires jdk.compiler;
 
     uses jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 
-    exports io.vidocq.vauban.processor;
-    exports io.vidocq.vauban.processor.apt;
-    exports io.vidocq.vauban.processor.codegen;
-    exports io.vidocq.vauban.processor.codegen.proxy;
-    exports io.vidocq.vauban.processor.codegen.interceptor;
+    exports io.vidocq.jakartaee.vauban.processor;
+    exports io.vidocq.jakartaee.vauban.processor.apt;
+    exports io.vidocq.jakartaee.vauban.processor.codegen;
+    exports io.vidocq.jakartaee.vauban.processor.codegen.proxy;
+    exports io.vidocq.jakartaee.vauban.processor.codegen.interceptor;
 
     provides javax.annotation.processing.Processor
-        with io.vidocq.vauban.processor.VaubanProcessor;
+        with io.vidocq.jakartaee.vauban.processor.VaubanProcessor;
     provides com.sun.source.util.Plugin
-        with io.vidocq.vauban.processor.weave.VaubanWeavingPlugin;
+        with io.vidocq.jakartaee.vauban.processor.weave.VaubanWeavingPlugin;
 }

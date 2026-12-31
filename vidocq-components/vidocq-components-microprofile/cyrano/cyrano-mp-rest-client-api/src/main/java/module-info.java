@@ -23,7 +23,7 @@
  * <p>The upstream JAR is an automatic module, unusable with jlink.
  * This module republishes the same API packages with an explicit module-info.</p>
  */
-module io.vidocq.cyrano.mp.rest.client.api {
+module io.vidocq.microprofile.cyrano.mp.rest.client.api {
     requires java.logging;
     requires transitive jakarta.ws.rs;
 

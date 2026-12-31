@@ -10,8 +10,8 @@
 
     <test name="mansart-smoke">
         <classes>
-            <class name="io.vidocq.mansart.data.tck.MansartCdiBootstrapSmokeTest"/>
-            <class name="io.vidocq.mansart.data.tck.MansartArquillianSmokeTest"/>
+            <class name="io.vidocq.jakartaee.mansart.data.tck.MansartCdiBootstrapSmokeTest"/>
+            <class name="io.vidocq.jakartaee.mansart.data.tck.MansartArquillianSmokeTest"/>
         </classes>
     </test>
 

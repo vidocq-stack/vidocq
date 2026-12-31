@@ -10,27 +10,27 @@ This page lists every artefact published by Cyrano, the Java modules they export
 |===
 | Artefact | Recommended scope | Role
 
-| `io.vidocq.cyrano:cyrano-mp-rest-client-api:{project-version}`
+| `io.vidocq.microprofile.cyrano:cyrano-mp-rest-client-api:{project-version}`
 | `compile` (transitive via `cyrano-api`)
 | Explicit Java Modules repackage of `microprofile-rest-client-api` 4.0 — neutralises the upstream automatic module.
 
-| `io.vidocq.cyrano:cyrano-api:{project-version}`
+| `io.vidocq.microprofile.cyrano:cyrano-api:{project-version}`
 | `compile`
-| Controlled re-export of the spec + stable public SPI (`io.vidocq.cyrano.spi`, `io.vidocq.cyrano.spi.gen`).
+| Controlled re-export of the spec + stable public SPI (`io.vidocq.microprofile.cyrano.spi`, `io.vidocq.microprofile.cyrano.spi.gen`).
 
-| `io.vidocq.cyrano:cyrano-processor:{project-version}`
+| `io.vidocq.microprofile.cyrano:cyrano-processor:{project-version}`
 | annotation processor path (or `provided`)
 | APT processor `CyranoClientProcessor` — generates `<Interface>$$CyranoClient` sources (proxy + literal descriptor + ServiceLoader-able `Factory`) at compile time for every `@RegisterRestClient` interface. The primary proxy path.
 
-| `io.vidocq.cyrano:cyrano-core:{project-version}`
+| `io.vidocq.microprofile.cyrano:cyrano-core:{project-version}`
 | `runtime`
 | Implementation: `CyranoRestClientBuilder`, `ClientProxyRegistry` resolution chain, `CyranoInterfaceScanner` + `CyranoProxyGenerator` (Class-File API, runtime fallback), `CyranoInvocationHandler`, `CyranoHttpTransport`.
 
-| `io.vidocq.cyrano:cyrano-cdi-vauban:{project-version}`
+| `io.vidocq.microprofile.cyrano:cyrano-cdi-vauban:{project-version}`
 | `runtime` (optional)
 | Vauban BCE `CyranoRestClientCdiExtension` — `@RegisterRestClient` discovery, synthetic `@RestClient`-qualified bean, MP Config resolution.
 
-| `io.vidocq.cyrano:cyrano-tck:{project-version}`
+| `io.vidocq.microprofile.cyrano:cyrano-tck:{project-version}`
 | `test` (in-reactor, `tck` Maven profile)
 | Official MicroProfile Rest Client 4.0 TCK runner — invoked through `run-official-tck-mp-rest-client-4.0.sh`.
 |===
@@ -43,20 +43,20 @@ NOTE: `cyrano-tck` is **in-reactor, gated behind the `tck` Maven profile** (TCK 
 |===
 | Module | Exported packages
 
-| `io.vidocq.cyrano.mp.rest.client.api`
+| `io.vidocq.microprofile.cyrano.mp.rest.client.api`
 | `org.eclipse.microprofile.rest.client`, `org.eclipse.microprofile.rest.client.annotation`, `org.eclipse.microprofile.rest.client.ext`, `org.eclipse.microprofile.rest.client.inject`, `org.eclipse.microprofile.rest.client.spi`. Also: `uses RestClientBuilderResolver` and `uses RestClientBuilderListener`, the lookups `RestClientBuilder.newBuilder()` makes (MP Rest Client §10.1) — without them a named module may not make them, and `newBuilder()` threw `ServiceConfigurationError` on the module path.
 
-| `io.vidocq.cyrano.api`
-| `io.vidocq.cyrano.spi` and `io.vidocq.cyrano.spi.gen` (the SPI consumed by APT-generated client code).
+| `io.vidocq.microprofile.cyrano.api`
+| `io.vidocq.microprofile.cyrano.spi` and `io.vidocq.microprofile.cyrano.spi.gen` (the SPI consumed by APT-generated client code).
 
-| `io.vidocq.cyrano.processor`
+| `io.vidocq.microprofile.cyrano.processor`
 | No exported package — consumed exclusively through `provides javax.annotation.processing.Processor with CyranoClientProcessor` (javac ServiceLoader).
 
-| `io.vidocq.cyrano.core`
-| `io.vidocq.cyrano.runtime` only (`io.vidocq.cyrano.internal` stays unexported). Also: `provides RestClientBuilderResolver with CyranoRestClientBuilderResolver`, `uses io.vidocq.cyrano.runtime.ProviderInstantiator`, `uses io.vidocq.cyrano.spi.gen.ClientProxyFactory` (module-layer resolution of generated factories). `uses RestClientBuilderListener` and `uses RestClientListener` (MP Rest Client §10.1, §10.2): a listener another module provides — the `RestClientListener` of humboldt-rest, for example — is found on the module path. `requires static org.reactivestreams`: see <<reactive-streams,Reactive Streams for `Publisher`>>.
+| `io.vidocq.microprofile.cyrano.core`
+| `io.vidocq.microprofile.cyrano.runtime` only (`io.vidocq.microprofile.cyrano.internal` stays unexported). Also: `provides RestClientBuilderResolver with CyranoRestClientBuilderResolver`, `uses io.vidocq.microprofile.cyrano.runtime.ProviderInstantiator`, `uses io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory` (module-layer resolution of generated factories). `uses RestClientBuilderListener` and `uses RestClientListener` (MP Rest Client §10.1, §10.2): a listener another module provides — the `RestClientListener` of humboldt-rest, for example — is found on the module path. `requires static org.reactivestreams`: see <<reactive-streams,Reactive Streams for `Publisher`>>.
 
-| `io.vidocq.cyrano.cdi.vauban`
-| `io.vidocq.cyrano.cdi.internal`. Three `provides`: `BuildCompatibleExtension` with `CyranoRestClientCdiExtension`, `io.vidocq.cyrano.runtime.ProviderInstantiator` with `CyranoCdiProviderInstantiator` (CDI-aware provider instantiation), and `io.vidocq.vauban.api.VaubanComponentProvider` with the APT-generated `_VaubanComponents` (no `opens ... to io.vidocq.vauban.core` needed).
+| `io.vidocq.microprofile.cyrano.cdi.vauban`
+| `io.vidocq.microprofile.cyrano.cdi.internal`. Three `provides`: `BuildCompatibleExtension` with `CyranoRestClientCdiExtension`, `io.vidocq.microprofile.cyrano.runtime.ProviderInstantiator` with `CyranoCdiProviderInstantiator` (CDI-aware provider instantiation), and `io.vidocq.jakartaee.vauban.api.VaubanComponentProvider` with the APT-generated `_VaubanComponents` (no `opens ... to io.vidocq.jakartaee.vauban.core` needed).
 |===
 
 == Supported annotations
@@ -172,22 +172,22 @@ Two stable SPI packages are exported by `cyrano-api`, plus one runtime SPI in `c
 |===
 | Type | Role
 
-| `io.vidocq.cyrano.spi.Cyrano`
+| `io.vidocq.microprofile.cyrano.spi.Cyrano`
 | Implementation metadata constants (`IMPLEMENTATION_NAME`, `SPEC_VERSION`, `IMPLEMENTATION_VERSION`) for TCK tests and runtime integration.
 
-| `io.vidocq.cyrano.spi.gen.ClientProxyFactory`
+| `io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory`
 | The contract implemented by every APT-generated `$$CyranoClient$Factory` — `clientInterface()`, `descriptor()`, `newProxy(ClientInvoker)`. Resolved by `ClientProxyRegistry` through the module layer (`provides ... with ...`) or `META-INF/services`.
 
-| `io.vidocq.cyrano.spi.gen.ClientInvoker`
+| `io.vidocq.microprofile.cyrano.spi.gen.ClientInvoker`
 | The invocation contract a generated proxy delegates to; implemented by `CyranoInvocationHandler` in `cyrano-core`.
 
-| `io.vidocq.cyrano.spi.gen.ClientDescriptor` (+ `ClientMethodDescriptor`, `ClientParamDescriptor`, `DynamicHeaderDescriptor`)
+| `io.vidocq.microprofile.cyrano.spi.gen.ClientDescriptor` (+ `ClientMethodDescriptor`, `ClientParamDescriptor`, `DynamicHeaderDescriptor`)
 | Literal, reflection-free description of the client interface embedded in the generated code; converted back to internal `RequestSpec`s by `DescriptorConverter`.
 
-| `io.vidocq.cyrano.runtime.ProviderInstantiator`
+| `io.vidocq.microprofile.cyrano.runtime.ProviderInstantiator`
 | Provider instantiation SPI (`uses` in `cyrano-core`): lets adapters supply managed instances for filters/mappers — `cyrano-cdi-vauban` provides the CDI-aware `CyranoCdiProviderInstantiator`.
 
-| `io.vidocq.cyrano.runtime.CyranoRestClientBuilderResolver`
+| `io.vidocq.microprofile.cyrano.runtime.CyranoRestClientBuilderResolver`
 | The spec's `RestClientBuilderResolver`, published via `provides` and `META-INF/services`.
 |===
 
@@ -196,7 +196,7 @@ There is no transport-substitution SPI: the transport is `java.net.http.HttpClie
 [#call-failure-listener]
 === Call failure listener
 
-A call that ends before its response filters all ran runs no `ClientResponseFilter`, and Jakarta REST gives a filter no other callback: a filter that opened something on the request side could not close it. A `ClientRequestFilter` may leave a `java.util.function.Consumer<Throwable>` under the request property `io.vidocq.cyrano.spi.Cyrano.CALL_FAILURE_LISTENER_PROPERTY` (`io.vidocq.rest.client.failure-listener`). Cyrano hands it the exception of:
+A call that ends before its response filters all ran runs no `ClientResponseFilter`, and Jakarta REST gives a filter no other callback: a filter that opened something on the request side could not close it. A `ClientRequestFilter` may leave a `java.util.function.Consumer<Throwable>` under the request property `io.vidocq.microprofile.cyrano.spi.Cyrano.CALL_FAILURE_LISTENER_PROPERTY` (`io.vidocq.rest.client.failure-listener`). Cyrano hands it the exception of:
 
 * a request filter that throws after it;
 * a call that gets no response: refused connection, read or connect timeout, I/O error, interrupt; for a `CompletionStage` method, the exception the stage fails with, without its `CompletionException` wrapper;
@@ -256,7 +256,7 @@ Neither module is published. Nothing in Cyrano is tied to Vauban: `cyrano-cdi-va
 
 == Architecture rules
 
-`io.vidocq.cyrano:cyrano-architecture-tests` is a **test-only** module, never released. It runs Cyrano's architecture
+`io.vidocq.microprofile.cyrano:cyrano-architecture-tests` is a **test-only** module, never released. It runs Cyrano's architecture
 rules on the classes of every shipped module: the dependencies of each module (Jakarta REST, JSON-P and JSON-B, the MicroProfile REST Client and Config APIs, nothing else), the layers between the modules, no reflection outside the documented fallbacks of `internals.adoc`, no platform thread, no
 `ThreadLocal`. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`,
 in test scope; it brings ArchUnit (Apache-2.0), also test scope. A change that breaks a rule fails the build.

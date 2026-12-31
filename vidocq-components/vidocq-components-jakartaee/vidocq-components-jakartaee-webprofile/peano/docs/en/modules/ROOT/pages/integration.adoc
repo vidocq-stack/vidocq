@@ -55,7 +55,7 @@ cd rules
 ----
 package com.acme.rules;
 
-import io.vidocq.peano.annotation.ELAccessible;
+import io.vidocq.jakartaee.peano.annotation.ELAccessible;
 
 @ELAccessible
 public record Order(String item, int quantity) {
@@ -107,12 +107,12 @@ vidocq dev
 `extension add` writes in your files, and shows what it did:
 
 * in the `pom.xml`, the dependency;
-* in `module-info.java`, `requires io.vidocq.runtime.extensions.jakartaee.core.peano;`, which brings the API of Jakarta EL, and `requires io.vidocq.peano.api;`, for `@ELAccessible` and the generated accessors.
+* in `module-info.java`, `requires io.vidocq.runtime.extensions.jakartaee.peano;`, which brings the API of Jakarta EL, and `requires io.vidocq.jakartaee.peano.api;`, for `@ELAccessible` and the generated accessors.
 
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-peano-el-extension</artifactId>
 </dependency>
 ----
@@ -136,7 +136,7 @@ The Vidocq plugin, declared with `<extensions>true</extensions>`, gives the comp
 <!-- maven-compiler-plugin -->
 <annotationProcessorPaths combine.children="append">
     <path>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-peano-el-extension-codegen</artifactId>
         <version>{project-version}</version>
     </path>
@@ -153,7 +153,7 @@ Both have their own Expression Language engine, and both let the one of your app
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.peano</groupId>
+    <groupId>io.vidocq.jakartaee.peano</groupId>
     <artifactId>peano-core</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -180,7 +180,7 @@ public class RuleServlet extends HttpServlet {
 [source,console]
 ----
 $ curl http://localhost:8080/shop/rule
-true io.vidocq.peano.core.internal.PeanoExpressionFactory
+true io.vidocq.jakartaee.peano.core.internal.PeanoExpressionFactory
 ----
 
 What was seen:
@@ -210,7 +210,7 @@ For the xref:configuration.adoc#processor[generated accessors], add `peano-api` 
 module com.acme.rules {
     requires jakarta.el;
     requires jakarta.servlet;
-    requires io.vidocq.peano.api;
+    requires io.vidocq.jakartaee.peano.api;
 }
 ----
 

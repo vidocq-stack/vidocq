@@ -86,15 +86,15 @@ public final class ReflectedPackages {
             "Ljakarta/interceptor/AroundTimeout;", "Ljakarta/annotation/PostConstruct;",
             "Ljakarta/annotation/PreDestroy;");
 
-    private static final String JSONB_BINDING = "io/vidocq/champollion/jsonb/spi/JsonbBinding";
-    private static final String JSONB_BINDING_SERVICES = "META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding";
+    private static final String JSONB_BINDING = "io/vidocq/jakartaee/champollion/jsonb/spi/JsonbBinding";
+    private static final String JSONB_BINDING_SERVICES = "META-INF/services/io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding";
     private static final String ENTITY = "an entity (Jakarta Data) without a model generated at build time";
     private static final String MANSART_COMPONENTS_SERVICES =
-            "META-INF/services/io.vidocq.mansart.data.core.GeneratedComponents";
+            "META-INF/services/io.vidocq.jakartaee.mansart.data.core.GeneratedComponents";
     private static final String NOETHER_ACCESS_SERVICES =
-            "META-INF/services/io.vidocq.noether.jpa.core.spi.ManagedAccessProvider";
+            "META-INF/services/io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider";
     /** The superclass of the per-entity access Noether's processor generates. */
-    private static final String NOETHER_MANAGED_ACCESS = "io/vidocq/noether/jpa/core/spi/ManagedAccess";
+    private static final String NOETHER_MANAGED_ACCESS = "io/vidocq/jakartaee/noether/jpa/core/spi/ManagedAccess";
     /** Where Champollion's processor lists the entities the code gives a JAX-RS {@code Response}. */
     static final String RESPONSE_ENTITIES = "META-INF/champollion/rest-entity-types";
     /** The type argument of {@code JsonbBinding<T>} in a binding's class signature. */

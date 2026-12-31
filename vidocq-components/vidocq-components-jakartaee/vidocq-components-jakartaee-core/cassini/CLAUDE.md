@@ -61,7 +61,7 @@ Three levels of adapter generation (`<Class>$$CassiniAdapter`), from most prefer
    without a build-time adapter, then once per class generated later and not yet named.
 
 `AdapterRegistry.lookup` resolves in this order: (0) a **`ServiceLoader`-registered adapter**
-(module-path `provides io.vidocq.cassini.spi.gen.ResourceAdapter with <Class>$$CassiniAdapter`, or
+(module-path `provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter with <Class>$$CassiniAdapter`, or
 classpath `META-INF/services`), keyed by `ResourceAdapter.resourceClass()`; (1) `Class.forName(<class>$$CassiniAdapter)`
 (APT/plugin path); (2) the runtime generator; (3) the SENTINEL (reflective fallback). The
 ServiceLoader step is what lets a strict Java Modules app keep its resource package **closed** (neither
@@ -116,7 +116,7 @@ Classpath JARs → write into `target/classes`. Java Modules named-module → fa
 ## Architectural constraints that must not be violated
 
 1. **Zero `fr.vidocq.chappe` import in `cassini-core`** — transport decoupling is a fundamental constraint (see `cassini-migration.md`).
-2. **Canonical Chappe groupId**: `io.vidocq.chappe` (not `fr.vidocq.chappe`).
+2. **Canonical Chappe groupId**: `io.vidocq.transport.chappe` (not `fr.vidocq.chappe`).
 3. **TCK 2541/2541 is a contract** — every modification to `cassini-core` must preserve this score; run the TCK before committing structural changes.
 4. **`cassini-tck/pom.xml` stays on Model 4.0.0** — do not switch to 4.1.0 until ShrinkWrap is updated.
 
@@ -129,8 +129,8 @@ Classpath JARs → write into `target/classes`. Java Modules named-module → fa
 ## Conventions
 
 - **Explicit Java modules**: all modules have a `module-info.java`.
-- **Packages**: `io.vidocq.cassini.spi.*` = stable public SPI; `io.vidocq.cassini.internal.*` = internal code (may break between versions).
-- **Maven groupId**: `io.vidocq.cassini`.
+- **Packages**: `io.vidocq.jakartaee.cassini.spi.*` = stable public SPI; `io.vidocq.jakartaee.cassini.internal.*` = internal code (may break between versions).
+- **Maven groupId**: `io.vidocq.jakartaee.cassini`.
 
 ## Current roadmap
 
@@ -233,7 +233,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

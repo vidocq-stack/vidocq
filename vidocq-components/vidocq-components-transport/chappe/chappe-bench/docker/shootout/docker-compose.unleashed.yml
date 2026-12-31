@@ -20,42 +20,42 @@ services:
     <<: *jvm-base
     container_name: chappe-shootout-u-chappe-jvm
     environment: { PORT: "18081" }
-    command: ["io.vidocq.chappe.bench.oop.ChappeMain"]
+    command: ["io.vidocq.transport.chappe.bench.oop.ChappeMain"]
     profiles: [servers, jvm, all]
 
   jetty:
     <<: *jvm-base
     container_name: chappe-shootout-u-jetty
     environment: { PORT: "18082" }
-    command: ["io.vidocq.chappe.bench.oop.JettyMain"]
+    command: ["io.vidocq.transport.chappe.bench.oop.JettyMain"]
     profiles: [servers, jvm, all]
 
   helidon:
     <<: *jvm-base
     container_name: chappe-shootout-u-helidon
     environment: { PORT: "18083" }
-    command: ["io.vidocq.chappe.bench.oop.HelidonMain"]
+    command: ["io.vidocq.transport.chappe.bench.oop.HelidonMain"]
     profiles: [servers, jvm, all]
 
   jdk:
     <<: *jvm-base
     container_name: chappe-shootout-u-jdk
     environment: { PORT: "18084" }
-    command: ["io.vidocq.chappe.bench.oop.JdkMain"]
+    command: ["io.vidocq.transport.chappe.bench.oop.JdkMain"]
     profiles: [servers, jvm, all]
 
   netty:
     <<: *jvm-base
     container_name: chappe-shootout-u-netty
     environment: { PORT: "18085" }
-    command: ["io.vidocq.chappe.bench.oop.NettyMain"]
+    command: ["io.vidocq.transport.chappe.bench.oop.NettyMain"]
     profiles: [servers, jvm, all]
 
   vertx:
     <<: *jvm-base
     container_name: chappe-shootout-u-vertx
     environment: { PORT: "18086" }
-    command: ["io.vidocq.chappe.bench.oop.VertxMain"]
+    command: ["io.vidocq.transport.chappe.bench.oop.VertxMain"]
     profiles: [servers, jvm, all]
 
   chappe-native:

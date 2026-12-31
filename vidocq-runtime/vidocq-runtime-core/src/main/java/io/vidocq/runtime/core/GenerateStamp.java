@@ -135,7 +135,7 @@ public final class GenerateStamp {
 
     /** The files Vauban's annotation processor leaves in a module it indexed. */
     static final java.util.List<String> PROCESSOR_FILES = java.util.List.of(INDEX, "META-INF/vauban-bce-processed",
-            "META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider");
+            "META-INF/services/io.vidocq.jakartaee.vauban.api.VaubanComponentProvider");
 
     /** Annotations that make a class a bean, or a resource Cassini registers as one. */
     private static final java.util.List<String> BEAN_ANNOTATIONS = java.util.List.of("Ljakarta/enterprise/context/",

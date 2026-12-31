@@ -24,7 +24,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.humboldt</groupId>
+        <groupId>io.vidocq.microprofile.humboldt</groupId>
         <artifactId>humboldt-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -115,17 +115,17 @@
         <!--  Humboldt runtime + SDK (the code under test)                -->
         <!-- ============================================================ -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-runtime</artifactId>
             <version>${humboldt.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-cdi</artifactId>
             <version>${humboldt.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-rest</artifactId>
             <version>${humboldt.version}</version>
         </dependency>
@@ -133,7 +133,7 @@
              bridges it uses: the Arquillian container plugs the exporters, samplers, propagators,
              resources and customizers each TCK archive declares through it. -->
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-otel-interop</artifactId>
             <version>${humboldt.version}</version>
         </dependency>
@@ -143,7 +143,7 @@
         <!--  container to boot the beans of the ShrinkWrap war           -->
         <!-- ============================================================ -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
         </dependency>
@@ -153,37 +153,37 @@
         <!--  by the Arquillian container for the REST TCK tests.         -->
         <!-- ============================================================ -->
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
             <version>${chappe.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${chappe.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-http</artifactId>
             <version>${chappe.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <version>${cassini.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-cdi-vauban</artifactId>
             <version>${cassini.version}</version>
         </dependency>
@@ -194,7 +194,7 @@
         <!--  Also provides a RuntimeDelegate provider (standalone).      -->
         <!-- ============================================================ -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-client</artifactId>
             <version>${cassini.version}</version>
         </dependency>
@@ -246,12 +246,12 @@
         <!--  Cyrano provides RestClientBuilderResolver via ServiceLoader.-->
         <!-- ============================================================ -->
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-api</artifactId>
             <version>0.6.0-SNAPSHOT</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
             <version>0.6.0-SNAPSHOT</version>
         </dependency>
@@ -423,7 +423,7 @@
                                      instantiation fails with "Cannot find any
                                      implementations of Executor, check that
                                      telemetry.tck.executor is specified". -->
-                                <telemetry.tck.executor>io.vidocq.humboldt.tck.HumboldtTckExecutor</telemetry.tck.executor>
+                                <telemetry.tck.executor>io.vidocq.microprofile.humboldt.tck.HumboldtTckExecutor</telemetry.tck.executor>
                                 <!-- The MP Telemetry Logs TCK (JulTest) reads this property in its
                                      static{} block to open the log file to check. The Humboldt
                                      LoggingLogRecordExporter writes every LogRecord there

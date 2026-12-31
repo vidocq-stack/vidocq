@@ -24,17 +24,17 @@
  * by looking the name up in the running container. A class-level {@code @Resource} binds its reference in the
  * component environment, as a link when it names a target.
  */
-module io.vidocq.vauban.resources {
+module io.vidocq.jakartaee.vauban.resources {
     // The build compatible extension SPI, the lang model, jakarta.inject and — transitively —
     // jakarta.annotation, whose @Resource this module reads.
     requires transitive jakarta.cdi;
     // JndiBindings, Binder and JndiTarget: a class-level @Resource binds its reference through them.
-    requires transitive io.vidocq.vauban.naming;
+    requires transitive io.vidocq.jakartaee.vauban.naming;
     // InitialContext, in the creator that answers an injection point and in the start check.
     requires java.naming;
 
-    exports io.vidocq.vauban.resources;
+    exports io.vidocq.jakartaee.vauban.resources;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.vauban.resources.ResourcesExtension;
+            with io.vidocq.jakartaee.vauban.resources.ResourcesExtension;
 }

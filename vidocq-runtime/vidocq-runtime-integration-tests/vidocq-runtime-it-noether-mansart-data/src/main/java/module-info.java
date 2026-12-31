@@ -21,18 +21,18 @@ module io.vidocq.runtime.it.noether.data {
     requires java.sql;
 
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.noether.persistence;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
 
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the providers itself: the beans, the entity accessors Noether's processor generated, and the
     // repositories and entity models of Mansart's.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.noether.data._VaubanComponents;
-    provides io.vidocq.mansart.data.core.GeneratedComponents
+    provides io.vidocq.jakartaee.mansart.data.core.GeneratedComponents
             with io.vidocq.runtime.it.noether.data._MansartComponents;
-    provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider
             with io.vidocq.runtime.it.noether.data._NoetherJpaAccess;
 }

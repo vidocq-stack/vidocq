@@ -77,8 +77,8 @@ humboldt-tck                       ← official TCK runner, in-reactor behind th
 ## Conventions
 
 - **Explicit Java modules**: all modules have a minimal `module-info.java` with targeted `exports`.
-- **Packages**: `io.vidocq.humboldt.spi.*` = stable public SPI; `io.vidocq.humboldt.internal.*` = internal code.
-- **Maven groupId**: `io.vidocq.humboldt`.
+- **Packages**: `io.vidocq.microprofile.humboldt.spi.*` = stable public SPI; `io.vidocq.microprofile.humboldt.internal.*` = internal code.
+- **Maven groupId**: `io.vidocq.microprofile.humboldt`.
 - **Logging**: `System.getLogger(Class.class.getName())` exclusively, never SLF4J/Log4j in humboldt code itself (humboldt provides a *bridge* to SLF4J, it does not consume it).
 - **TDD**: test (or TCK scenario) before the code. See `tasks/todo.md` for M0..M9 breakdown.
 
@@ -173,7 +173,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

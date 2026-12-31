@@ -8,7 +8,7 @@
   <description>Maven plugin that pre-generates CassiniAdapter bytecode at build time for resource
         classes arriving as pre-compiled .class in external dependency JARs (the APT processor
         cannot reach those). Closes AOT coverage for GraalVM native-image and Project Leyden CDS.</description>
-  <groupId>io.vidocq.cassini</groupId>
+  <groupId>io.vidocq.jakartaee.cassini</groupId>
   <artifactId>cassini-maven-plugin</artifactId>
   <version>@project.version@</version>
   <goalPrefix>cassini</goalPrefix>
@@ -24,7 +24,7 @@ Scope and purpose
 
 The APT processor (cassini-processor) handles resource classes compiled from source in the current build. This Mojo covers the complementary case: @Path/@Provider classes arriving as pre-compiled .class files in external dependency JARs (e.g. the Jakarta REST TCK jar, legacy/3rd-party archives) that APT cannot reach.
 
-Together with the APT processor they close AOT coverage: in a GraalVM native-image or Project Leyden CDS environment the runtime Class-File generator cannot run, so every adapter must exist at build time. io.vidocq.cassini.internal.gen.AdapterRegistry tries Class.forName(&lt;class&gt;$$CassiniAdapter) first, so pre-generated adapters are picked up automatically.
+Together with the APT processor they close AOT coverage: in a GraalVM native-image or Project Leyden CDS environment the runtime Class-File generator cannot run, so every adapter must exist at build time. io.vidocq.jakartaee.cassini.internal.gen.AdapterRegistry tries Class.forName(&lt;class&gt;$$CassiniAdapter) first, so pre-generated adapters are picked up automatically.
 
 Java Modules named-module rule
 
@@ -44,7 +44,7 @@ Discovery scopes
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
       <phase>process-classes</phase>
-      <implementation>io.vidocq.cassini.maven.GenerateAdaptersMojo</implementation>
+      <implementation>io.vidocq.jakartaee.cassini.maven.GenerateAdaptersMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>
@@ -101,7 +101,7 @@ When false (default) the build FAILS with an actionable message when a named Jav
           <type>boolean</type>
           <required>false</required>
           <editable>true</editable>
-          <description>When true (and repackageModularDependencies is on): the repackaged module is sealed — its resource packages are no longer exported, and the woven adapters are published as ServiceLoader providers (provides io.vidocq.cassini.spi.gen.ResourceAdapter/RouteProvider with &lt;Class&gt;$$Cassini*). cassini-core then obtains them through the module system from the closed package, so the repackaged dependency needs neither opens nor exports (deployment-side zero-export for an implementation-agnostic JAX-RS wrapper whose adapter is woven at packaging time). 
+          <description>When true (and repackageModularDependencies is on): the repackaged module is sealed — its resource packages are no longer exported, and the woven adapters are published as ServiceLoader providers (provides io.vidocq.jakartaee.cassini.spi.gen.ResourceAdapter/RouteProvider with &lt;Class&gt;$$Cassini*). cassini-core then obtains them through the module system from the closed package, so the repackaged dependency needs neither opens nor exports (deployment-side zero-export for an implementation-agnostic JAX-RS wrapper whose adapter is woven at packaging time). 
 When false (default) the repackaged module keeps its original exports and the adapters are resolved by Class.forName (public reflection) — backward compatible.
 </description>
         </parameter>

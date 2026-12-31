@@ -35,7 +35,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 final class LayerLoaders {
 
     /** The class of the loader of an application layer. */
-    static final String LOADER = "io.vidocq.vauban.classloader.VaubanClassLoader";
+    static final String LOADER = "io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader";
 
     /** How many collections {@link #settled} waits for: what a boot leaves behind goes within a few of them. */
     private static final int COLLECTIONS = 10;

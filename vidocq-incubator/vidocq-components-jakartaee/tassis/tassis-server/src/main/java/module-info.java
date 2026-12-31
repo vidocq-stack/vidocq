@@ -20,9 +20,9 @@
 /**
  * Opens a Tassis broker to the network: a listener that speaks AMQP 1.0.
  */
-module io.vidocq.tassis.server {
-    requires io.vidocq.tassis.core;
-    requires io.vidocq.tassis.amqp;
+module io.vidocq.jakartaee.tassis.server {
+    requires io.vidocq.jakartaee.tassis.core;
+    requires io.vidocq.jakartaee.tassis.amqp;
 
-    exports io.vidocq.tassis.server;
+    exports io.vidocq.jakartaee.tassis.server;
 }

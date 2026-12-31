@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-it-other-containers</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -28,14 +28,14 @@
     -->
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
         <!-- The CDI side: its build compatible extension and its per-container registry. -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb-cdi</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>

@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.kerckhoffs</groupId>
+        <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
         <artifactId>kerckhoffs-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -16,7 +16,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.kerckhoffs</groupId>
+            <groupId>io.vidocq.jakartaee.kerckhoffs</groupId>
             <artifactId>kerckhoffs-core</artifactId>
         </dependency>
         <dependency>
@@ -45,17 +45,17 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-core</artifactId>
             <scope>test</scope>
         </dependency>
@@ -71,10 +71,10 @@
                          and capture the warnings of the start through java.util.logging. -->
                     <argLine>
                         @{argLine}
-                        --add-reads io.vidocq.kerckhoffs.cdi=io.vidocq.vauban.core
-                        --add-reads io.vidocq.kerckhoffs.cdi=java.logging
-                        --add-opens io.vidocq.kerckhoffs.cdi/io.vidocq.kerckhoffs.cdi=io.vidocq.vauban.core
-                        --add-opens io.vidocq.kerckhoffs.cdi/io.vidocq.kerckhoffs.cdi=jakarta.el
+                        --add-reads io.vidocq.jakartaee.kerckhoffs.cdi=io.vidocq.jakartaee.vauban.core
+                        --add-reads io.vidocq.jakartaee.kerckhoffs.cdi=java.logging
+                        --add-opens io.vidocq.jakartaee.kerckhoffs.cdi/io.vidocq.jakartaee.kerckhoffs.cdi=io.vidocq.jakartaee.vauban.core
+                        --add-opens io.vidocq.jakartaee.kerckhoffs.cdi/io.vidocq.jakartaee.kerckhoffs.cdi=jakarta.el
                     </argLine>
                 </configuration>
             </plugin>

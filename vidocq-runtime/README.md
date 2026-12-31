@@ -128,8 +128,8 @@ vidocq/
 ├── vidocq-runtime-maven-plugin          Bean indexing (vauban-beans.list) + ZIP packaging
 ├── vidocq-runtime-extensions/           Runtime extensions, grouped by domain
 │   ├── vidocq-runtime-extensions-essentials/       Chappe HTTP transport
-│   ├── vidocq-runtime-extensions-jakartaee-core/   Cassini JAX-RS 4.0, Peano EL 6.0
-│   ├── vidocq-runtime-extensions-jakartaee-web/    Mansart Data / pool / transactions, Noether Persistence
+│   ├── vidocq-runtime-extensions-jakartaee/   Cassini JAX-RS 4.0, Peano EL 6.0
+│   ├── vidocq-runtime-extensions-jakartaee/    Mansart Data / pool / transactions, Noether Persistence
 │   ├── vidocq-runtime-extensions-microprofile/     Config, Rest Client, JWT, Metrics, OpenAPI, Telemetry, Health, Fault Tolerance
 │   └── vidocq-runtime-extensions-repackaged/       Third-party Java Modules repackages (H2)
 └── vidocq-runtime-examples/             Examples
@@ -236,7 +236,7 @@ Metrics 5.1 is a standalone MicroProfile spec, not part of the 7.2 platform; it 
 | Spec | Extension | Status |
 |------|-----------|--------|
 | JAX-RS 4.0 (REST) | `vidocq-runtime-cassini-rest-extension` | Done |
-| Jakarta Servlet 6.1 | Foy (`io.vidocq.foy`, in `vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/`) | `vidocq-runtime-foy-servlet-extension` (+ `-codegen`), request and session scopes, next to REST (brick TCK 1707 passing / 1714 run, 7 skipped) |
+| Jakarta Servlet 6.1 | Foy (`io.vidocq.jakartaee.foy`, in `vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/`) | `vidocq-runtime-foy-servlet-extension` (+ `-codegen`), request and session scopes, next to REST (brick TCK 1707 passing / 1714 run, 7 skipped) |
 | MicroProfile Config 3.1 | `vidocq-runtime-ravel-config-extension` | Done |
 | MicroProfile Health 4.0 | `vidocq-runtime-knock-health-extension` | Done |
 | MicroProfile Metrics 5.1 (standalone, not in the 7.2 platform) | `vidocq-runtime-dirac-metrics-extension` | Done |
@@ -248,7 +248,7 @@ Metrics 5.1 is a standalone MicroProfile spec, not part of the 7.2 platform; it 
 
 ## Jakarta Servlet 6.1 TCK
 
-The Servlet 6.1 implementation is **Foy** (`io.vidocq.foy`), a component of this monorepo
+The Servlet 6.1 implementation is **Foy** (`io.vidocq.jakartaee.foy`), a component of this monorepo
 (`vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/`). It passes the
 **official Jakarta Servlet 6.1 TCK** (Eclipse Foundation): 1707 passing / 1714 run, 7 skipped (HTTP/2 server
 push), 0 errors, 0 failures, as Foy's `TCK.md` records; the same folder runs the Jakarta WebSocket 2.2 TCK,

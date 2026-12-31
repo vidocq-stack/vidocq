@@ -10,73 +10,73 @@ This page consolidates Humboldt's public surface: artifacts to declare, exported
 |===
 | `groupId` | `artifactId` | Role
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-api`
-| Public façade and stable SPI (`io.vidocq.humboldt.spi.*`).
+| Public façade and stable SPI (`io.vidocq.microprofile.humboldt.spi.*`).
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-sdk-common`
 | `Resource`, `Clock`, `IdGenerator`, `InstrumentationScope`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-context`
 | `ContextStorageProvider` SPI used by `Context.current()`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-sdk-trace`
 | `SdkTracerProvider`, samplers, processors, `BatchSpanProcessor`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-sdk-metric`
 | `SdkMeterProvider`, sync and async instruments, `PeriodicMetricReader`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-sdk-log`
 | `SdkLoggerProvider`, `LogRecordProcessor`, batch.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-propagator-w3c`
 | `W3CPropagators.get()` facade composing TraceContext + Baggage.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-exporter-otlp-http`
 | OTLP/HTTP exporter, `http/protobuf` and `http/json` encodings, via `java.net.http.HttpClient`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-exporter-otlp-grpc`
-| OTLP/gRPC exporter (`grpc`), over Chappe's gRPC client (`io.vidocq.chappe:chappe-grpc-client`, HTTP/2 in
+| OTLP/gRPC exporter (`grpc`), over Chappe's gRPC client (`io.vidocq.transport.chappe:chappe-grpc-client`, HTTP/2 in
 cleartext or over TLS). `humboldt-runtime` reads it `provided`: an application that exports over gRPC adds it; the
 Vidocq Telemetry extension brings it.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-cdi`
 | `WithSpanInterceptor`, Tracer/Meter/Logger producers.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-rest`
 | JAX-RS filters `HumboldtServerRequestFilter` / `ResponseFilter`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-runtime`
 | Aggregator, `HumboldtAutoConfigure`, `AutoConfiguredHumboldt`, `EnvConfig`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-otel-api`
 | Java Modules re-bundle of `io.opentelemetry:opentelemetry-api` (named module).
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-otel-context`
 | Java Modules re-bundle of `io.opentelemetry:opentelemetry-context`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-otel-instrumentation-annotations`
 | Java Modules re-bundle of `opentelemetry-instrumentation-annotations`.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-otel-interop`
 | Optional bridge to the OTel SDK autoconfigure SPI: discovers `Configurable*Provider` / `ResourceProvider` / `AutoConfigurationCustomizerProvider` implementations via `ServiceLoader` and wires them into the Humboldt SDK. The OTel SDK artifacts stay provided-scope — supplied by the consumer, never bundled.
 
-| `io.vidocq.humboldt`
+| `io.vidocq.microprofile.humboldt`
 | `humboldt-tck`
 | Official MicroProfile Telemetry 2.2 TCK runner — in-reactor, gated by the `tck` Maven profile. Do not declare as an application dependency.
 |===
@@ -90,43 +90,43 @@ All versions are `{project-version}`.
 |===
 | Module | Contents
 
-| `io.vidocq.humboldt.api`
-| `io.vidocq.humboldt.spi.*` (public SPI: `SpanExporterProvider`, `MetricReaderProvider`, `LogRecordExporterProvider`, `SamplerProvider`, `ResourceProvider`).
+| `io.vidocq.microprofile.humboldt.api`
+| `io.vidocq.microprofile.humboldt.spi.*` (public SPI: `SpanExporterProvider`, `MetricReaderProvider`, `LogRecordExporterProvider`, `SamplerProvider`, `ResourceProvider`).
 
-| `io.vidocq.humboldt.sdk.common`
+| `io.vidocq.microprofile.humboldt.sdk.common`
 | `Resource`, `Clock`, `IdGenerator` (Random128).
 
-| `io.vidocq.humboldt.context`
+| `io.vidocq.microprofile.humboldt.context`
 | `HumboldtContextStorageProvider`, `HumboldtContextStorage`: the current `Context` is held in a `ThreadLocal<Context>`. A `ScopedValue` storage is a post-MVP option, not implemented (see xref:internals.adoc#context-storage-threadlocal-vs-scopedvalue[Context storage]).
 
-| `io.vidocq.humboldt.sdk.trace`
+| `io.vidocq.microprofile.humboldt.sdk.trace`
 | `SdkTracerProvider`, `SdkSpan`, `Sampler` (AlwaysOn/Off, TraceIdRatioBased, ParentBased), `SpanProcessor` (Simple, Batch).
 
-| `io.vidocq.humboldt.sdk.metric`
+| `io.vidocq.microprofile.humboldt.sdk.metric`
 | `SdkMeterProvider`, instruments (`LongCounter`, `DoubleHistogram`, async `Gauge`), `PeriodicMetricReader`.
 
-| `io.vidocq.humboldt.sdk.log`
+| `io.vidocq.microprofile.humboldt.sdk.log`
 | `SdkLoggerProvider`, `SdkLogger`, `SdkLogRecordBuilder`, Simple + Batch processors.
 
-| `io.vidocq.humboldt.propagator.w3c`
+| `io.vidocq.microprofile.humboldt.propagator.w3c`
 | `W3CPropagators.get()` — composite TraceContext + Baggage.
 
-| `io.vidocq.humboldt.exporter.otlp.http`
-| `OtlpHttpSpanExporter`, `OtlpHttpMetricExporter`, `OtlpHttpLogExporter`, `OtlpProtocol`, exponential retry, at most 8 batches sent at once by default (`setMaxConcurrentExports`, <<concurrent-exports,below>>). The OTLP/JSON and protobuf encoders live in the `...otlp.http.internal` package, exported only to `io.vidocq.humboldt.exporter.otlp.grpc`.
+| `io.vidocq.microprofile.humboldt.exporter.otlp.http`
+| `OtlpHttpSpanExporter`, `OtlpHttpMetricExporter`, `OtlpHttpLogExporter`, `OtlpProtocol`, exponential retry, at most 8 batches sent at once by default (`setMaxConcurrentExports`, <<concurrent-exports,below>>). The OTLP/JSON and protobuf encoders live in the `...otlp.http.internal` package, exported only to `io.vidocq.microprofile.humboldt.exporter.otlp.grpc`.
 
-| `io.vidocq.humboldt.exporter.otlp.grpc`
-| `OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExporter` and their builders: endpoint, headers (gRPC metadata), timeout (the deadline of each call), connect timeout, retry budget, `SSLContext`, batches sent at once (`setMaxConcurrentExports`, 8 by default). Requires `io.vidocq.chappe.grpc.client`. `io.vidocq.humboldt.runtime` reads it `requires static`.
+| `io.vidocq.microprofile.humboldt.exporter.otlp.grpc`
+| `OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExporter` and their builders: endpoint, headers (gRPC metadata), timeout (the deadline of each call), connect timeout, retry budget, `SSLContext`, batches sent at once (`setMaxConcurrentExports`, 8 by default). Requires `io.vidocq.transport.chappe.grpc.client`. `io.vidocq.microprofile.humboldt.runtime` reads it `requires static`.
 
-| `io.vidocq.humboldt.cdi`
+| `io.vidocq.microprofile.humboldt.cdi`
 | `@WithSpan` annotation (re-exported), `WithSpanInterceptor`, `HumboldtBuildCompatibleExtension`, Tracer/Meter/Logger producers.
 
-| `io.vidocq.humboldt.rest`
-| `HumboldtServerRequestFilter`, `HumboldtServerResponseFilter`, `HumboldtSpanFinalizer`, `HumboldtEntityReadInterceptor` (JAX-RS `@Provider`; <<span-finalizer,failures>>). Reads the MicroProfile Rest Client API through `requires static io.vidocq.cyrano.mp.rest.client.api`, the module Vidocq ships (`io.vidocq.cyrano:cyrano-mp-rest-client-api`), for `HumboldtMpRestClientListener`; it no longer names the automatic module `microprofile.rest.client.api`.
+| `io.vidocq.microprofile.humboldt.rest`
+| `HumboldtServerRequestFilter`, `HumboldtServerResponseFilter`, `HumboldtSpanFinalizer`, `HumboldtEntityReadInterceptor` (JAX-RS `@Provider`; <<span-finalizer,failures>>). Reads the MicroProfile Rest Client API through `requires static io.vidocq.microprofile.cyrano.mp.rest.client.api`, the module Vidocq ships (`io.vidocq.microprofile.cyrano:cyrano-mp-rest-client-api`), for `HumboldtMpRestClientListener`; it no longer names the automatic module `microprofile.rest.client.api`.
 
-| `io.vidocq.humboldt.runtime`
+| `io.vidocq.microprofile.humboldt.runtime`
 | `HumboldtAutoConfigure`, `AutoConfiguredHumboldt`, `EnvConfig`.
 
-| `io.vidocq.humboldt.otel.interop`
+| `io.vidocq.microprofile.humboldt.otel.interop`
 | `OtelSpiAutoConfiguration` — ServiceLoader discovery of OTel SDK autoconfigure SPI providers (exporters, samplers, propagators, resources) supplied by the consumer.
 
 | `io.opentelemetry.api`, `io.opentelemetry.context`, `io.opentelemetry.instrumentation_annotations`
@@ -142,7 +142,7 @@ Upstream, the OpenTelemetry jars are automatic modules, which export every packa
 
 A module-layer test checks the result with `opentelemetry-exporter-otlp` 1.67 and the JDK sender: a span, a metric and a log record are exported (to a closed port, the only failure being the connection), with the exporter in the same layer as Humboldt's modules and in a child layer. The other modules of the lists (the OkHttp sender, the Jaeger remote sampler, ...) rest on `jdeps` only. An artifact that is not in the lists, such as an incubating (`-alpha`) one, must be given `--add-exports <module>/<package>=<consumer>` for each package it uses, where `<module>` is the Humboldt module that holds the package: `io.opentelemetry.api` for the `io.opentelemetry.api.*` packages, `io.opentelemetry.context` for `io.opentelemetry.context.internal.shaded` and `io.opentelemetry.common.impl` (`opentelemetry-common` is shaded into `humboldt-otel-context`). For 1.67.0-alpha, `opentelemetry-sdk-extension-incubator` uses `io.opentelemetry.context.internal.shaded` and `opentelemetry-api-incubator` uses `io.opentelemetry.common.impl`. The option applies to the boot layer only.
 
-`io.vidocq.humboldt.*.internal` packages are not exported, but for the encoders of `io.vidocq.humboldt.exporter.otlp.http.internal`, exported to `io.vidocq.humboldt.exporter.otlp.grpc` alone. Any other access fails with a clear Java Modules crash.
+`io.vidocq.microprofile.humboldt.*.internal` packages are not exported, but for the encoders of `io.vidocq.microprofile.humboldt.exporter.otlp.http.internal`, exported to `io.vidocq.microprofile.humboldt.exporter.otlp.grpc` alone. Any other access fails with a clear Java Modules crash.
 
 [#bean-archives]
 === Bean archives
@@ -179,9 +179,9 @@ public class TelemetryBootstrap {
     }
 }
 ----
-* **`vauban-api` is a runtime dependency** of `humboldt-cdi`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.vauban.api.ProxyLink` into the normal-scoped `HumboldtTelemetryProducers`; a container that cannot load that type cannot load the class, and Weld drops the producers with an INFO message (`WELD-000119`), then fails on the first injected `Tracer` or `Span` (BUG-20261010-01). `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban.
+* **`vauban-api` is a runtime dependency** of `humboldt-cdi`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.jakartaee.vauban.api.ProxyLink` into the normal-scoped `HumboldtTelemetryProducers`; a container that cannot load that type cannot load the class, and Weld drops the producers with an INFO message (`WELD-000119`), then fails on the first injected `Tracer` or `Span` (BUG-20261010-01). `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban.
 * **The Jakarta APIs come from the container** — CDI, Annotation and Jakarta REST are `provided` in `humboldt-cdi` and `humboldt-rest`. The Vidocq Telemetry extension brings Jakarta REST itself, so an application with no REST endpoint still starts.
-* [[span-finalizer]]**The span finalizer only records the exception.** `HumboldtSpanFinalizer`, an `ExceptionMapper<Throwable>`, records an exception escaping a resource on the current SERVER span and answers 500; the response filter ends the span. A `WebApplicationException` keeps its own response. The 500 is bare, with no entity: the client learns nothing of the failure, and the exception goes to an `ERROR` line of the `io.vidocq.humboldt.rest.HumboldtSpanFinalizer` logger, since mapping it skips the runtime's own. It answered `<SimpleName>: <message>` in `text/plain`, which could carry SQL text or request values, and nothing was logged (BUG-20261114-01). It used to inject `ContainerRequestContext`, which Jakarta REST does not make injectable into a provider, and to answer 500 for everything: on RESTEasy every application exception, even a 404, became an internal error (BUG-20261010-02).
+* [[span-finalizer]]**The span finalizer only records the exception.** `HumboldtSpanFinalizer`, an `ExceptionMapper<Throwable>`, records an exception escaping a resource on the current SERVER span and answers 500; the response filter ends the span. A `WebApplicationException` keeps its own response. The 500 is bare, with no entity: the client learns nothing of the failure, and the exception goes to an `ERROR` line of the `io.vidocq.microprofile.humboldt.rest.HumboldtSpanFinalizer` logger, since mapping it skips the runtime's own. It answered `<SimpleName>: <message>` in `text/plain`, which could carry SQL text or request values, and nothing was logged (BUG-20261114-01). It used to inject `ContainerRequestContext`, which Jakarta REST does not make injectable into a provider, and to answer 500 for everything: on RESTEasy every application exception, even a 404, became an internal error (BUG-20261010-02).
 * [[entity-read-failures]]**A request body the client got wrong stays a 400.** `HumboldtEntityReadInterceptor`, the outermost server `ReaderInterceptor`, records the failure to read a request entity (a body that is not JSON, a value the type refuses) on the SERVER span as an `exception` event, and lets it go on unchanged, so that an application mapper of its type still gets it. When no such mapper does, the finalizer answers it with a bare 400 and one `DEBUG` line naming the exception's class, without its message or stack trace; the span status stays unset, as OpenTelemetry's HTTP conventions want for a 4xx on a SERVER span. A failure that says the server cannot bind the type at all (a linkage, module access or reflective error in its causes) stays a 500, logged at `ERROR`, with one `exception` event. Any other read failure counts as the client's, as Cassini classifies it: a reader that fails on a bug of its own without such a cause (a `NullPointerException`, say) also gets a bare 400 and a `DEBUG` line. Which mapper gets the failure follows from Jakarta REST's choice of the most specific one: an application mapper of the raw failure, or of a type more specific than `Throwable` that it is (a `JsonbException` mapper, say), wins, and so does an application `ExceptionMapper<Throwable>`; but an application mapper of `BadRequestException`, `ClientErrorException` or `WebApplicationException` never sees it, since Humboldt answers the 400 where Cassini, without Humboldt, wraps the failure in a `BadRequestException`. This answer is checked on Cassini only. Before, the finalizer answered every unreadable body with a 500 and an `ERROR` line with its stack trace, which any client could repeat at will (BUG-20261216-07).
 
 [[deploying-on-an-application-server]]Deploying on an application server: what to keep off, what the WAR carries and the `server.xml` are in xref:integration.adoc#open-liberty[Integration, Open Liberty].
@@ -235,9 +235,9 @@ The exporters (`OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExp
 * *Compression*: none. Requests go uncompressed, and `OTEL_EXPORTER_OTLP_COMPRESSION` is not read, as over OTLP/HTTP.
 * *Where it comes from*: `humboldt-runtime` reads the module `requires static` and its artifact `provided`, so that
   Humboldt alone carries no Chappe jar. The Vidocq Telemetry extension brings it. Elsewhere, add
-  `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`; without it, `grpc` fails the start with a message that names the
+  `io.vidocq.microprofile.humboldt:humboldt-exporter-otlp-grpc`; without it, `grpc` fails the start with a message that names the
   artifact. On the module path, the module must be resolved: a module of the application requires it, or
-  `--add-modules io.vidocq.humboldt.exporter.otlp.grpc`.
+  `--add-modules io.vidocq.microprofile.humboldt.exporter.otlp.grpc`.
 
 [[concurrent-exports]]
 === Batches sent at once
@@ -261,7 +261,7 @@ exporter its HTTP/2 connection, and a CRaC checkpoint refuses a process with an 
 readers hold, waits for the requests in flight, then closes the client of each OTLP exporter; `reopen()` builds new
 ones after the restore. The providers, processors and exporters stay the same objects, so an application or an
 instrumentation that holds them keeps working. Between `release()` and `reopen()` an export fails at once and its data
-is dropped, with a warning. The exporters implement `io.vidocq.humboldt.sdk.common.Releasable`, for an application that
+is dropped, with a warning. The exporters implement `io.vidocq.microprofile.humboldt.sdk.common.Releasable`, for an application that
 assembles them itself. Under Vidocq, the Telemetry extension calls both around the checkpoint.
 
 === Sampling
@@ -400,7 +400,7 @@ Next: xref:internals.adoc[Internals].
 
 == Architecture rules
 
-`io.vidocq.humboldt:humboldt-architecture-tests` is a **test-only** module, never released. It runs Humboldt's architecture
+`io.vidocq.microprofile.humboldt:humboldt-architecture-tests` is a **test-only** module, never released. It runs Humboldt's architecture
 rules on the classes of every shipped module: the dependencies of each module (the OpenTelemetry API and context, never the OpenTelemetry SDK outside the interop bridge, and the Jakarta APIs the adapters read), the layers between the modules, no reflection outside the documented fallbacks of `internals.adoc`, no platform thread, no
 `ThreadLocal` outside the context storage. The rules come from `io.vidocq:vidocq-archrules`, the shared build and test library of `vidocq-parent`,
 in test scope; it brings ArchUnit (Apache-2.0), also test scope. A change that breaks a rule fails the build.

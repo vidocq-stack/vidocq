@@ -22,21 +22,21 @@
  * The target of the nightly OWASP ZAP scan (Vidocq/vidocq#273): Foy on Chappe with Vauban, serving the
  * surfaces a Servlet container is responsible for. A test vehicle, never published.
  */
-module io.vidocq.foy.zap {
+module io.vidocq.jakartaee.foy.zap {
     requires jakarta.servlet;
     requires jakarta.cdi;
-    requires io.vidocq.foy.chappe;
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.foy.chappe;
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.jakartaee.vauban.core;
 
     // The companions foy-processor generates: Foy builds the web components without reflection.
-    provides io.vidocq.foy.spi.gen.WebComponent with
-            io.vidocq.foy.zap.EchoServlet$$FoyComponent,
-            io.vidocq.foy.zap.ErrorServlet$$FoyComponent,
-            io.vidocq.foy.zap.RedirectServlet$$FoyComponent,
-            io.vidocq.foy.zap.SecurityHeadersFilter$$FoyComponent,
-            io.vidocq.foy.zap.SessionServlet$$FoyComponent;
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent with
+            io.vidocq.jakartaee.foy.zap.EchoServlet$$FoyComponent,
+            io.vidocq.jakartaee.foy.zap.ErrorServlet$$FoyComponent,
+            io.vidocq.jakartaee.foy.zap.RedirectServlet$$FoyComponent,
+            io.vidocq.jakartaee.foy.zap.SecurityHeadersFilter$$FoyComponent,
+            io.vidocq.jakartaee.foy.zap.SessionServlet$$FoyComponent;
 
     // The bean index vauban-processor generates.
-    provides io.vidocq.vauban.api.VaubanComponentProvider with io.vidocq.foy.zap._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with io.vidocq.jakartaee.foy.zap._VaubanComponents;
 }

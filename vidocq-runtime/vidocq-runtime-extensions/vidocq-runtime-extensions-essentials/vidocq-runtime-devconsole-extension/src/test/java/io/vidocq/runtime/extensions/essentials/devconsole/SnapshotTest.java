@@ -27,7 +27,7 @@ import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.runtime.spi.report.StartupReportView;
-import io.vidocq.chappe.api.HttpMethod;
+import io.vidocq.transport.chappe.api.HttpMethod;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -166,7 +166,7 @@ class SnapshotTest {
 
     /** The document a request gets, the query parameters it carries applied. */
     private static Map<String, Object> answered(Snapshot snapshot, Map<String, String> query) throws IOException {
-        io.vidocq.chappe.api.Response response = snapshot.handle(
+        io.vidocq.transport.chappe.api.Response response = snapshot.handle(
                 new FakeRequest(HttpMethod.GET, "/api/snapshot", "127.0.0.1:8888", query));
         try (InputStream in = response.body().asInputStream()) {
             return Json.object(new String(in.readAllBytes(), StandardCharsets.UTF_8));

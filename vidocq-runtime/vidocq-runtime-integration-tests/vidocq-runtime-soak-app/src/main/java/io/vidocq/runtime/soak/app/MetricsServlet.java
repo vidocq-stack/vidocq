@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.soak.app;
 
-import io.vidocq.mansart.pool.core.MansartDataSource;
-import io.vidocq.mansart.pool.PoolMetrics;
+import io.vidocq.jakartaee.mansart.pool.core.MansartDataSource;
+import io.vidocq.jakartaee.mansart.pool.PoolMetrics;
 
 import com.sun.management.GarbageCollectorMXBean;
 import com.sun.management.GcInfo;

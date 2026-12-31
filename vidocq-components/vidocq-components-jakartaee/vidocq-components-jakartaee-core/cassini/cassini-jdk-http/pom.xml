@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,11 +14,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
         </dependency>
 
@@ -38,7 +38,7 @@
                     <!-- Tests capture the adapter's System.Logger output through
                          java.util.logging; the main module does not read java.logging. -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-reads io.vidocq.cassini.jdkhttp=java.logging</argLine>
+                    <argLine>@{argLine} --add-reads io.vidocq.jakartaee.cassini.jdkhttp=java.logging</argLine>
                 </configuration>
             </plugin>
         </plugins>

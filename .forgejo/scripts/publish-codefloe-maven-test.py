@@ -105,16 +105,16 @@ class PublishTest(unittest.TestCase):
         directory = self.root / "target" / "central-publishing"
         directory.mkdir(parents=True)
         path = directory / "central-bundle.zip"
-        base = "io/vidocq/chappe-api/%s/chappe-api-%s" % (version, version)
+        base = "io/vidocq/transport/chappe-api/%s/chappe-api-%s" % (version, version)
         with zipfile.ZipFile(path, "w") as z:
-            z.writestr("io/vidocq/chappe-api/%s/" % version, b"")
+            z.writestr("io/vidocq/transport/chappe-api/%s/" % version, b"")
             for suffix in (".pom", ".jar", ".jar.asc", "-sources.jar", "-cyclonedx.json", ".pom.md5", ".jar.sha1",
                            ".jar.sha256", ".jar.sha512"):
                 z.writestr(base + suffix, ("content of " + suffix).encode())
-            z.writestr("io/vidocq/chappe-api/maven-metadata.xml", b"<metadata/>")
+            z.writestr("io/vidocq/transport/chappe-api/maven-metadata.xml", b"<metadata/>")
             # What central-publishing 0.10.0 puts in its bundle besides the artifacts (seen in a local bundle).
-            z.writestr("io/vidocq/chappe-api/maven-metadata-local.xml", b"<metadata/>")
-            z.writestr("io/vidocq/chappe-api/%s/_remote.repositories" % version, b"#")
+            z.writestr("io/vidocq/transport/chappe-api/maven-metadata-local.xml", b"<metadata/>")
+            z.writestr("io/vidocq/transport/chappe-api/%s/_remote.repositories" % version, b"#")
             for name in extra:
                 z.writestr(name, b"x")
         return path
@@ -132,7 +132,7 @@ class PublishTest(unittest.TestCase):
         self.bundle()
         code, _ = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0")
         self.assertEqual(0, code)
-        prefix = "/api/packages/Vidocq/maven/io/vidocq/chappe-api/0.4.0/chappe-api-0.4.0"
+        prefix = "/api/packages/Vidocq/maven/io/vidocq/transport/chappe-api/0.4.0/chappe-api-0.4.0"
         self.assertEqual(sorted(prefix + s for s in (".pom", ".jar", ".jar.asc", "-sources.jar", "-cyclonedx.json")),
                          self.puts())
         body = {path: body for method, path, body in self.registry.requests if method == "PUT"}
@@ -140,14 +140,14 @@ class PublishTest(unittest.TestCase):
 
     def test_a_file_already_in_the_registry_is_not_an_error(self):
         self.bundle()
-        self.registry.existing.add("/api/packages/Vidocq/maven/io/vidocq/chappe-api/0.4.0/chappe-api-0.4.0.jar")
+        self.registry.existing.add("/api/packages/Vidocq/maven/io/vidocq/transport/chappe-api/0.4.0/chappe-api-0.4.0.jar")
         code, out = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0")
         self.assertEqual(0, code)
         self.assertIn("4 uploaded, 1 already there", out)
 
     def test_a_server_error_is_tried_again(self):
         self.bundle()
-        path = "/api/packages/Vidocq/maven/io/vidocq/chappe-api/0.4.0/chappe-api-0.4.0.pom"
+        path = "/api/packages/Vidocq/maven/io/vidocq/transport/chappe-api/0.4.0/chappe-api-0.4.0.pom"
         self.registry.fail_once.add(path)
         code, _ = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0")
         self.assertEqual(0, code)
@@ -161,7 +161,7 @@ class PublishTest(unittest.TestCase):
         self.assertIn("401", out)
 
     def test_a_file_of_another_version_stops_before_any_upload(self):
-        self.bundle(extra=["io/vidocq/chappe-http/0.4.1/chappe-http-0.4.1.jar"])
+        self.bundle(extra=["io/vidocq/transport/chappe-http/0.4.1/chappe-http-0.4.1.jar"])
         code, out = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0")
         self.assertEqual(1, code)
         self.assertIn("chappe-http-0.4.1.jar", out)

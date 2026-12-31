@@ -138,7 +138,7 @@ A single, complete `pom.xml`:
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.humboldt</groupId>
+            <groupId>io.vidocq.microprofile.humboldt</groupId>
             <artifactId>humboldt-runtime</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -183,7 +183,7 @@ package com.example.shop;
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
-import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+import io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure;
 import java.util.concurrent.TimeUnit;
 
 public class Main {
@@ -235,7 +235,7 @@ This project runs on the class path. On the module path, add a `module-info.java
 [source,java]
 ----
 module com.example.shop {
-    requires io.vidocq.humboldt.runtime;
+    requires io.vidocq.microprofile.humboldt.runtime;
     requires io.opentelemetry.api;
     requires io.opentelemetry.context;
 }

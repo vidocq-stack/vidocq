@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
-    <entity class="io.vidocq.noether.jpa.core.model.xml.fixtures.Plain">
+    <entity class="io.vidocq.jakartaee.noether.jpa.core.model.xml.fixtures.Plain">
         <attributes>
             <id name="id"/>
             <basic name="colour"/>

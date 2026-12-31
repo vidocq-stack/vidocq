@@ -106,7 +106,7 @@
             request/response bodies (JsonBProviderTest and the cditests entity round-trips).
         -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <version>${champollion.version}</version>
         </dependency>
@@ -127,7 +127,7 @@
             with "Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found".
         -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-client</artifactId>
             <version>${cassini.version}</version>
             <scope>test</scope>

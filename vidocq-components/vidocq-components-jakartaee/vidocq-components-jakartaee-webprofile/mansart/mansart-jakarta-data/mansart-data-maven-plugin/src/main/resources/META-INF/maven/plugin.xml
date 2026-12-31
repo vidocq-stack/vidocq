@@ -3,7 +3,7 @@
 <plugin>
     <name>Mansart Data Maven Plugin</name>
     <description>Ahead-of-time generation of repository implementations for @Repository interfaces in dependency jars</description>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-maven-plugin</artifactId>
     <version>@project.version@</version>
     <goalPrefix>mansart-data</goalPrefix>
@@ -14,7 +14,7 @@
             <goal>generate-external-repositories</goal>
             <description>Scan compile-classpath dependency jars for @Repository interfaces that have no
                 generated implementation and emit one ahead of time into an application-owned package.</description>
-            <implementation>io.vidocq.mansart.data.maven.GenerateExternalRepositoriesMojo</implementation>
+            <implementation>io.vidocq.jakartaee.mansart.data.maven.GenerateExternalRepositoriesMojo</implementation>
             <language>java</language>
             <instantiationStrategy>per-lookup</instantiationStrategy>
             <phase>generate-sources</phase>

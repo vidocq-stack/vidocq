@@ -19,10 +19,10 @@
  */
 package io.vidocq.runtime.arquillian;
 
-import io.vidocq.ibarra.compiler.GenerationOptions;
-import io.vidocq.ibarra.compiler.JspConfigurationParser;
-import io.vidocq.ibarra.compiler.JspPropertyGroup;
-import io.vidocq.ibarra.compiler.PagePrecompiler;
+import io.vidocq.jakartaee.ibarra.compiler.GenerationOptions;
+import io.vidocq.jakartaee.ibarra.compiler.JspConfigurationParser;
+import io.vidocq.jakartaee.ibarra.compiler.JspPropertyGroup;
+import io.vidocq.jakartaee.ibarra.compiler.PagePrecompiler;
 
 import javax.tools.ToolProvider;
 import java.io.ByteArrayOutputStream;
@@ -72,8 +72,8 @@ final class WarJspPages {
     private static final String META_INF = "META-INF/";
     private static final String MODULE_INFO = "module-info.class";
 
-    private static final Set<String> COMPILE_MODULES = Set.of("io.vidocq.ibarra.api", "io.vidocq.ibarra.core",
-            "io.vidocq.peano.api", "io.vidocq.peano.core", "io.vidocq.foy.api", "jakarta.servlet",
+    private static final Set<String> COMPILE_MODULES = Set.of("io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.ibarra.core",
+            "io.vidocq.jakartaee.peano.api", "io.vidocq.jakartaee.peano.core", "io.vidocq.jakartaee.foy.api", "jakarta.servlet",
             "jakarta.servlet.jsp", "jakarta.el");
 
     private WarJspPages() {}
@@ -81,7 +81,7 @@ final class WarJspPages {
     /** Whether Ibarra's page compiler is on the class path. */
     static boolean available() {
         try {
-            Class.forName("io.vidocq.ibarra.compiler.PagePrecompiler", false, WarJspPages.class.getClassLoader());
+            Class.forName("io.vidocq.jakartaee.ibarra.compiler.PagePrecompiler", false, WarJspPages.class.getClassLoader());
             return true;
         } catch (ClassNotFoundException _) {
             return false;
@@ -108,8 +108,8 @@ final class WarJspPages {
         Path descriptor = sources.resolve("module-info.java");
         Files.writeString(descriptor, "module " + MODULE + " { requires java.desktop; requires java.naming; "
                 + "requires jakarta.el; requires jakarta.servlet; requires jakarta.servlet.jsp; "
-                + "requires io.vidocq.ibarra.api; requires io.vidocq.foy.api; "
-                + "provides io.vidocq.foy.spi.jsp.JspEngine with " + ENGINE + "; }");
+                + "requires io.vidocq.jakartaee.ibarra.api; requires io.vidocq.jakartaee.foy.api; "
+                + "provides io.vidocq.jakartaee.foy.spi.jsp.JspEngine with " + ENGINE + "; }");
         Path engine = sources.resolve(ENGINE.replace('.', '/') + ".java");
         Files.createDirectories(engine.getParent());
         Files.writeString(engine, ENGINE_SOURCE);
@@ -131,12 +131,12 @@ final class WarJspPages {
     private static final String ENGINE_SOURCE = """
             package vidocq.tck.pages.engine;
 
-            public final class Engine implements io.vidocq.foy.spi.jsp.JspEngine {
-                private final io.vidocq.foy.spi.jsp.JspEngine ibarra;
+            public final class Engine implements io.vidocq.jakartaee.foy.spi.jsp.JspEngine {
+                private final io.vidocq.jakartaee.foy.spi.jsp.JspEngine ibarra;
 
                 public Engine() throws ReflectiveOperationException {
-                    ibarra = (io.vidocq.foy.spi.jsp.JspEngine) Class
-                            .forName("io.vidocq.ibarra.foy.internal.IbarraJspEngine", true,
+                    ibarra = (io.vidocq.jakartaee.foy.spi.jsp.JspEngine) Class
+                            .forName("io.vidocq.jakartaee.ibarra.foy.internal.IbarraJspEngine", true,
                                     Engine.class.getClassLoader())
                             .getConstructor().newInstance();
                 }

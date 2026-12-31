@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,13 +14,13 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
         </dependency>
         <!-- MicroProfile Config API (module org.eclipse.microprofile.config): optional, read directly when the
              application has it, reflection otherwise. -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
             <version>${ravel.version}</version>
             <optional>true</optional>
@@ -49,7 +49,7 @@
         <!-- Compile-only: supplies the VaubanComponentProvider service type referenced by the
              APT-generated _VaubanComponents. Provided scope: no runtime dependency on Vauban. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
             <scope>provided</scope>
@@ -61,17 +61,17 @@
         </dependency>
         <!-- CDI container for the integration tests -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -89,12 +89,12 @@
                         dependency jars). During the main compile it generates _ClientProxy/_Factory,
                         META-INF/vauban-beans.list (runtime discovery, both class path and module path)
                         and an in-module _VaubanComponents per package (instantiation / producer
-                        invocation, no `opens … to io.vidocq.vauban.core`). Build-time only: adds no
+                        invocation, no `opens … to io.vidocq.jakartaee.vauban.core`). Build-time only: adds no
                         compile/runtime dependency on Vauban, and the output stays inert under Weld.
                     -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -115,9 +115,9 @@
                                 <arg>--add-modules</arg>
                                 <arg>jdk.httpserver</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cyrano.cdi.vauban=jdk.httpserver</arg>
+                                <arg>io.vidocq.microprofile.cyrano.cdi.vauban=jdk.httpserver</arg>
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.cyrano.core/io.vidocq.cyrano.internal.gen=io.vidocq.cyrano.cdi.vauban</arg>
+                                <arg>io.vidocq.microprofile.cyrano.core/io.vidocq.microprofile.cyrano.internal.gen=io.vidocq.microprofile.cyrano.cdi.vauban</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -125,7 +125,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
@@ -133,7 +133,7 @@
                     </dependency>
                 </dependencies>
             </plugin>
-            <!-- Tests run on the module path, patched into io.vidocq.cyrano.cdi.vauban (test dependencies
+            <!-- Tests run on the module path, patched into io.vidocq.microprofile.cyrano.cdi.vauban (test dependencies
                  such as vauban-core are not read by the module, hence the reads below):
                  - they serve requests with the JDK HTTP server and inspect the proxy registry,
                    internal to cyrano-core;
@@ -151,9 +151,9 @@
                     <argLine>
                         @{argLine}
                         --add-modules jdk.httpserver
-                        --add-reads io.vidocq.cyrano.cdi.vauban=jdk.httpserver,io.vidocq.vauban.core
-                        --add-exports io.vidocq.cyrano.core/io.vidocq.cyrano.internal.gen=io.vidocq.cyrano.cdi.vauban
-                        --add-opens io.vidocq.cyrano.cdi.vauban/io.vidocq.cyrano.cdi.internal=io.vidocq.vauban.core,io.vidocq.cyrano.core
+                        --add-reads io.vidocq.microprofile.cyrano.cdi.vauban=jdk.httpserver,io.vidocq.jakartaee.vauban.core
+                        --add-exports io.vidocq.microprofile.cyrano.core/io.vidocq.microprofile.cyrano.internal.gen=io.vidocq.microprofile.cyrano.cdi.vauban
+                        --add-opens io.vidocq.microprofile.cyrano.cdi.vauban/io.vidocq.microprofile.cyrano.cdi.internal=io.vidocq.jakartaee.vauban.core,io.vidocq.microprofile.cyrano.core
                     </argLine>
                 </configuration>
             </plugin>

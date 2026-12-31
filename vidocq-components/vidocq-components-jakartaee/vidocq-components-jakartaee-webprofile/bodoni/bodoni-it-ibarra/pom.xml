@@ -17,7 +17,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>io.vidocq.bodoni</groupId>
+        <groupId>io.vidocq.jakartaee.bodoni</groupId>
         <artifactId>bodoni-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -37,16 +37,16 @@
         <!-- The application: Bodoni's tags and functions, the Ibarra and Peano APIs the
              precompiled pages call. -->
         <dependency>
-            <groupId>io.vidocq.bodoni</groupId>
+            <groupId>io.vidocq.jakartaee.bodoni</groupId>
             <artifactId>bodoni-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-api</artifactId>
             <version>${ibarra.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-api</artifactId>
             <version>${peano.version}</version>
         </dependency>
@@ -65,30 +65,30 @@
 
         <!-- The runtime of the forked host (as in ibarra-tck). -->
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-foy</artifactId>
             <version>${ibarra.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-core</artifactId>
             <version>${foy.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.peano</groupId>
+            <groupId>io.vidocq.jakartaee.peano</groupId>
             <artifactId>peano-core</artifactId>
             <version>${peano.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.bodoni</groupId>
+            <groupId>io.vidocq.jakartaee.bodoni</groupId>
             <artifactId>bodoni-peano</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <version>${chappe.version}</version>
             <scope>test</scope>
@@ -111,7 +111,7 @@
     <build>
         <plugins>
             <plugin>
-                <groupId>io.vidocq.ibarra</groupId>
+                <groupId>io.vidocq.jakartaee.ibarra</groupId>
                 <artifactId>ibarra-maven-plugin</artifactId>
                 <version>${ibarra.version}</version>
                 <executions>
@@ -136,7 +136,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>java.compiler,java.net.http</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.bodoni.it.ibarra=java.compiler,java.net.http</arg>
+                                <arg>io.vidocq.jakartaee.bodoni.it.ibarra=java.compiler,java.net.http</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>

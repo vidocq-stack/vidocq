@@ -18,17 +18,17 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /**
- * The Vauban glue of {@code io.vidocq.champollion.jsonb.cdi}: the components that let Vauban create the JSON-B
+ * The Vauban glue of {@code io.vidocq.jakartaee.champollion.jsonb.cdi}: the components that let Vauban create the JSON-B
  * registry, call its observers and proxy it, without reflection and without an {@code opens}. The Vidocq runtime
  * extension that brings the registry adds this module; another CDI container needs nothing of it.
  */
-module io.vidocq.champollion.jsonb.cdi.vauban {
-    requires io.vidocq.champollion.jsonb;
-    requires io.vidocq.champollion.jsonb.cdi;
-    requires io.vidocq.vauban.api;
+module io.vidocq.jakartaee.champollion.jsonb.cdi.vauban {
+    requires io.vidocq.jakartaee.champollion.jsonb;
+    requires io.vidocq.jakartaee.champollion.jsonb.cdi;
+    requires io.vidocq.jakartaee.vauban.api;
     requires jakarta.cdi;
 
     // Exports nothing: Vauban loads the components as a service.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.champollion.jsonb.cdi.vauban.JsonbCdiVaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.champollion.jsonb.cdi.vauban.JsonbCdiVaubanComponents;
 }

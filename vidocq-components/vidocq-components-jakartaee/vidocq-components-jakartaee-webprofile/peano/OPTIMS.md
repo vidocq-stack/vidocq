@@ -76,28 +76,28 @@ Expressly's internal cache design has not been investigated here.
 
 ### Expression creation
 
-[`PeanoValueExpression.text`](peano-core/src/main/java/io/vidocq/peano/core/internal/PeanoValueExpression.java)
+[`PeanoValueExpression.text`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/PeanoValueExpression.java)
 parses the source on each call, captures variables and functions through separate
 AST traversals, and constructs an expression whose constructor builds a normalized
 identity tree through
-[`ExpressionIdentity`](peano-core/src/main/java/io/vidocq/peano/core/internal/ExpressionIdentity.java).
+[`ExpressionIdentity`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/ExpressionIdentity.java).
 The normalization recursively creates additional AST records and lists.
 
-[`Bindings`](peano-core/src/main/java/io/vidocq/peano/core/internal/evaluation/Bindings.java)
+[`Bindings`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/evaluation/Bindings.java)
 allocates maps and visited sets for capture. Lambda nesting creates additional sets
 to exclude local parameter names. These operations are plausible contributors to
 creation cost; the benchmark does not isolate their individual costs.
 
 ### Interpreted evaluation
 
-[`Interpreter`](peano-core/src/main/java/io/vidocq/peano/core/internal/evaluation/Interpreter.java)
+[`Interpreter`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/evaluation/Interpreter.java)
 creates an evaluator object per entry. Numeric literal evaluation calls
 `Long.valueOf(token.text())` or `Double.valueOf(token.text())` on each visit.
 Negative integer literals have a separate path that constructs their signed text.
 This repeats numeric parsing during evaluation even though the token is immutable.
 
 Arithmetic delegates to
-[`Arithmetic`](peano-core/src/main/java/io/vidocq/peano/core/internal/evaluation/Arithmetic.java),
+[`Arithmetic`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/evaluation/Arithmetic.java),
 which selects a numeric domain and converts operands through `ELContext.convertToType`.
 The outer expression also converts its result to its expected type. Captured object
 ValueExpressions perform their own expected-type conversion when read. Consequently,
@@ -107,11 +107,11 @@ JIT may eliminate some of it; allocation profiling must establish what survives.
 
 ### Compiled evaluation
 
-[`ExpressionCompiler`](peano-compiler/src/main/java/io/vidocq/peano/compiler/ExpressionCompiler.java)
+[`ExpressionCompiler`](peano-compiler/src/main/java/io/vidocq/jakartaee/peano/compiler/ExpressionCompiler.java)
 emits constants for valid numeric literals, runtime failures for invalid selected
 literals, and numeric dispatch for operands whose types are dynamic. Its
 `numericOperand`, `bigOperand` and arithmetic emission retain context conversion.
-[`CompiledValueExpression`](peano-api/src/main/java/io/vidocq/peano/spi/CompiledValueExpression.java)
+[`CompiledValueExpression`](peano-api/src/main/java/io/vidocq/jakartaee/peano/spi/CompiledValueExpression.java)
 retains before/after notifications and final expected-type conversion.
 
 The compiler therefore removes parsing and interpreter traversal, while substantial
@@ -121,7 +121,7 @@ inlining or another operation explains the remaining arithmetic cost requires pr
 ### Lambdas and collections
 
 Interpreted lambda evaluation constructs a `LambdaExpression` and
-[`LambdaBody`](peano-core/src/main/java/io/vidocq/peano/core/internal/evaluation/LambdaBody.java).
+[`LambdaBody`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/evaluation/LambdaBody.java).
 Capture traverses the body and allocates capture bookkeeping; invocation supplies an
 argument array and enters a lexical scope. Compiled lambda emission constructs
 parameter/name arrays at the creation site. These are allocation candidates rather
@@ -132,7 +132,7 @@ Set literals first construct a list, then a `LinkedHashSet`; maps start with a
 default-sized `LinkedHashMap`. Compiled emission follows the same broad construction
 pattern. Avoid proposing list pre-sizing as a new optimization: it already exists.
 
-[`GeneratedAccessorELResolver`](peano-core/src/main/java/io/vidocq/peano/core/internal/evaluation/GeneratedAccessorELResolver.java)
+[`GeneratedAccessorELResolver`](peano-core/src/main/java/io/vidocq/jakartaee/peano/core/internal/evaluation/GeneratedAccessorELResolver.java)
 uses an immutable exact-type table map and context registration. The measured property
 path already uses generated calls. Other factory/context setup and service-discovery
 paths are outside the evaluation timer and need separate startup measurements.
@@ -358,7 +358,7 @@ Run from the checkout with the pinned Java 25 and Maven 3.10.0 environment:
 
 ```bash
 rtk ./mvnw -ntp -Pbench,beans-compat clean package
-rtk ./run-bench.sh 'io.vidocq.peano.bench.(CreationBenchmark.create|EvaluationBenchmark.evaluate)$' -wi 5 -w 1s -i 8 -r 1s -f 3 -rf json -rff peano-bench/target/optim-baseline.json
+rtk ./run-bench.sh 'io.vidocq.jakartaee.peano.bench.(CreationBenchmark.create|EvaluationBenchmark.evaluate)$' -wi 5 -w 1s -i 8 -r 1s -f 3 -rf json -rff peano-bench/target/optim-baseline.json
 ```
 
 Archive accepted raw results under `peano-bench/results/` with a dated name and

@@ -21,8 +21,8 @@
  * An application module as Noether expects it: the packages holding managed classes are opened to the provider,
  * which reaches them through a private lookup. The {@code closed} package is deliberately not opened.
  */
-module io.vidocq.noether.jpa.moduleit {
+module io.vidocq.jakartaee.noether.jpa.moduleit {
     requires jakarta.persistence;
 
-    opens io.vidocq.noether.jpa.moduleit.opened to io.vidocq.noether.jpa.core;
+    opens io.vidocq.jakartaee.noether.jpa.moduleit.opened to io.vidocq.jakartaee.noether.jpa.core;
 }

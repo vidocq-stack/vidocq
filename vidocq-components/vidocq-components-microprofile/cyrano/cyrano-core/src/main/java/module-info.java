@@ -35,8 +35,8 @@
  * <p>JSON serialization is performed via Jakarta JSON-B (jakarta.json.bind);
  * champollion is the reference implementation provided at runtime.</p>
  */
-module io.vidocq.cyrano.core {
-    requires transitive io.vidocq.cyrano.api;
+module io.vidocq.microprofile.cyrano.core {
+    requires transitive io.vidocq.microprofile.cyrano.api;
 
     //JSON-B for serialization of query/response bodies (spec §4.2)
     requires jakarta.json.bind;
@@ -53,23 +53,23 @@ module io.vidocq.cyrano.core {
     requires static org.reactivestreams;
 
     //SPI runtime exported — stable entry point for adapters (cyrano-cdi-vauban).
-    //The io.vidocq.cyrano.internal package remains voluntarily unexported
+    //The io.vidocq.microprofile.cyrano.internal package remains voluntarily unexported
     //(Java Modules border of the project).
-    exports io.vidocq.cyrano.runtime;
+    exports io.vidocq.microprofile.cyrano.runtime;
 
     //SPI MicroProfile Rest Client: the solver is also declared via META-INF/services
     //for ClassLoader fallback (RestClientBuilderResolver.instance() uses both).
     provides org.eclipse.microprofile.rest.client.spi.RestClientBuilderResolver
-            with io.vidocq.cyrano.runtime.CyranoRestClientBuilderResolver;
+            with io.vidocq.microprofile.cyrano.runtime.CyranoRestClientBuilderResolver;
 
     //M4-3 — SPI for instantization of providers (filters, mappers, etc.): allows
     // adapters such as cyrano-cdi-vauban to provide CDI-managed instances.
-    uses io.vidocq.cyrano.runtime.ProviderInstantiator;
+    uses io.vidocq.microprofile.cyrano.runtime.ProviderInstantiator;
 
     //CG-01 — generated $$CyranoClient factories (Cyrano annotation processor):
     //a strict Java Modules user module declares `provides ClientProxyFactory with ...`
     //and keeps its client package fully encapsulated.
-    uses io.vidocq.cyrano.spi.gen.ClientProxyFactory;
+    uses io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory;
 
     //MP Rest Client 4.0 §10.1 and §10.2 — the builder and client listeners, looked up with
     //ServiceLoader when a builder is created and when a client is built. Usually provided by

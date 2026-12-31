@@ -95,7 +95,7 @@ The brick never changes for this: it is used outside Vidocq and depends on no Vi
 `-dev` module. The runtime extension keeps the startup-report section — it is not a dev tool, it prints in
 every mode, production logs included — and drops only the live half, `sample`/`charts`/`actions`, into the
 `-dev` module next to it, same parent, same version, artifact id suffixed `-dev`, Java module name suffixed
-`.dev`: `vidocq-runtime-mansart-pool-extension-dev`, module `io.vidocq.runtime.extensions.jakartaee.web.
+`.dev`: `vidocq-runtime-mansart-pool-extension-dev`, module `io.vidocq.runtime.extensions.jakartaee.
 mansart.pool.dev`. Nothing else ever depends on the `-dev` module, and it is never a dependency of anything
 that gets packaged.
 
@@ -131,22 +131,22 @@ Declared as any service, `provides` for the module path and the file for the cla
 
 [source,java]
 ----
-module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev {
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
+module io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev {
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
     requires io.vidocq.runtime.spi.devconsole;
-    requires io.vidocq.mansart.pool.api;
-    requires io.vidocq.mansart.pool.core;
+    requires io.vidocq.jakartaee.mansart.pool.api;
+    requires io.vidocq.jakartaee.mansart.pool.core;
     requires java.sql;
 
     provides io.vidocq.runtime.spi.devconsole.LivePanel
-            with io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev.PoolsLivePanel;
+            with io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev.PoolsLivePanel;
 }
 ----
 
 .`src/main/resources/META-INF/services/io.vidocq.runtime.spi.devconsole.LivePanel`
 [source,text]
 ----
-io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev.PoolsLivePanel
+io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev.PoolsLivePanel
 ----
 
 The console loads every `LivePanel` it finds this way (`uses io.vidocq.runtime.spi.devconsole.LivePanel;` in
@@ -189,8 +189,8 @@ binary, every launch but `vidocq:dev`) is legal, so the runtime extension works 
 [source,java]
 ----
 // what the runtime extension's module-info.java adds, next to its usual exports
-exports io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live
-        to io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev;
+exports io.vidocq.runtime.extensions.jakartaee.mansart.pool.live
+        to io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev;
 ----
 
 What that package holds is either of two shapes, both public, read-only, and free of any Vidocq SPI type but
@@ -1054,7 +1054,7 @@ public void onStop() {
 }
 ----
 
-`MansartPoolsLive` itself, in `io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live`, is the whole of what the `-dev` module ever reads from this extension — a holder, not a proxy, with no lifecycle of its own:
+`MansartPoolsLive` itself, in `io.vidocq.runtime.extensions.jakartaee.mansart.pool.live`, is the whole of what the `-dev` module ever reads from this extension — a holder, not a proxy, with no lifecycle of its own:
 
 [source,java]
 ----
@@ -1084,8 +1084,8 @@ and the module exports that package to its companion only:
 [source,java]
 ----
 // what MansartPoolExtension's module-info.java adds, next to its usual exports
-exports io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.live
-        to io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev;
+exports io.vidocq.runtime.extensions.jakartaee.mansart.pool.live
+        to io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev;
 ----
 
 The unnamed pool is labelled `@Default`, which no pool name can be mistaken for, a pool named `default` included. Named pools follow in name order.
@@ -1250,15 +1250,15 @@ The panel's documentation also says how *not* to read these gauges: `maxSize - a
 
 [source,java]
 ----
-module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev {
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
+module io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev {
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
     requires io.vidocq.runtime.spi.devconsole;
-    requires io.vidocq.mansart.pool.api;
-    requires io.vidocq.mansart.pool.core;
+    requires io.vidocq.jakartaee.mansart.pool.api;
+    requires io.vidocq.jakartaee.mansart.pool.core;
     requires java.sql;
 
     provides io.vidocq.runtime.spi.devconsole.LivePanel
-            with io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.dev.PoolsLivePanel;
+            with io.vidocq.runtime.extensions.jakartaee.mansart.pool.dev.PoolsLivePanel;
 }
 ----
 

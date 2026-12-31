@@ -17,22 +17,22 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.grimm.core {
+module io.vidocq.microprofile.grimm.core {
   requires org.eclipse.microprofile.openapi;
   requires jakarta.ws.rs;
   requires jakarta.annotation;
   requires org.eclipse.microprofile.config;
 
-  exports io.vidocq.grimm.internal to io.vidocq.grimm.cdi.vauban, io.vidocq.grimm.processor;
-  exports io.vidocq.grimm.internal.config to io.vidocq.grimm.cdi.vauban;
-  exports io.vidocq.grimm.internal.merger to io.vidocq.grimm.cdi.vauban;
-  exports io.vidocq.grimm.internal.schema to io.vidocq.grimm.cdi.vauban, io.vidocq.grimm.processor;
-  exports io.vidocq.grimm.internal.reader;
+  exports io.vidocq.microprofile.grimm.internal to io.vidocq.microprofile.grimm.cdi.vauban, io.vidocq.microprofile.grimm.processor;
+  exports io.vidocq.microprofile.grimm.internal.config to io.vidocq.microprofile.grimm.cdi.vauban;
+  exports io.vidocq.microprofile.grimm.internal.merger to io.vidocq.microprofile.grimm.cdi.vauban;
+  exports io.vidocq.microprofile.grimm.internal.schema to io.vidocq.microprofile.grimm.cdi.vauban, io.vidocq.microprofile.grimm.processor;
+  exports io.vidocq.microprofile.grimm.internal.reader;
   // CG-06 — compile-time OpenAPI contributions ($$GrimmModel companions).
-  exports io.vidocq.grimm.spi.gen;
-  uses io.vidocq.grimm.spi.gen.OpenApiContribution;
+  exports io.vidocq.microprofile.grimm.spi.gen;
+  uses io.vidocq.microprofile.grimm.spi.gen.OpenApiContribution;
 
   provides org.eclipse.microprofile.openapi.spi.OASFactoryResolver
-      with io.vidocq.grimm.internal.factory.GrimmOASFactoryResolver;
+      with io.vidocq.microprofile.grimm.internal.factory.GrimmOASFactoryResolver;
 }
 

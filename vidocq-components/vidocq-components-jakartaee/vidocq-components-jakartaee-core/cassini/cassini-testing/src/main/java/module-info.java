@@ -27,15 +27,15 @@
  * <p>This module is <b>published</b>, unlike {@code cassini-tck} which runs the
  * official Jakarta RESTful WS TCK and is never deployed.</p>
  */
-module io.vidocq.cassini.testing {
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.cassini.core;
-    requires io.vidocq.cassini.chappe;
-    requires io.vidocq.chappe.api;
+module io.vidocq.jakartaee.cassini.testing {
+    requires io.vidocq.jakartaee.cassini.api;
+    requires io.vidocq.jakartaee.cassini.core;
+    requires io.vidocq.jakartaee.cassini.chappe;
+    requires io.vidocq.transport.chappe.api;
     requires jakarta.ws.rs;
     requires jakarta.cdi;
 
     requires static java.net.http;
 
-    exports io.vidocq.cassini.testing;
+    exports io.vidocq.jakartaee.cassini.testing;
 }

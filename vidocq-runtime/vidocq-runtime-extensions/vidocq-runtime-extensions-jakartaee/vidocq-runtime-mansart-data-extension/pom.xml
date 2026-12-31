@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
+        <artifactId>vidocq-runtime-extensions-jakartaee</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vidocq-runtime-mansart-data-extension</artifactId>
+    <name>Vidocq :: Core Extensions :: Mansart Data</name>
+    <description>Wires Jakarta Data 1.0 (mansart-data) into the Vidocq lifecycle. The mansart-data-cdi BCE is auto-discovered by Vauban; this extension fails fast on boot if the DataSource is missing or unreachable, and logs the discovered repositories.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
+            <artifactId>vauban-classloader-spi</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Mansart Jakarta Data stack — pulled transitively so the application only needs to
+             declare ONE dep (this extension) to get repositories injectable. -->
+        <dependency>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
+            <artifactId>mansart-data-core</artifactId>
+            <version>${mansart.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
+            <artifactId>mansart-data-cdi</artifactId>
+            <version>${mansart.version}</version>
+        </dependency>
+        <!-- Both SQL dialects Mansart ships (BUG-20261030-10). Each is a few classes that leave their JDBC driver
+             provided: an application gets the dialect of its database without declaring it, and never a driver it
+             did not ask for. -->
+        <dependency>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
+            <artifactId>mansart-data-dialect-h2</artifactId>
+            <version>${mansart.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
+            <artifactId>mansart-data-dialect-postgresql</artifactId>
+            <version>${mansart.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
+            <artifactId>mansart-data-processor</artifactId>
+            <version>${mansart.version}</version>
+            <!-- APT-only: consumed by the user app's compiler at build time, never at runtime. -->
+            <scope>provided</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>jakarta.data</groupId>
+            <artifactId>jakarta.data-api</artifactId>
+            <version>1.0.1</version>
+        </dependency>
+
+        <!-- @Entity, @Id, @Column: the annotations an application's entities carry, which Mansart reads at build time.
+             Annotations only, no JPA runtime. Exported to the application by `requires transitive jakarta.persistence`
+             (BUG-20261030-09). -->
+        <dependency>
+            <groupId>jakarta.persistence</groupId>
+            <artifactId>jakarta.persistence-api</artifactId>
+            <version>3.2.0</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+                The catalogue tests read entities through Mansart's EntityModels.of, which opens a private lookup on
+                the entity class: on the module path, the test classes patched into this module are not open to
+                io.vidocq.jakartaee.mansart.data.core. Same class-path forks as the -dev modules.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

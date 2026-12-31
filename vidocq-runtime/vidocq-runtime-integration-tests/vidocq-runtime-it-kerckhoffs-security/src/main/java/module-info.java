@@ -19,17 +19,17 @@
  */
 module io.vidocq.runtime.it.kerckhoffs {
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.kerckhoffs;
 
     // No exports, no opens. The processors generate in-module code that ServiceLoader finds: the web component
     // factories (foy-processor, through the Servlet codegen bundle) and the instantiation and injection of the beans
     // (Vauban). The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the providers itself.
-    provides io.vidocq.foy.spi.gen.WebComponent with
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent with
             io.vidocq.runtime.it.kerckhoffs.PasswordHashServlet$$FoyComponent,
             io.vidocq.runtime.it.kerckhoffs.PublicServlet$$FoyComponent,
             io.vidocq.runtime.it.kerckhoffs.WhoAmIServlet$$FoyComponent;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.kerckhoffs._VaubanComponents;
 }

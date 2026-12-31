@@ -20,8 +20,8 @@
 /**
  * Module d'exemples Dirac.
  */
-module io.vidocq.dirac.examples {
-    requires io.vidocq.dirac.cdi.vauban;
-    requires io.vidocq.vauban.core;
+module io.vidocq.microprofile.dirac.examples {
+    requires io.vidocq.microprofile.dirac.cdi.vauban;
+    requires io.vidocq.jakartaee.vauban.core;
 }
 

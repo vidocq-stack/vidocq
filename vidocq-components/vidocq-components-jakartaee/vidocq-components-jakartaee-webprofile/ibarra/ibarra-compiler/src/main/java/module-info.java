@@ -18,11 +18,11 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** Build-time page parsing and generation; java.compiler must be resolved when generation is used. */
-module io.vidocq.ibarra.compiler {
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.compiler;
+module io.vidocq.jakartaee.ibarra.compiler {
+    requires io.vidocq.jakartaee.ibarra.api;
+    requires io.vidocq.jakartaee.peano.compiler;
     requires java.xml;
     requires static java.compiler;
-    exports io.vidocq.ibarra.compiler;
+    exports io.vidocq.jakartaee.ibarra.compiler;
 }
 

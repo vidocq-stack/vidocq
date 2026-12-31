@@ -42,7 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SpanBindingFrozenAtBuildTest {
 
     private static final String PATCH = "META-INF/vauban-enhancements.properties";
-    private static final String SPAN_BINDING = "io.vidocq.humboldt.cdi.SpanBinding";
+    private static final String SPAN_BINDING = "io.vidocq.microprofile.humboldt.cdi.SpanBinding";
 
     @Test
     void theSpanBindingOfEachWithSpanMethodIsInTheCompiledOutput() throws IOException, URISyntaxException {

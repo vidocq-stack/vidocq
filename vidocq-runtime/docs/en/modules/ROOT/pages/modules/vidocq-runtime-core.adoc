@@ -445,7 +445,7 @@ configuration
               vidocq.log.*, vidocq.startup.*
 extensions
   100    chappe-engine        onStart 0 ms   io.vidocq.runtime.extensions.essentials.chappe
-  500    rest-cassini         onStart 1 ms   io.vidocq.runtime.extensions.jakartaee.core.cassini
+  500    rest-cassini         onStart 1 ms   io.vidocq.runtime.extensions.jakartaee.cassini
   7000   chappe-mount-config  onStart 16 ms  io.vidocq.runtime.extensions.essentials.chappe
   10000  chappe-bootstrap     onStart 7 ms   io.vidocq.runtime.extensions.essentials.chappe  vidocq.chappe.*, vidocq.http.*
 anomalies     none
@@ -654,7 +654,7 @@ one `vidocq.app.main`, `vidocq.app.module` or `-m` names, else, for a test that 
 
 [source,text]
 ----
-[VIDOCQ-GEN-004] The application module com.example.todo lists in META-INF/services generated providers its module-info.class does not declare (provides io.vidocq.vauban.api.VaubanComponentProvider with com.example.todo._VaubanComponents): on the module path, as in a test or an IDE launch, they are not found. Build the module with Maven, whose vidocq:module-provides (bound by vidocq-runtime-parent at process-classes) declares them in the compiled module-info.class; in Eclipse or VS Code, update the Maven project so that m2e runs that goal after each build. Until then, the bricks reach the classes by reflection, which needs the packages opened.
+[VIDOCQ-GEN-004] The application module com.example.todo lists in META-INF/services generated providers its module-info.class does not declare (provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with com.example.todo._VaubanComponents): on the module path, as in a test or an IDE launch, they are not found. Build the module with Maven, whose vidocq:module-provides (bound by vidocq-runtime-parent at process-classes) declares them in the compiled module-info.class; in Eclipse or VS Code, update the Maven project so that m2e runs that goal after each build. Until then, the bricks reach the classes by reflection, which needs the packages opened.
 ----
 
 [#vidocq-lay-001]
@@ -735,7 +735,7 @@ A boot that fails, in `configure()` or in `start()`, logs one WARNING record on 
 .A dev launch whose port is already taken (shortened)
 [source,text]
 ----
-[WARN ][2026-09-18 14:19:58.822][main           ][i.v.r.c.r.StartupRecorder#logFailure         ] : Vidocq startup failed in onStart chappe-bootstrap after 1129 ms (io.vidocq.chappe.api.ChappeException$ServerException); anomalies already logged: none
+[WARN ][2026-09-18 14:19:58.822][main           ][i.v.r.c.r.StartupRecorder#logFailure         ] : Vidocq startup failed in onStart chappe-bootstrap after 1129 ms (io.vidocq.transport.chappe.api.ChappeException$ServerException); anomalies already logged: none
 Vidocq startup report (partial)
   launch      dev (auto: target/classes with a pom.xml above) | report detailed |
               override -Dvidocq.launch.mode=prod
@@ -744,12 +744,12 @@ Vidocq startup report (partial)
 ...
 extensions
   100    chappe-engine        onStart 0 ms    io.vidocq.runtime.extensions.essentials.chappe
-  500    rest-cassini         onStart 0 ms    io.vidocq.runtime.extensions.jakartaee.core.cassini
+  500    rest-cassini         onStart 0 ms    io.vidocq.runtime.extensions.jakartaee.cassini
   7000   chappe-mount-config  onStart 15 ms   io.vidocq.runtime.extensions.essentials.chappe
   10000  chappe-bootstrap     onStart failed  io.vidocq.runtime.extensions.essentials.chappe  vidocq.chappe.*, vidocq.http.*
 anomalies     none
-Exception in thread "main" io.vidocq.chappe.api.ChappeException$ServerException: Failed to bind to 127.0.0.1:18082
-	at io.vidocq.chappe.core@0.4.0-SNAPSHOT/io.vidocq.chappe.core.ChappeServer.start(ChappeServer.java:102)
+Exception in thread "main" io.vidocq.transport.chappe.api.ChappeException$ServerException: Failed to bind to 127.0.0.1:18082
+	at io.vidocq.transport.chappe.core@0.4.0-SNAPSHOT/io.vidocq.transport.chappe.core.ChappeServer.start(ChappeServer.java:102)
 	...
 Caused by: java.net.BindException: Address already in use
 ----

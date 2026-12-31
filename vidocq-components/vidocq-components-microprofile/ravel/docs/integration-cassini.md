@@ -17,13 +17,13 @@ In your `cassini-*` module or application using Cassini:
 <dependencies>
     <!-- Ravel CDI (transitively includes ravel-core) -->
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-cdi-vauban</artifactId>
         <version>0.2.0</version>
     </dependency>
     <!-- MicroProfile Config API (provided by ravel-api) -->
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-api</artifactId>
         <version>0.2.0</version>
     </dependency>
@@ -36,8 +36,8 @@ In your `module-info.java`:
 
 ```java
 module com.example.myapp {
-    requires io.vidocq.ravel.api;         // MicroProfile Config API
-    requires io.vidocq.ravel.cdi.vauban;  // CDI integration
+    requires io.vidocq.microprofile.ravel.api;         // MicroProfile Config API
+    requires io.vidocq.microprofile.ravel.cdi.vauban;  // CDI integration
     requires jakarta.inject;
     // ...
 }
@@ -186,4 +186,4 @@ com.example.DatabaseConfigSource
 - MicroProfile Config TCK: 100% pass.
 
 To migrate from Smallrye Config, remove `io.smallrye.config:smallrye-config` and add
-`io.vidocq.ravel:ravel-cdi-vauban`. No application code changes are required.
+`io.vidocq.microprofile.ravel:ravel-cdi-vauban`. No application code changes are required.

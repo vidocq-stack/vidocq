@@ -150,7 +150,7 @@ where the rows of Open Liberty name it, and fails when they differ.
 | Liberty feature | Vidocq extension id | Note
 
 | `restfulWS`, `jsonb`, `jsonp` | `rest-cassini` | JSON-P and JSON-B come with the REST extension.
-| `restfulWSClient` | none | Declare `io.vidocq.cassini:cassini-client`, which `vidocq-runtime-bom` versions: the standard Jakarta REST client.
+| `restfulWSClient` | none | Declare `io.vidocq.jakartaee.cassini:cassini-client`, which `vidocq-runtime-bom` versions: the standard Jakarta REST client.
 | `cdi` | none | Vauban is built in. CDI Lite only (xref:migrating-from/jakarta-ee-server.adoc#cdi-full[CDI Full]).
 | `servlet` | `servlet-foy` |
 | `pages` | `pages-ibarra` | Brings `el-peano`. Pages are compiled at build time.
@@ -224,7 +224,7 @@ Go through the <<checklist>> before step 2 and again before step 5.
 A module that has an entity needs one line that the CLI does not write: Noether asks for it as a build warning, and
 the line is in
 xref:{page-component-version}@noether::getting-started.adoc[Noether's getting started] (`provides
-io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with ...`).
+io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider with ...`).
 
 [#server-xml]
 == The rest of `server.xml`
@@ -667,15 +667,15 @@ xref:{page-component-version}@dirac::configuration.adoc#protect-metrics-explaine
 ----
 vidocq.http.mount.api.type=restful
 vidocq.http.mount.api.path=/api
-vidocq.http.mount.api.exclude-packages=io.vidocq.knock,io.vidocq.dirac
+vidocq.http.mount.api.exclude-packages=io.vidocq.microprofile.knock,io.vidocq.microprofile.dirac
 vidocq.http.mount.health.type=restful
 vidocq.http.mount.health.path=/health
 vidocq.http.mount.health.strip-prefix=false
-vidocq.http.mount.health.include-packages=io.vidocq.knock
+vidocq.http.mount.health.include-packages=io.vidocq.microprofile.knock
 vidocq.http.mount.metrics.type=restful
 vidocq.http.mount.metrics.path=/metrics
 vidocq.http.mount.metrics.strip-prefix=false
-vidocq.http.mount.metrics.include-packages=io.vidocq.dirac
+vidocq.http.mount.metrics.include-packages=io.vidocq.microprofile.dirac
 ----
 
 `GET /health/ready` answers `200` with the checks of the application, and `/metrics` answers `200` (checked in a

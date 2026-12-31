@@ -26,7 +26,7 @@ assert new File(basedir, 'target/classes/META-INF/peano/accessor-providers/consu
 def descriptor=ModuleDescriptor.read(java.nio.ByteBuffer.wrap(Files.readAllBytes(new File(basedir,'target/classes/module-info.class').toPath())))
 assert descriptor.opens().isEmpty()
 assert descriptor.exports().isEmpty()
-assert descriptor.provides().any { it.service()=='io.vidocq.peano.spi.AccessorProvider' }
+assert descriptor.provides().any { it.service()=='io.vidocq.jakartaee.peano.spi.AccessorProvider' }
 def modules=new File(basedir,'target/modules').absolutePath+File.pathSeparator+new File(basedir,'target/classes').absolutePath
 for (String mode:['allow','deny']) {
     def log=new File(basedir,'target/consumer-'+mode+'.log')

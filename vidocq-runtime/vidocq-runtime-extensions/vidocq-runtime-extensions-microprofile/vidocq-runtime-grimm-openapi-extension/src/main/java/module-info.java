@@ -29,13 +29,13 @@ module io.vidocq.runtime.extensions.microprofile.grimm.openapi {
 
     requires io.vidocq.runtime.spi;
     requires io.vidocq.runtime.extensions.essentials.chappe;
-    requires io.vidocq.chappe.api;
+    requires io.vidocq.transport.chappe.api;
     // OpenApiResource and GrimmModelCache. A named module: an automatic one let cassini-maven-plugin
     // split its package into the application module (Vidocq/grimm#15).
-    requires io.vidocq.grimm.cdi.vauban;
+    requires io.vidocq.microprofile.grimm.cdi.vauban;
     // The $$GrimmModel contributions the codegen bundle generates in the application implement
-    // io.vidocq.grimm.spi.gen.OpenApiContribution: the application must read grimm-core to compile them.
-    requires transitive io.vidocq.grimm.core;
+    // io.vidocq.microprofile.grimm.spi.gen.OpenApiContribution: the application must read grimm-core to compile them.
+    requires transitive io.vidocq.microprofile.grimm.core;
     // The application annotates its resources with the MicroProfile OpenAPI annotations.
     requires transitive org.eclipse.microprofile.openapi;
 

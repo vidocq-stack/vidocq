@@ -63,7 +63,7 @@ sdk env install
 ### Standard Application (`scanLocal`)
 
 ```java
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 // Automatically scans the caller's package (com.example.**)
 var container = VaubanContainer.builder()
@@ -83,7 +83,7 @@ and listed in `META-INF/vauban-beans.list`. At runtime, `scanClasspath()` loads 
 ```xml
 <!-- pom.xml -->
 <plugin>
-  <groupId>io.vidocq.vauban</groupId>
+  <groupId>io.vidocq.jakartaee.vauban</groupId>
   <artifactId>vauban-maven-plugin</artifactId>
   <executions>
     <execution>
@@ -280,7 +280,7 @@ Produces an immutable `VaubanIndex` containing the metadata of every scanned cla
 | `TypeInfo` | Type representation (class, parameterized, wildcard, type variable, array) |
 | `DotName` | Internal qualified name (`jakarta.inject.Inject`) |
 
-**Java module**: `io.vidocq.vauban.indexer` — zero external dependency.
+**Java module**: `io.vidocq.jakartaee.vauban.indexer` — zero external dependency.
 
 ```java
 var index = new IndexBuilder()
@@ -301,7 +301,7 @@ of its classes to have the processor generate the client proxies of the interfac
 it, the container proxies them with `java.lang.reflect.Proxy` at boot and announces a run-time code generation
 fallback.
 
-**Java module**: `io.vidocq.vauban.api` — depends on the Jakarta CDI API (transitive).
+**Java module**: `io.vidocq.jakartaee.vauban.api` — depends on the Jakarta CDI API (transitive).
 
 ### vauban-core
 
@@ -373,7 +373,7 @@ Generated via the Class-File API — no reflective access that needs an `opens` 
 - Binding matching by name + member values
 - Support for inherited and transitive bindings (via stereotypes)
 
-**Java module**: `io.vidocq.vauban.core` — provides `CDIProvider` and `BuildServices`.
+**Java module**: `io.vidocq.jakartaee.vauban.core` — provides `CDIProvider` and `BuildServices`.
 
 ### vauban-processor
 
@@ -391,7 +391,7 @@ Generated via the Class-File API — no reflective access that needs an `opens` 
 3. `BeanDiscovery` + `DeploymentValidator`
 4. Bytecode generation via the Class-File API for each managed bean
 
-**Java module**: `io.vidocq.vauban.processor` — depends on `java.compiler`.
+**Java module**: `io.vidocq.jakartaee.vauban.processor` — depends on `java.compiler`.
 
 ### vauban-junit
 
@@ -421,7 +421,7 @@ class MyServiceTest {
 }
 ```
 
-**Java module**: `io.vidocq.vauban.junit` — depends on `org.junit.jupiter.api`.
+**Java module**: `io.vidocq.jakartaee.vauban.junit` — depends on `org.junit.jupiter.api`.
 
 ### vauban-classloader-spi
 
@@ -435,7 +435,7 @@ This module is **always required at runtime** by `vauban-core`, `vauban-indexer`
 | `ArchiveReader` | Provides the (decrypted) bytes of an archive's classes |
 | `PluginContext` | Provides keys and configuration to plugins |
 
-**Java module**: `io.vidocq.vauban.classloader.spi` — no external dependency.
+**Java module**: `io.vidocq.jakartaee.vauban.classloader.spi` — no external dependency.
 
 ### vauban-classloader
 
@@ -464,7 +464,7 @@ Encryption is driven by `module-info.class`:
 
 Full documentation: [vauban-sjar/README.md](vauban-sjar/README.md)
 
-**Java module**: `io.vidocq.vauban.sjar` — provides `ByteSourcePlugin` via `ServiceLoader`.
+**Java module**: `io.vidocq.jakartaee.vauban.sjar` — provides `ByteSourcePlugin` via `ServiceLoader`.
 
 ### vauban-maven-plugin
 
@@ -490,7 +490,7 @@ Full documentation: [vauban-sjar/README.md](vauban-sjar/README.md)
 
 ```xml
 <plugin>
-  <groupId>io.vidocq.vauban</groupId>
+  <groupId>io.vidocq.jakartaee.vauban</groupId>
   <artifactId>vauban-maven-plugin</artifactId>
   <executions>
     <execution><goals><goal>generate</goal></goals></execution>

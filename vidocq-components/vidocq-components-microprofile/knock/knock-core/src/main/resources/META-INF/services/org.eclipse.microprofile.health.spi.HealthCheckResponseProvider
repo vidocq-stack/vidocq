@@ -1,1 +1,1 @@
-io.vidocq.knock.internal.KnockHealthCheckResponseProvider
+io.vidocq.microprofile.knock.internal.KnockHealthCheckResponseProvider

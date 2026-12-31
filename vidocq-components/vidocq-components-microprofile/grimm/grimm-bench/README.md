@@ -4,11 +4,11 @@ JMH benchmarks for Grimm (M11).
 
 ## Included benchmarks
 
-- `io.vidocq.grimm.bench.OpenApiPipelineBenchmark`
+- `io.vidocq.microprofile.grimm.bench.OpenApiPipelineBenchmark`
   - model build throughput
   - cached JSON render throughput
   - cached YAML render throughput
-- `io.vidocq.grimm.bench.SerializationComparisonBenchmark`
+- `io.vidocq.microprofile.grimm.bench.SerializationComparisonBenchmark`
   - Grimm JSON/YAML serialization throughput
   - SmallRye JSON/YAML serialization throughput on an equivalent parsed model
 

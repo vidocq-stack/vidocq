@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.chappe.api.HttpMethod;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.transport.chappe.api.HttpMethod;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.StatusCode;
 import io.vidocq.runtime.spi.devconsole.PanelLanguage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;

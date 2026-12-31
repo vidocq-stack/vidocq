@@ -19,10 +19,10 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.ibarra.compiler.GenerationOptions;
-import io.vidocq.ibarra.compiler.JspConfigurationParser;
-import io.vidocq.ibarra.compiler.JspPropertyGroup;
-import io.vidocq.ibarra.compiler.PagePrecompiler;
+import io.vidocq.jakartaee.ibarra.compiler.GenerationOptions;
+import io.vidocq.jakartaee.ibarra.compiler.JspConfigurationParser;
+import io.vidocq.jakartaee.ibarra.compiler.JspPropertyGroup;
+import io.vidocq.jakartaee.ibarra.compiler.PagePrecompiler;
 
 import io.vidocq.runtime.codegen.commons.ModuleInfoRequirements;
 import io.vidocq.runtime.codegen.commons.Requirement;
@@ -49,12 +49,12 @@ import java.util.stream.Stream;
  * {@code META-INF/resources/}, the pages only a forward reaches under {@code WEB-INF/}, and its descriptor at
  * {@code WEB-INF/web.xml} (else {@code META-INF/web.xml}).
  * They are staged as a web root under {@code target/ibarra-web} and compiled into the application module,
- * whose descriptor Ibarra completes with {@code provides io.vidocq.ibarra.spi.PageIndex}. It runs before
+ * whose descriptor Ibarra completes with {@code provides io.vidocq.jakartaee.ibarra.spi.PageIndex}. It runs before
  * {@link PeanoAccessorRegistration}, which keeps that service when it rewrites the descriptor.
  */
 final class IbarraPagePrecompilation {
 
-    static final String API = "io.vidocq.ibarra.api";
+    static final String API = "io.vidocq.jakartaee.ibarra.api";
     private static final String RESOURCES = "META-INF/resources";
     private static final String WEB_INF = "WEB-INF";
 

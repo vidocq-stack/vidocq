@@ -17,14 +17,14 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.vauban.api {
+module io.vidocq.jakartaee.vauban.api {
     requires transitive jakarta.cdi;
 
-    exports io.vidocq.vauban.api;
+    exports io.vidocq.jakartaee.vauban.api;
 
     // AnnotationInstanceFactory.find(): the container module provides it.
-    uses io.vidocq.vauban.api.AnnotationInstanceFactory;
+    uses io.vidocq.jakartaee.vauban.api.AnnotationInstanceFactory;
 
     // Only the container may create a ModuleLookupGrant, i.e. ask a generated provider for its lookup.
-    exports io.vidocq.vauban.api.access to io.vidocq.vauban.core;
+    exports io.vidocq.jakartaee.vauban.api.access to io.vidocq.jakartaee.vauban.core;
 }

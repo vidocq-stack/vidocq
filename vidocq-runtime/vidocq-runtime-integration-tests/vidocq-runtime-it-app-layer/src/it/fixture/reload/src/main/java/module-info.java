@@ -19,7 +19,7 @@
  */
 module acme.reload {
     requires org.eclipse.microprofile.config;
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.jakartaee.cassini.api;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
     requires io.vidocq.runtime.extensions.microprofile.ravel;
 }

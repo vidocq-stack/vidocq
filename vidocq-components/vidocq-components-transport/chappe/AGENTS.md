@@ -35,7 +35,7 @@ The POMs use `modelVersion 4.0.0`; Maven 4 is not required.
 
 ## Coding Style & Naming Conventions
 
-Use Java 25 with preview enabled. Keep packages and Java modules under `io.vidocq.chappe.*`. Follow existing 4-space indentation, fluent builder formatting, and package-private implementation classes where possible. Prefer records for immutable data, sealed interfaces for closed hierarchies, exhaustive switch expressions, and zero external runtime dependencies beyond the JDK.
+Use Java 25 with preview enabled. Keep packages and Java modules under `io.vidocq.transport.chappe.*`. Follow existing 4-space indentation, fluent builder formatting, and package-private implementation classes where possible. Prefer records for immutable data, sealed interfaces for closed hierarchies, exhaustive switch expressions, and zero external runtime dependencies beyond the JDK.
 
 ## Testing Guidelines
 

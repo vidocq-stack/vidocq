@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,7 +14,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-api</artifactId>
         </dependency>
         <!-- jakarta.ws.rs-api is transitive via cyrano-api, declared explicitly because the
@@ -31,24 +31,24 @@
         <!-- End-to-end test only: drive RestClientBuilder over a compiled fixture and
              assert the generated tier is used (counters in ClientProxyRegistry). -->
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-core</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- The fixtures compile with and without Vauban's @ClientProxies in sight (BUG-20261220-03). -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -74,19 +74,19 @@
                                 <arg>--add-modules</arg>
                                 <arg>jdk.httpserver</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cyrano.processor=jdk.httpserver</arg>
+                                <arg>io.vidocq.microprofile.cyrano.processor=jdk.httpserver</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
                 </executions>
             </plugin>
-            <!-- Tests run on the module path, patched into io.vidocq.cyrano.processor (test dependencies
+            <!-- Tests run on the module path, patched into io.vidocq.microprofile.cyrano.processor (test dependencies
                  such as cyrano-core are not read by the module, hence the reads below):
                  - the end-to-end test serves its requests with the JDK HTTP server and checks which tier
                    of the proxy registry, internal to cyrano-core, served the client;
                  - its fallback case has cyrano-core define a proxy for an interface of this module at
                    run time. The opens is what a host module declares for that fallback; the reads and
-                   the export of io.vidocq.cyrano.internal stand in for what the fallback does not do
+                   the export of io.vidocq.microprofile.cyrano.internal stand in for what the fallback does not do
                    by itself on the module path (BUG-20261008-02). -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -96,11 +96,11 @@
                     <argLine>
                         @{argLine}
                         --add-modules jdk.httpserver
-                        --add-reads io.vidocq.cyrano.processor=jdk.httpserver,io.vidocq.cyrano.core
-                        --add-exports io.vidocq.cyrano.core/io.vidocq.cyrano.internal.gen=io.vidocq.cyrano.processor
-                        --add-opens io.vidocq.cyrano.processor/io.vidocq.cyrano.processor=io.vidocq.cyrano.core
-                        --add-reads io.vidocq.cyrano.core=io.vidocq.cyrano.processor
-                        --add-exports io.vidocq.cyrano.core/io.vidocq.cyrano.internal=io.vidocq.cyrano.processor
+                        --add-reads io.vidocq.microprofile.cyrano.processor=jdk.httpserver,io.vidocq.microprofile.cyrano.core
+                        --add-exports io.vidocq.microprofile.cyrano.core/io.vidocq.microprofile.cyrano.internal.gen=io.vidocq.microprofile.cyrano.processor
+                        --add-opens io.vidocq.microprofile.cyrano.processor/io.vidocq.microprofile.cyrano.processor=io.vidocq.microprofile.cyrano.core
+                        --add-reads io.vidocq.microprofile.cyrano.core=io.vidocq.microprofile.cyrano.processor
+                        --add-exports io.vidocq.microprofile.cyrano.core/io.vidocq.microprofile.cyrano.internal=io.vidocq.microprofile.cyrano.processor
                     </argLine>
                 </configuration>
             </plugin>

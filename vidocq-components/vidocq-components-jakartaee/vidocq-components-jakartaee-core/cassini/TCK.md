@@ -56,12 +56,12 @@ Configured in [`cassini-tck/pom.xml`](cassini-tck/pom.xml):
 | `xml_binding` | requires JAXB runtime; out of Core Profile | ~120 |
 
 `security` and `se_bootstrap` are retained — Cassini supports BASIC auth +
-native SE-Bootstrap via [`ChappeRuntimeDelegate`](cassini-chappe/src/main/java/io/vidocq/cassini/chappe/ChappeRuntimeDelegate.java).
+native SE-Bootstrap via [`ChappeRuntimeDelegate`](cassini-chappe/src/main/java/io/vidocq/jakartaee/cassini/chappe/ChappeRuntimeDelegate.java).
 
 ### Official challenges (TCK Process 1.4.1)
 
 Six tests are disabled via the class
-[`TckChallengeExclusions`](cassini-tck/src/test/java/io/vidocq/cassini/tck/TckChallengeExclusions.java)
+[`TckChallengeExclusions`](cassini-tck/src/test/java/io/vidocq/jakartaee/cassini/tck/TckChallengeExclusions.java)
 (JUnit 5 `ExecutionCondition` auto-discovered) with documented justification:
 
 | Test | Category | Reason |

@@ -81,7 +81,7 @@ class ExistingProjectDoctorTest {
 
     private static final String CASSINI = """
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
                     </dependency>
             """;
@@ -226,7 +226,7 @@ class ExistingProjectDoctorTest {
                             <version>2.0.17</version>
                         </dependency>
                         <dependency>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
                             <version>0.4.0</version>
                         </dependency>
@@ -244,7 +244,7 @@ class ExistingProjectDoctorTest {
                 """ + BUILD + "</project>\n", pom());
         String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
         assertTrue(moduleInfo.startsWith("module com.acme {\n"), moduleInfo);
-        assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini"), moduleInfo);
+        assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini"), moduleInfo);
         assertFalse(moduleInfo.contains("opens "), moduleInfo);
 
         assertFalse(ProjectDoctor.fix(project, RUNTIME, new RecordingReporter()), "a second fix has nothing to do");

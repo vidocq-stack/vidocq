@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.mansart</groupId>
+        <groupId>io.vidocq.jakartaee.mansart</groupId>
         <artifactId>mansart-jakarta-data</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -18,7 +18,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-core</artifactId>
         </dependency>
         <!-- Jakarta platform API: provided by the CDI container (vidocq-workspace#17); the Vidocq
@@ -50,7 +50,7 @@
             <optional>true</optional>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-transactions-jdbc</artifactId>
             <version>${project.version}</version>
             <optional>true</optional>
@@ -63,7 +63,7 @@
              brings are the ones the container provides. Not optional either: Weld loads every class of the
              bean archive and drops the components when _VaubanComponents cannot load. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <version>${vauban.version}</version>
         </dependency>
@@ -75,7 +75,7 @@
         <!-- Test scope only: DataStoreResolverScopeTest builds real runtimes on an in-memory H2 database, which
              needs the H2 dialect to be found; nothing of them reaches the published artifact. -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-dialect-h2</artifactId>
             <scope>test</scope>
         </dependency>
@@ -92,7 +92,7 @@
                 Vauban codegen runs as an ANNOTATION PROCESSOR on this module's own bean, the default
                 RepositoryRuntime producer: the compile generates an in-module _VaubanComponents that
                 instantiates it and invokes its producer method, so Vauban needs no
-                `opens io.vidocq.mansart.data.cdi` (mansart#35). The synthetic-bean creators are public
+                `opens io.vidocq.jakartaee.mansart.data.cdi` (mansart#35). The synthetic-bean creators are public
                 classes of an exported package, reached without deep reflection. Inert under a
                 standard CDI container.
             -->
@@ -102,7 +102,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
@@ -119,7 +119,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>

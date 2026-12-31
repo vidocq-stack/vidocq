@@ -20,24 +20,24 @@
 /**
  * Container-neutral CDI integration for Cassini (cassini#53): resolves resources and providers as CDI
  * beans through the standard APIs only, so Cassini runs with any CDI 4 container. The Vauban-specific
- * provider of {@code io.vidocq.cassini.cdi.vauban} takes precedence when Vauban runs.
+ * provider of {@code io.vidocq.jakartaee.cassini.cdi.vauban} takes precedence when Vauban runs.
  */
-module io.vidocq.cassini.cdi {
-    requires io.vidocq.cassini.api;
+module io.vidocq.jakartaee.cassini.cdi {
+    requires io.vidocq.jakartaee.cassini.api;
     requires jakarta.cdi;
     requires jakarta.inject;
     requires jakarta.ws.rs;
     requires jakarta.annotation;
 
-    exports io.vidocq.cassini.cdi;
+    exports io.vidocq.jakartaee.cassini.cdi;
     // The beans by bean class, which the Vauban provider shares (CASSINI-061): no public API.
-    exports io.vidocq.cassini.cdi.internal to io.vidocq.cassini.cdi.vauban;
+    exports io.vidocq.jakartaee.cassini.cdi.internal to io.vidocq.jakartaee.cassini.cdi.vauban;
 
-    provides io.vidocq.cassini.spi.bean.BeanProvider.Factory
-            with io.vidocq.cassini.cdi.CdiBeanProviderFactory;
+    provides io.vidocq.jakartaee.cassini.spi.bean.BeanProvider.Factory
+            with io.vidocq.jakartaee.cassini.cdi.CdiBeanProviderFactory;
 
     // JAX-RS 4.0 §11.2.5: @Path and @Provider classes without a scope become beans, with their
     // default scope. A standard build compatible extension: every CDI container runs it.
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.cassini.cdi.CassiniScopeExtension;
+            with io.vidocq.jakartaee.cassini.cdi.CassiniScopeExtension;
 }

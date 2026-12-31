@@ -384,7 +384,7 @@ Behaviour change:: Up to 0.5.0, from `classpath` in a packaged application and i
 [source,xml,subs=attributes+]
 ----
 <plugin>
-    <groupId>io.vidocq.chappe</groupId>
+    <groupId>io.vidocq.transport.chappe</groupId>
     <artifactId>chappe-static-index-maven-plugin</artifactId>
     <version>{project-version}</version>
     <executions>
@@ -443,7 +443,7 @@ A JavaScript application whose router owns the addresses wants `index.html` for 
 
 [source,java]
 ----
-requires io.vidocq.chappe.files;
+requires io.vidocq.transport.chappe.files;
 requires io.vidocq.runtime.spi;
 requires io.vidocq.runtime.extensions.essentials.chappe;
 
@@ -456,7 +456,7 @@ and in the package `com.acme.shop.boot`:
 ----
 package com.acme.shop.boot;
 
-import io.vidocq.chappe.files.StaticFileHandler;
+import io.vidocq.transport.chappe.files.StaticFileHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
@@ -489,7 +489,7 @@ The REST resources may stay on `/`: they are asked first, since a handler mounte
 
 | `vidocq.http.mount.<name>.handler`
 | —
-| *Required.* The class of a CDI bean that implements `io.vidocq.chappe.websocket.WebSocketHandler`.
+| *Required.* The class of a CDI bean that implements `io.vidocq.transport.chappe.websocket.WebSocketHandler`.
 
 | `vidocq.websocket.allowed-origins`
 | none
@@ -519,7 +519,7 @@ public class Chat implements WebSocketHandler {
 }
 ----
 
-The application module needs `requires io.vidocq.chappe.websocket;` (`io.vidocq.chappe.api.WebSocketHandler` up to 0.5.0; `chappe-websocket` comes with the Chappe web server extension). A class that is missing, or is not a `WebSocketHandler`, stops the start. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: see xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#foy-websocket[the Servlet extension].
+The application module needs `requires io.vidocq.transport.chappe.websocket;` (`io.vidocq.transport.chappe.api.WebSocketHandler` up to 0.5.0; `chappe-websocket` comes with the Chappe web server extension). A class that is missing, or is not a `WebSocketHandler`, stops the start. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: see xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#foy-websocket[the Servlet extension].
 
 [#websocket-origins-explained%collapsible]
 .vidocq.websocket.allowed-origins: why does my WebSocket get a 403?
@@ -626,7 +626,7 @@ Neither has a key, and both are off. A short class of the application turns them
 
 [source,java]
 ----
-requires io.vidocq.chappe.api;
+requires io.vidocq.transport.chappe.api;
 requires io.vidocq.runtime.spi;
 requires io.vidocq.runtime.extensions.essentials.chappe;
 
@@ -637,7 +637,7 @@ provides io.vidocq.runtime.spi.VidocqExtension with com.acme.shop.boot.HttpFilte
 ----
 package com.acme.shop.boot;
 
-import io.vidocq.chappe.api.Filter;
+import io.vidocq.transport.chappe.api.Filter;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
@@ -658,7 +658,7 @@ public class HttpFilters implements VidocqExtension {
 }
 ----
 <1> The listener. The filters see every request it receives: files, REST, servlets, WebSocket handshakes, and the `404` ones. The `https` listener serves what `default` does, and its filters too; any other listener has its own.
-<2> One line per request, at `INFO`, on the logger `io.vidocq.chappe.access`. <<access-log-explained,How to read it>>
+<2> One line per request, at `INFO`, on the logger `io.vidocq.transport.chappe.access`. <<access-log-explained,How to read it>>
 <3> Text answers of 1 KiB and more, to a client that accepts gzip. xref:usage.adoc#negotiated-compression[What is left out]
 
 WARNING: The compression filter holds a response until it is whole. Server-Sent Events (`text/event-stream`) are never compressed, and reach the browser as they are sent [.tag-new]#NEW#. Another streamed answer of a text type, `text/plain` or `application/json`, still reaches the client only when it ends: set `Cache-Control: no-transform` on it. Up to 0.5.0, Server-Sent Events were held too, until the stream ended.
@@ -946,7 +946,7 @@ Router router = Router.builder()
         .build();
 ----
 
-`StaticFileHandler` is in the artifact `chappe-files` [.tag-new]#NEW#, package `io.vidocq.chappe.files`: add the dependency `io.vidocq.chappe:chappe-files` and `requires io.vidocq.chappe.files;`.
+`StaticFileHandler` is in the artifact `chappe-files` [.tag-new]#NEW#, package `io.vidocq.transport.chappe.files`: add the dependency `io.vidocq.transport.chappe:chappe-files` and `requires io.vidocq.transport.chappe.files;`.
 
 [cols="3,2,5"]
 |===
@@ -1027,7 +1027,7 @@ Behaviour change:: Up to 0.5.0, with `.mount("/", files)` or `.mount("/files/", 
 
 | `filter(Filter.accessLog())`, `filter(Filter.accessLog(Consumer<String>))`
 | off
-| One line per request, on the logger `io.vidocq.chappe.access` or where you say. <<access-log-explained,How to read it>>
+| One line per request, on the logger `io.vidocq.transport.chappe.access` or where you say. <<access-log-explained,How to read it>>
 
 | `filter(Filter.addHeader(name, value))`
 | none
@@ -1193,7 +1193,7 @@ The command speaks plain HTTP only, and has no key for the timeouts and limits: 
 [source,xml,subs=attributes+]
 ----
 <plugin>
-    <groupId>io.vidocq.chappe</groupId>
+    <groupId>io.vidocq.transport.chappe</groupId>
     <artifactId>chappe-static-index-maven-plugin</artifactId>
     <version>{project-version}</version>
     <executions>

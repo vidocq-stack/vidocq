@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.StatusCode;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;

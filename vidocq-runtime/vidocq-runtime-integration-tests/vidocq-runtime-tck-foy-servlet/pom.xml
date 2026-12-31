@@ -40,11 +40,11 @@
             <artifactId>vidocq-runtime-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
@@ -97,12 +97,12 @@
         <!-- The TCK's JSP pages: Ibarra compiles them at deployment (vidocq-runtime-arquillian WarJspPages)
              and Foy serves them through its JSP engine service. -->
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-compiler</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-foy</artifactId>
             <scope>test</scope>
         </dependency>
@@ -132,7 +132,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -146,7 +146,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

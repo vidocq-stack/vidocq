@@ -22,13 +22,13 @@
  * CDI in the Jakarta WebSocket endpoints of Foy: a build compatible extension that makes them beans. Apart from
  * {@code foy-cdi-vauban}, since an application without WebSocket does not load the WebSocket API.
  */
-module io.vidocq.foy.cdi.websocket {
-    requires io.vidocq.foy.api;
+module io.vidocq.jakartaee.foy.cdi.websocket {
+    requires io.vidocq.jakartaee.foy.api;
     requires jakarta.cdi;
     requires jakarta.websocket;
 
-    exports io.vidocq.foy.cdi.websocket;
+    exports io.vidocq.jakartaee.foy.cdi.websocket;
 
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.foy.cdi.websocket.FoyWebSocketCdiExtension;
+            with io.vidocq.jakartaee.foy.cdi.websocket.FoyWebSocketCdiExtension;
 }

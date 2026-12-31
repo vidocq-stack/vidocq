@@ -22,17 +22,17 @@
  * Ibarra — Jakarta Pages 4.0 implementation.
  *
  * <p>No package has an unqualified export. The binding API is reserved for
- * Ibarra Foy; {@code io.vidocq.ibarra.core.internal} remains hidden.
+ * Ibarra Foy; {@code io.vidocq.jakartaee.ibarra.core.internal} remains hidden.
  * {@code jakarta.servlet.jsp} brings {@code jakarta.servlet} and
  * {@code jakarta.el} transitively; the Expression Language implementation
  * (Peano by default) is discovered at run time through the standard
  * {@code jakarta.el.ExpressionFactory} service, and the runtime will be plugged
  * into a servlet container through Foy's JSP-engine SPI (see PLAN.md).
  */
-module io.vidocq.ibarra.core {
-    requires io.vidocq.ibarra.api;
+module io.vidocq.jakartaee.ibarra.core {
+    requires io.vidocq.jakartaee.ibarra.api;
     requires java.desktop;
     requires transitive jakarta.servlet.jsp;
-    uses io.vidocq.ibarra.spi.PageIndex;
-    exports io.vidocq.ibarra.core.binding to io.vidocq.ibarra.foy;
+    uses io.vidocq.jakartaee.ibarra.spi.PageIndex;
+    exports io.vidocq.jakartaee.ibarra.core.binding to io.vidocq.jakartaee.ibarra.foy;
 }

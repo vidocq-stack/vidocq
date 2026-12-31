@@ -10,7 +10,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-tck</artifactId>
     <version>0.6.0-SNAPSHOT</version>
     <packaging>jar</packaging>
@@ -65,22 +65,22 @@
             <version>3.2.0</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-core</artifactId>
             <version>${mansart.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-cdi</artifactId>
             <version>${mansart.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-dialect-h2</artifactId>
             <version>${mansart.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-processor</artifactId>
             <version>${mansart.version}</version>
             <scope>provided</scope>
@@ -102,14 +102,14 @@
         <!-- Vauban CDI 4.1 Lite container — the Vidocq-ecosystem CDI runtime under which the
              Mansart BCE wires repositories. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
         </dependency>
 
         <!-- Pull in a tiny test entity + repository so the smoke harness has something to inject. -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-tests</artifactId>
             <version>${mansart.version}</version>
             <scope>test</scope>
@@ -137,7 +137,7 @@
           Cost: ~30 MB of test-scope deps on the classpath, no runtime impact when unused.
         -->
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-data-dialect-postgresql</artifactId>
             <version>${mansart.version}</version>
             <scope>test</scope>
@@ -164,7 +164,7 @@
         <!-- Vauban indexer — used by the ported Arquillian connector to scan
              ShrinkWrap deployments at runtime. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-indexer</artifactId>
             <version>${vauban.version}</version>
             <scope>test</scope>

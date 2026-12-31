@@ -265,7 +265,7 @@ class LogsPanelTest {
         PanelAction.Argument logger = action.arguments().get(0);
         PanelAction.Argument level = action.arguments().get(1);
 
-        for (String accepted : List.of("", "io.vidocq.cassini", "Orders", "com.acme.Cart$Line", "a".repeat(200))) {
+        for (String accepted : List.of("", "io.vidocq.jakartaee.cassini", "Orders", "com.acme.Cart$Line", "a".repeat(200))) {
             assertTrue(logger.accepts(accepted), accepted);
         }
         for (String refused : List.of(" ", "io vidocq", "../etc", "1abc", "a;b", "a".repeat(201))) {

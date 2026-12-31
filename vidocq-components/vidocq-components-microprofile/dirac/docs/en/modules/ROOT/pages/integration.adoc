@@ -144,7 +144,7 @@ Two artifacts do the work everywhere: `dirac-cdi-vauban` counts and times the ca
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.dirac</groupId>
+                <groupId>io.vidocq.microprofile.dirac</groupId>
                 <artifactId>dirac-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -161,27 +161,27 @@ Cassini serves the resources, Weld runs the beans:
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.dirac</groupId>
+    <groupId>io.vidocq.microprofile.dirac</groupId>
     <artifactId>dirac-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.dirac</groupId>
+    <groupId>io.vidocq.microprofile.dirac</groupId>
     <artifactId>dirac-rest</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-chappe</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -192,7 +192,7 @@ Cassini serves the resources, Weld runs the beans:
 </dependency>
 ----
 
-Add `io.vidocq.cassini:cassini-processor` next to <<processor,`dirac-processor`>>, add a `META-INF/beans.xml`, and start the container before Cassini:
+Add `io.vidocq.jakartaee.cassini:cassini-processor` next to <<processor,`dirac-processor`>>, add a `META-INF/beans.xml`, and start the container before Cassini:
 
 [source,java]
 ----
@@ -229,27 +229,27 @@ Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-rest</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-servlet</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-jsonb</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -268,7 +268,7 @@ Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
 </dependencies>
 ----
 
-Add `io.vidocq.cassini:cassini-processor` next to <<processor,`dirac-processor`>>, a `WEB-INF/beans.xml`, and an empty application class, which gives the address:
+Add `io.vidocq.jakartaee.cassini:cassini-processor` next to <<processor,`dirac-processor`>>, a `WEB-INF/beans.xml`, and an empty application class, which gives the address:
 
 [source,java]
 ----
@@ -303,12 +303,12 @@ Liberty has CDI and REST: the WAR holds your resource, the same `OpsApplication`
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.dirac</groupId>
+        <groupId>io.vidocq.microprofile.dirac</groupId>
         <artifactId>dirac-rest</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -366,17 +366,17 @@ Dirac runs on the REST layer of Quarkus, `quarkus-rest`:
     <artifactId>quarkus-rest</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.dirac</groupId>
+    <groupId>io.vidocq.microprofile.dirac</groupId>
     <artifactId>dirac-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.dirac</groupId>
+    <groupId>io.vidocq.microprofile.dirac</groupId>
     <artifactId>dirac-rest</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-api</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -388,13 +388,13 @@ Quarkus looks for beans and annotations in the jars it indexes. Name four of the
 
 [source,properties]
 ----
-quarkus.index-dependency.dirac-cdi.group-id=io.vidocq.dirac
+quarkus.index-dependency.dirac-cdi.group-id=io.vidocq.microprofile.dirac
 quarkus.index-dependency.dirac-cdi.artifact-id=dirac-cdi-vauban
-quarkus.index-dependency.dirac-rest.group-id=io.vidocq.dirac
+quarkus.index-dependency.dirac-rest.group-id=io.vidocq.microprofile.dirac
 quarkus.index-dependency.dirac-rest.artifact-id=dirac-rest
-quarkus.index-dependency.dirac-api.group-id=io.vidocq.dirac
+quarkus.index-dependency.dirac-api.group-id=io.vidocq.microprofile.dirac
 quarkus.index-dependency.dirac-api.artifact-id=dirac-mp-metrics-api
-quarkus.index-dependency.cassini-api.group-id=io.vidocq.cassini
+quarkus.index-dependency.cassini-api.group-id=io.vidocq.jakartaee.cassini
 quarkus.index-dependency.cassini-api.artifact-id=cassini-api
 ----
 

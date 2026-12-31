@@ -19,19 +19,19 @@
  */
 
 @SuppressWarnings("requires-automatic")
-module io.vidocq.peano.bench {
+module io.vidocq.jakartaee.peano.bench {
     requires jakarta.el;
-    requires io.vidocq.peano.core;
-    requires io.vidocq.peano.api;
-    requires static io.vidocq.peano.compiler;
+    requires io.vidocq.jakartaee.peano.core;
+    requires io.vidocq.jakartaee.peano.api;
+    requires static io.vidocq.jakartaee.peano.compiler;
     requires jmh.core;
     // Build-only archive validation; peano-bench is never published.
     requires jdk.jfr;
     requires org.glassfish.expressly;
     uses jakarta.el.ExpressionFactory;
-    exports io.vidocq.peano.bench to jmh.core;
-    exports io.vidocq.peano.bench.jmh_generated to jmh.core;
+    exports io.vidocq.jakartaee.peano.bench to jmh.core;
+    exports io.vidocq.jakartaee.peano.bench.jmh_generated to jmh.core;
     // The reflective Expressly baseline needs access to the public model getter.
-    exports io.vidocq.peano.bench.model to jakarta.el;
-    provides io.vidocq.peano.spi.AccessorProvider with io.vidocq.peano.bench.model.Model__PeanoAccessors;
+    exports io.vidocq.jakartaee.peano.bench.model to jakarta.el;
+    provides io.vidocq.jakartaee.peano.spi.AccessorProvider with io.vidocq.jakartaee.peano.bench.model.Model__PeanoAccessors;
 }

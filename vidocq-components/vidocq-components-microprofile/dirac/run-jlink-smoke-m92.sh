@@ -59,7 +59,7 @@ java --module-path "$module_path" --validate-modules
 echo "==> M9.2 smoke: build jlink image"
 jlink \
   --module-path "$JAVA_HOME/jmods:$module_path" \
-  --add-modules io.vidocq.dirac.core \
+  --add-modules io.vidocq.microprofile.dirac.core \
   --output "$work_dir/image"
 
 echo "==> M9.2 smoke: image modules"

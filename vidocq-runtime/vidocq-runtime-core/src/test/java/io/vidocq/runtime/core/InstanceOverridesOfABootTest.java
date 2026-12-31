@@ -20,8 +20,8 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.spi.config.StartProperties;
-import io.vidocq.vauban.api.InstanceOverrides;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.api.InstanceOverrides;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 

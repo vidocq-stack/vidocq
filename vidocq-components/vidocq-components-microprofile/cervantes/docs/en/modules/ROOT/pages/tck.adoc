@@ -81,13 +81,13 @@ Stack assembled by the runner:
 | `cervantes-mp-jwt-api`, `cervantes-api`, `cervantes-core`, `cervantes-cdi-vauban`, `cervantes-jaxrs`
 
 | CDI container
-| Vauban (`io.vidocq.vauban.core`) in embedded mode — instantiated per Arquillian deployment
+| Vauban (`io.vidocq.jakartaee.vauban.core`) in embedded mode — instantiated per Arquillian deployment
 
 | Arquillian container
 | `CervantesJwtDeployableContainer` — for each ShrinkWrap archive: extracts the bean classes, picks a random port, copies the archive's `META-INF/microprofile-config.properties` to system properties and rewrites `mp.jwt.verify.publickey.location=http://localhost:8080/…` to that port, all before the container starts (Cervantes reads the key location from MicroProfile Config at start only), then starts Cassini + Chappe on that port
 
 | HTTP transport
-| Chappe (`io.vidocq.chappe.http`)
+| Chappe (`io.vidocq.transport.chappe.http`)
 
 | Test framework
 | TestNG (`arquillian-testng-container`), executed by Maven Surefire through the `surefire-testng` provider

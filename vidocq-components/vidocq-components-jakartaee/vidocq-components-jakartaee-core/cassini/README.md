@@ -109,8 +109,8 @@ sequenceDiagram
 | `cassini-api` | Public SPI: `CassiniHttpExchange`, `CassiniHttpAdapter`, `ResourceFactory`, `BeanProvider` | `jakarta.ws.rs-api` only |
 | `cassini-core` | Full engine: routing, route table, params, MBR/MBW, filters, SSE, codegen (`RuntimeAdapterGenerator`, `AdapterRegistry`) | `cassini-api`, the JSON-P and JSON-B APIs (the application picks the implementation, Champollion in Vidocq) |
 | `cassini-client` | JAX-RS 4.0 client: zero-dep `ClientBuilder` on `java.net.http` + virtual threads | `cassini-api`, `cassini-core`, `java.net.http` |
-| `cassini-cdi-vauban` | Vauban CDI adapter: `VaubanBeanProvider` (BeanProvider SPI), automatic BCE `@RequestScoped` | `cassini-api`, CDI 4.1, `io.vidocq.vauban.core` |
-| `cassini-chappe` | Adapter Chappe + `ChappeRuntimeDelegate` (SE-Bootstrap) | `cassini-core`, `io.vidocq.chappe` |
+| `cassini-cdi-vauban` | Vauban CDI adapter: `VaubanBeanProvider` (BeanProvider SPI), automatic BCE `@RequestScoped` | `cassini-api`, CDI 4.1, `io.vidocq.jakartaee.vauban.core` |
+| `cassini-chappe` | Adapter Chappe + `ChappeRuntimeDelegate` (SE-Bootstrap) | `cassini-core`, `io.vidocq.transport.chappe` |
 | `cassini-jdk-http` | Adapter `com.sun.net.httpserver.HttpServer` (pure JDK) | `cassini-core` |
 | `cassini-processor` | APT processor: generates `$$CassiniAdapter` / `$$CassiniRoutes` at compile time (AOT-safe) | `java.compiler`, `cassini-api` |
 | `cassini-maven-plugin` | Maven plugin (`generate`, `process-classes`): pre-generates adapters for dependency JARs | — build-time |
@@ -140,12 +140,12 @@ The lightest mode: no dependency outside the JDK. Ideal for CLI tools, integrati
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-core</artifactId>
     <version>${cassini.version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-jdk-http</artifactId>
     <version>${cassini.version}</version>
 </dependency>
@@ -183,10 +183,10 @@ public class HelloResource {
 ### Startup
 
 ```java
-import io.vidocq.cassini.internal.ResourceScanner;
-import io.vidocq.cassini.internal.UriRouter;
-import io.vidocq.cassini.internal.Invoker;
-import io.vidocq.cassini.jdkhttp.JdkHttpAdapter;
+import io.vidocq.jakartaee.cassini.internal.ResourceScanner;
+import io.vidocq.jakartaee.cassini.internal.UriRouter;
+import io.vidocq.jakartaee.cassini.internal.Invoker;
+import io.vidocq.jakartaee.cassini.jdkhttp.JdkHttpAdapter;
 import com.sun.net.httpserver.HttpServer;
 import java.net.InetSocketAddress;
 import java.util.concurrent.Executors;
@@ -227,18 +227,18 @@ The recommended mode for production. `ChappeRuntimeDelegate` implements the **Ja
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-core</artifactId>
     <version>${cassini.version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-chappe</artifactId>
     <version>${cassini.version}</version>
 </dependency>
 <!-- Chappe transport -->
 <dependency>
-    <groupId>io.vidocq.chappe</groupId>
+    <groupId>io.vidocq.transport.chappe</groupId>
     <artifactId>chappe-core</artifactId>
     <version>${chappe.version}</version>
 </dependency>
@@ -306,7 +306,7 @@ instance.stop()
 `ChappeHttpAdapter` is a standard Chappe `Handler` — it can be registered on any mount point:
 
 ```java
-import io.vidocq.cassini.chappe.ChappeHttpAdapter;
+import io.vidocq.jakartaee.cassini.chappe.ChappeHttpAdapter;
 
 // Wiring
 var routes  = ResourceScanner.discover(HelloResource.class);
@@ -328,7 +328,7 @@ server.start();
 
 ## Mode C — CDI via SPI `BeanProvider`
 
-Cassini exposes a public SPI `io.vidocq.cassini.spi.bean.BeanProvider` that decouples the engine from any DI container. The reference adapter is `cassini-cdi-vauban` (Vauban CDI); any other adapter (Weld, OpenWebBeans, Pico, etc.) can implement the same SPI and be registered via ServiceLoader.
+Cassini exposes a public SPI `io.vidocq.jakartaee.cassini.spi.bean.BeanProvider` that decouples the engine from any DI container. The reference adapter is `cassini-cdi-vauban` (Vauban CDI); any other adapter (Weld, OpenWebBeans, Pico, etc.) can implement the same SPI and be registered via ServiceLoader.
 
 `CassiniStack.builder()` automatically detects the highest-priority `BeanProvider.Factory` and applies it. The builder also accepts an explicit `BeanProvider` via `.beanProvider(provider)`.
 
@@ -336,17 +336,17 @@ Cassini exposes a public SPI `io.vidocq.cassini.spi.bean.BeanProvider` that deco
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-cdi-vauban</artifactId>
     <version>${cassini.version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-chappe</artifactId>
     <version>${cassini.version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-core</artifactId>
     <version>${vauban.version}</version>
 </dependency>
@@ -371,7 +371,7 @@ public class ItemResource {
 ### Startup with Vauban + SeBootstrap
 
 ```java
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.ws.rs.SeBootstrap;
 import jakarta.ws.rs.core.Application;
 
@@ -410,7 +410,7 @@ public class UserResource {   // implicit @RequestScoped via BCE
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-client</artifactId>
     <version>${cassini.version}</version>
 </dependency>

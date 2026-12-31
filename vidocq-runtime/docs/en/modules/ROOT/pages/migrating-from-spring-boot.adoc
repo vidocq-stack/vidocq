@@ -1390,7 +1390,7 @@ After:
         <artifactId>vidocq-runtime-core</artifactId>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
     </dependency>
     <dependency>
@@ -1432,10 +1432,10 @@ A Spring Boot application usually has none. A Vidocq application has one, and *y
 ----
 module com.acme.shop {
     requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions; // vidocq:transactions-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool; // vidocq:pool-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data; // vidocq:data-mansart
     requires io.vidocq.runtime.extensions.microprofile.knock; // vidocq:health-knock
     requires io.vidocq.runtime.extensions.microprofile.dirac; // vidocq:metrics-dirac
     requires io.vidocq.runtime.extensions.microprofile.heisenberg; // vidocq:fault-tolerance-heisenberg

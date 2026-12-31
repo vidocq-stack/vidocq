@@ -32,8 +32,8 @@
  *       of CircuitBreaker and Bulkhead (identified by {@code beanClass + method}).</li>
  * </ul>
  */
-module io.vidocq.heisenberg.cdi.vauban {
-    requires transitive io.vidocq.heisenberg.core;
+module io.vidocq.microprofile.heisenberg.cdi.vauban {
+    requires transitive io.vidocq.microprofile.heisenberg.core;
     requires org.eclipse.microprofile.config;
 
     requires static jakarta.cdi;
@@ -43,15 +43,15 @@ module io.vidocq.heisenberg.cdi.vauban {
     requires static microprofile.metrics.api;
     requires static io.opentelemetry.api;
     // Required at runtime under any CDI container, not only Vauban: the build weaves a
-    // `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
+    // `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
     // classes cannot be loaded without this module. It also supplies the VaubanComponentProvider
     // service type, and ExtensionPhase, which InterceptorPriorityExtension asks whether it runs at
     // build time.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
     // Compile-only (optional at runtime): ModuleLookups, the bean module's lookup for fallback methods.
-    requires static io.vidocq.vauban.core;
+    requires static io.vidocq.jakartaee.vauban.core;
 
-    exports io.vidocq.heisenberg.cdi.internal;
+    exports io.vidocq.microprofile.heisenberg.cdi.internal;
 
     // Heisenberg BCEs. HeisenbergExtension binds the interceptor to the guarded classes and validates their FT
     // definitions: static work, which a build may freeze. InterceptorPriorityExtension applies
@@ -59,18 +59,18 @@ module io.vidocq.heisenberg.cdi.vauban {
     // is an extension of its own, the only one that runs again at start with Vidocq/vauban#288.
     // Both are listed in META-INF/services too, for the class path.
     provides jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension
-            with io.vidocq.heisenberg.cdi.internal.HeisenbergExtension,
-                 io.vidocq.heisenberg.cdi.internal.InterceptorPriorityExtension;
+            with io.vidocq.microprofile.heisenberg.cdi.internal.HeisenbergExtension,
+                 io.vidocq.microprofile.heisenberg.cdi.internal.InterceptorPriorityExtension;
 
     // In-module instantiation and field injection of the FT interceptors and recorder/state beans
     // (@Inject fields are package-private, assigned by an in-package putfield) through the generated
-    // _VaubanComponents — so Vauban needs no `opens … to io.vidocq.vauban.core`. The @AroundInvoke
+    // _VaubanComponents — so Vauban needs no `opens … to io.vidocq.jakartaee.vauban.core`. The @AroundInvoke
     // methods live in this exported package and are public (invoked without opens).
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.heisenberg.cdi.internal._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.heisenberg.cdi.internal._VaubanComponents;
 
     provides org.eclipse.microprofile.config.spi.ConfigProviderResolver
-            with io.vidocq.heisenberg.cdi.internal.HeisenbergAutoDiscovery;
+            with io.vidocq.microprofile.heisenberg.cdi.internal.HeisenbergAutoDiscovery;
     // HeisenbergAutoDiscovery looks the actual resolver (Ravel) up with ServiceLoader: on the module
     // path that lookup needs this module to declare the service it uses (BUG-013).
     uses org.eclipse.microprofile.config.spi.ConfigProviderResolver;

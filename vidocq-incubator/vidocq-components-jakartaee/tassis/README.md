@@ -43,7 +43,7 @@ forward. The post horn of the logo is the emblem of that post. The whole story i
 - **A broker of its own**, in the JVM and entirely in memory: it writes nothing to the file
   system, by design. It can be opened to the network with AMQP 1.0, a standard protocol:
   the clients need nothing of Tassis.
-- **Java Modules-first**: every artifact is an explicit Java module. `io.vidocq.tassis.core`
+- **Java Modules-first**: every artifact is an explicit Java module. `io.vidocq.jakartaee.tassis.core`
   exports one package, which holds the three classes an application names, and opens none.
 - **Virtual threads**: the threads Tassis creates, for message listeners and completion
   listeners, are virtual. No `synchronized` around a blocking call, no `ThreadLocal`.
@@ -74,12 +74,12 @@ sdk env
 ./mvnw -ntp clean install
 ```
 
-An application then declares one dependency, `io.vidocq.tassis:tassis-core`, and one line in its
+An application then declares one dependency, `io.vidocq.jakartaee.tassis:tassis-core`, and one line in its
 module descriptor:
 
 ```java
 module com.acme.orders {
-    requires io.vidocq.tassis.core;
+    requires io.vidocq.jakartaee.tassis.core;
 }
 ```
 
@@ -134,8 +134,8 @@ try (JMSContext context = factory.createContext()) {
 ### Injection with CDI
 
 On [Vauban](https://codefloe.com/Vidocq/vauban), a bean has its contexts injected instead of
-creating them. Add `io.vidocq.tassis:tassis-cdi-vauban` and
-`requires io.vidocq.tassis.cdi.vauban;`, and give the container the beans of `TassisCdi.BEANS`:
+creating them. Add `io.vidocq.jakartaee.tassis:tassis-cdi-vauban` and
+`requires io.vidocq.jakartaee.tassis.cdi.vauban;`, and give the container the beans of `TassisCdi.BEANS`:
 
 ```java
 @Dependent
@@ -161,7 +161,7 @@ factory is a `ConnectionFactory` bean of the application, or else the settings d
 read from the system properties.
 
 The runnable versions of the first three examples are in
-[tassis-examples](tassis-examples/src/main/java/io/vidocq/tassis/examples); the build compiles
+[tassis-examples](tassis-examples/src/main/java/io/vidocq/jakartaee/tassis/examples); the build compiles
 and runs them.
 
 ### Configuration
@@ -299,7 +299,7 @@ tassis/
                           `interop` profile; never published
 ```
 
-Inside `tassis-core`, only `io.vidocq.tassis.core` is exported (`TassisConnectionFactory`,
+Inside `tassis-core`, only `io.vidocq.jakartaee.tassis.core` is exported (`TassisConnectionFactory`,
 `TassisQueue`, `TassisTopic`, and `TassisBroker` to administer a broker). The rest is internal:
 
 | Package | Role |

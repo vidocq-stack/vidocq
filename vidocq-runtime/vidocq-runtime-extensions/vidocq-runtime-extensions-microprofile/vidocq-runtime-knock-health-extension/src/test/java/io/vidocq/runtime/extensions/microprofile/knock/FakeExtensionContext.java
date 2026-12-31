@@ -22,7 +22,7 @@ package io.vidocq.runtime.extensions.microprofile.knock;
 import jakarta.enterprise.inject.spi.BeanManager;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.config.VidocqConfig;
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 /**
  * The context {@link KnockHealthExtension#onStart} needs: a started container, and nothing else.

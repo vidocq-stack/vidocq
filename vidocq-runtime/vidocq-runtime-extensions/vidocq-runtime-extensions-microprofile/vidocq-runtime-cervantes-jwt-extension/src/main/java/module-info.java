@@ -27,10 +27,10 @@
  * declares itself: this module adds none.</p>
  */
 module io.vidocq.runtime.extensions.microprofile.cervantes {
-    requires transitive io.vidocq.cervantes.api;
-    requires transitive io.vidocq.cervantes.core;
-    requires transitive io.vidocq.cervantes.cdi.vauban;
-    requires transitive io.vidocq.cervantes.jaxrs;
+    requires transitive io.vidocq.microprofile.cervantes.api;
+    requires transitive io.vidocq.microprofile.cervantes.core;
+    requires transitive io.vidocq.microprofile.cervantes.cdi.vauban;
+    requires transitive io.vidocq.microprofile.cervantes.jaxrs;
 
     // The MicroProfile Config API, which this extension reads its keys through and an application's
     // @Inject @ConfigProperty needs. The implementation is the application's own extension, config-ravel by

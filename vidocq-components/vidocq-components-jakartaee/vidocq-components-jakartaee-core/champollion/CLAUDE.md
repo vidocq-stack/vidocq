@@ -92,9 +92,9 @@ Object model `JsonObject/JsonArray/JsonValue` on top. Patch/Pointer/MergePatch a
 
 - **Explicit Java modules**: all modules have a `module-info.java`.
 - **Packages**:
-  - `io.vidocq.champollion.spi.*` = stable public SPI (third-party extensions)
-  - `io.vidocq.champollion.internal.*` = internal code (may break between versions)
-- **Maven groupId**: `io.vidocq.champollion`.
+  - `io.vidocq.jakartaee.champollion.spi.*` = stable public SPI (third-party extensions)
+  - `io.vidocq.jakartaee.champollion.internal.*` = internal code (may break between versions)
+- **Maven groupId**: `io.vidocq.jakartaee.champollion`.
 - **Records** for all immutable DTOs; **sealed interfaces** for closed hierarchies
   (`JsonValue`, `JsonEvent`, `BindingNode`).
 - **Exhaustive pattern matching** on switch — no `if/else if` chains.
@@ -239,7 +239,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a

@@ -42,7 +42,7 @@ OpenTelemetry is the _Naturgemälde_ of distributed systems. Humboldt embeds it 
 | Implemented spec | MicroProfile Telemetry 2.2 (OpenTelemetry 1.67,instrumentation-annotations 2.31.1)
 | Repo | {repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/humboldt
 | Java | 25 (LTS)
-| Java modules | 15 modules — main ones: `io.vidocq.humboldt.api`, `.sdk.trace`, `.sdk.metric`, `.sdk.log`, `.sdk.common`, `.context`, `.exporter.otlp.http`, `.propagator.w3c`, `.cdi`, `.rest`, `.runtime`, `.otel.interop`, plus the repackaged `io.opentelemetry.api` / `.context` / `.instrumentation_annotations`. Full list: xref:reference.adoc[Reference].
+| Java modules | 15 modules — main ones: `io.vidocq.microprofile.humboldt.api`, `.sdk.trace`, `.sdk.metric`, `.sdk.log`, `.sdk.common`, `.context`, `.exporter.otlp.http`, `.propagator.w3c`, `.cdi`, `.rest`, `.runtime`, `.otel.interop`, plus the repackaged `io.opentelemetry.api` / `.context` / `.instrumentation_annotations`. Full list: xref:reference.adoc[Reference].
 | Runtime dependencies | None external. The public OpenTelemetry API surface (`opentelemetry-api` 1.67, `-context`, `-instrumentation-annotations`) is repackaged as explicit Java modules inside the `humboldt-otel-*` artifacts; `opentelemetry-semconv` appears only in the TCK harness; no `protobuf-java`, no `microprofile-telemetry-api` jar. Third-party SDK and exporters refused.
 | jlink-ready | ✅
 | MP Telemetry 2.2 TCK | ✅ **85/85 PASS** on the official TCK 2.2, the final of MicroProfile 7.2, 2026-12-01 (see `TCK.md`); 85/85 on the release candidate 2.2-RC3 before. The 2.1 TCK passed 85/85 on 2026-06-24.

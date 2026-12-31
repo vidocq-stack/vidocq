@@ -19,7 +19,7 @@
 
 - `M1` is delivered: `HealthCheckResponse` builder, registry, parallel aggregator (virtual
   threads), and JSON-P serialization are implemented in `knock-core` (see
-  `io.vidocq.knock.internal.*` + tests `KnockHealthCheckResponseBuilderTest`,
+  `io.vidocq.microprofile.knock.internal.*` + tests `KnockHealthCheckResponseBuilderTest`,
   `KnockAggregatorTest`, `KnockJsonSerializerTest`).
 - `M2` is delivered: `HealthCheckRegistrar` (auto-registration of qualified checks §4.1)
   and CDI bean `KnockCdiHealthCheckRegistry` in `knock-cdi-vauban`. A `HealthCheck` bean
@@ -33,9 +33,9 @@
 - The MP Health builder is already wired via SPI ServiceLoader:
   `KnockHealthCheckResponseProvider` + `META-INF/services` + Java Modules `provides` in
   `knock-core/src/main/java/module-info.java`.
-- **Exported runtime SPI**: `io.vidocq.knock.runtime.{HealthCheckRegistries, KnockHealthService,
+- **Exported runtime SPI**: `io.vidocq.microprofile.knock.runtime.{HealthCheckRegistries, KnockHealthService,
   HealthReport}` in `knock-core` — single entry point for adapters
-  (`knock-cdi-vauban`, `knock-jaxrs`). Never depend on `io.vidocq.knock.internal.*`
+  (`knock-cdi-vauban`, `knock-jaxrs`). Never depend on `io.vidocq.microprofile.knock.internal.*`
   from a sibling module.
 - `knock-cdi-vauban` discovers at the BCE phase the beans annotated `@Liveness`, `@Readiness`,
   `@Startup` and registers them in the `HealthCheckRegistry` via `HealthCheckRegistrar`.
@@ -56,12 +56,12 @@
   dedicated modules. `jakarta.annotation` is allowed **in test scope only**.
 - Every module keeps its `module-info.java` in `src/main/java` and its tests run on the module path.
   A test that registers bean classes directly with the container gets its `--add-reads`/`--add-opens`
-  to `io.vidocq.vauban.core` from surefire, test-only (the old `src/main/module-info/` workaround was
+  to `io.vidocq.jakartaee.vauban.core` from surefire, test-only (the old `src/main/module-info/` workaround was
   removed on 2026-10-08, Vidocq/vidocq-parent#15).
 - `knock-jaxrs` depends on `knock-core` + `jakarta.ws.rs` (Jakarta REST spec); Cassini is
   the provided runtime implementation. Do not import internal Cassini classes from
   `knock-jaxrs` — limit to the standard JAX-RS API.
-- Keep `io.vidocq.knock.internal.*` unexported; all extensions must go through the SPI.
+- Keep `io.vidocq.microprofile.knock.internal.*` unexported; all extensions must go through the SPI.
 - No `synchronized`, no `ThreadLocal` — virtual-thread-friendly.
 - No `setAccessible(true)` — no functional justification in a health system.
 - **JUnit 6 minimum** (`org.junit:junit-bom` ≥ 6.0.3) for all tests.

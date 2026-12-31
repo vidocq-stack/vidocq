@@ -37,11 +37,11 @@
  *   <li>{@code DiracContext} — initialization context exposed to core components.</li>
  * </ul>
  */
-module io.vidocq.dirac.api {
+module io.vidocq.microprofile.dirac.api {
     requires transitive microprofile.metrics.api;
 
-    exports io.vidocq.dirac.api;
+    exports io.vidocq.microprofile.dirac.api;
     //CG-05 — compile-time metric descriptors implemented by generated
     //$$DiracMetrics companions (consumed by user modules and dirac-cdi-vauban).
-    exports io.vidocq.dirac.spi.gen;
+    exports io.vidocq.microprofile.dirac.spi.gen;
 }

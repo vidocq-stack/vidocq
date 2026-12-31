@@ -18,9 +18,9 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** Build-time accessor generation. */
-module io.vidocq.peano.processor {
+module io.vidocq.jakartaee.peano.processor {
     requires java.compiler;
-    requires io.vidocq.peano.api;
-    provides javax.annotation.processing.Processor with io.vidocq.peano.processor.internal.PeanoAccessorProcessor;
+    requires io.vidocq.jakartaee.peano.api;
+    provides javax.annotation.processing.Processor with io.vidocq.jakartaee.peano.processor.internal.PeanoAccessorProcessor;
 }
 

@@ -14,13 +14,13 @@ Chappe is the Vidocq HTTP server. Ravel reads server configuration
 <dependencies>
     <!-- Ravel core (no CDI, for standalone context) -->
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-core</artifactId>
         <version>0.2.0</version>
     </dependency>
     <!-- MicroProfile Config API -->
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-api</artifactId>
         <version>0.2.0</version>
     </dependency>
@@ -32,7 +32,7 @@ With CDI (Vauban):
 ```xml
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-cdi-vauban</artifactId>
         <version>0.2.0</version>
     </dependency>
@@ -42,8 +42,8 @@ With CDI (Vauban):
 ## Java Modules Configuration
 
 ```java
-module io.vidocq.chappe.server {
-    requires io.vidocq.ravel.api;   // or ravel.core if without CDI
+module io.vidocq.transport.chappe.server {
+    requires io.vidocq.microprofile.ravel.api;   // or ravel.core if without CDI
     // ...
 }
 ```

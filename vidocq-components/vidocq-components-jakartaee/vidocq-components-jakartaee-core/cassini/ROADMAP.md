@@ -86,8 +86,8 @@ and official challenges: see [`TCK.md`](TCK.md).
 - [ ] Enable `@Tag("async")` TCK tests + custom regression suite
 
 Files affected:
-- `cassini-core/src/main/java/io/vidocq/cassini/internal/Async.java`
-- `cassini-core/src/main/java/io/vidocq/cassini/spi/CassiniAsyncContext.java`
+- `cassini-core/src/main/java/io/vidocq/jakartaee/cassini/internal/Async.java`
+- `cassini-core/src/main/java/io/vidocq/jakartaee/cassini/spi/CassiniAsyncContext.java`
 
 ### M2i — Real SSE streaming
 

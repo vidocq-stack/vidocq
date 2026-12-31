@@ -246,7 +246,7 @@ final class StartupFacts {
         return CoreSections.extensions(facts);
     }
 
-    /** The name of {@code module}, {@code io.vidocq.chappe}, or {@code class path} for an unnamed module. */
+    /** The name of {@code module}, {@code io.vidocq.transport.chappe}, or {@code class path} for an unnamed module. */
     static String where(Module module) {
         return module.isNamed() ? module.getName() : "class path";
     }

@@ -148,7 +148,7 @@ public class TraceHeaders implements ClientHeadersFactory {
 [#propagate-a-header]
 === Pass on a header of the caller
 
-[.tag-new]#NEW# `incoming` above holds the headers of the Jakarta REST request your application is serving, when the client is called during that request, on its thread. A call made outside a request, or on a thread the request context does not follow, sees none. On another Jakarta REST implementation, an `Application` that lists its classes lists `io.vidocq.cyrano.cdi.internal.CyranoInboundHeadersFilter` too, or the factories see no header. On 0.5.0 `incoming` was always empty.
+[.tag-new]#NEW# `incoming` above holds the headers of the Jakarta REST request your application is serving, when the client is called during that request, on its thread. A call made outside a request, or on a thread the request context does not follow, sees none. On another Jakarta REST implementation, an `Application` that lists its classes lists `io.vidocq.microprofile.cyrano.cdi.internal.CyranoInboundHeadersFilter` too, or the factories see no header. On 0.5.0 `incoming` was always empty.
 
 Without a factory, take the header in the resource and give it to the client:
 

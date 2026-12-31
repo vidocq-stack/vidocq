@@ -46,14 +46,14 @@ servlet       Servlet (Foy) | 1 ms
   Context path     /
   Session timeout  30 min
   Servlets         com.acme.ws.app.App → /api/*, com.acme.ws.app.HelloServlet → /hello
-  Filters          com.acme.ws.app.TagFilter → /*, io.vidocq.foy.websocket → /*
-  Listeners        io.vidocq.foy.cdi.vauban.ServletContextBinding,
-                   io.vidocq.foy.cdi.vauban.VaubanWebContextsListener,
-                   io.vidocq.foy.internal.listener.CdiRequestScopeListener,
-                   io.vidocq.foy.cdi.vauban.ServletRequestBinding, com.acme.ws.app.WebSockets
+  Filters          com.acme.ws.app.TagFilter → /*, io.vidocq.jakartaee.foy.websocket → /*
+  Listeners        io.vidocq.jakartaee.foy.cdi.vauban.ServletContextBinding,
+                   io.vidocq.jakartaee.foy.cdi.vauban.VaubanWebContextsListener,
+                   io.vidocq.jakartaee.foy.internal.listener.CdiRequestScopeListener,
+                   io.vidocq.jakartaee.foy.cdi.vauban.ServletRequestBinding, com.acme.ws.app.WebSockets
 ----
 
-`com.acme.ws.app.App` is the REST application, served as a servlet. The filter `io.vidocq.foy.websocket` answers the WebSocket handshakes, and the listeners `io.vidocq.foy.*` drive the CDI scopes.
+`com.acme.ws.app.App` is the REST application, served as a servlet. The filter `io.vidocq.jakartaee.foy.websocket` answers the WebSocket handshakes, and the listeners `io.vidocq.jakartaee.foy.*` drive the CDI scopes.
 
 [#servlet-live]
 === The `servlet` panel in the dev console

@@ -41,7 +41,7 @@
             transitively.
         -->
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-cdi-vauban</artifactId>
         </dependency>
 
@@ -59,7 +59,7 @@
              requires it transitively for an application's @ConfigProperty. The application declares the
              implementation, config-ravel by default (Vidocq/vidocq#925). -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
         </dependency>
     </dependencies>

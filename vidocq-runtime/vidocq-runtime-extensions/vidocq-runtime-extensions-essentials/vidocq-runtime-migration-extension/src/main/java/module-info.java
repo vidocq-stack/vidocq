@@ -19,7 +19,7 @@
  */
 module io.vidocq.runtime.extensions.essentials.migration {
     requires transitive io.vidocq.runtime.spi;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
     exports io.vidocq.runtime.extensions.essentials.migration;
     // What the migration panel of the -dev module reads (Vidocq/vidocq#143); no other module sees it.
     exports io.vidocq.runtime.extensions.essentials.migration.live

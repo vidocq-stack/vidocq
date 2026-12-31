@@ -73,7 +73,7 @@ vidocq dev
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
     <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
 </dependency>
 ----
@@ -123,7 +123,7 @@ The CLI is not required. A Vidocq application is a Maven project with the BOM, t
         <artifactId>vidocq-runtime-core</artifactId>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
     </dependency>
     <dependency>
@@ -198,7 +198,7 @@ They all compile with `cassini-processor`, which generates the code that calls t
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.cassini</groupId>
+                <groupId>io.vidocq.jakartaee.cassini</groupId>
                 <artifactId>cassini-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -217,17 +217,17 @@ Give each bean a scope, as here: in `annotated` discovery mode, a container does
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-chappe</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -268,17 +268,17 @@ The project needs a `META-INF/beans.xml`. The settings: xref:configuration.adoc#
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-servlet</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-jsonb</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -347,17 +347,17 @@ Quarkus runs Cassini through its Servlet support. Take `quarkus-undertow`, and n
     <artifactId>quarkus-undertow</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-servlet</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -368,7 +368,7 @@ Two settings in `application.properties`:
 [source,properties]
 ----
 # Quarkus looks for servlets in the jars it indexes: without this, every resource is a 404.
-quarkus.index-dependency.cassini-servlet.group-id=io.vidocq.cassini
+quarkus.index-dependency.cassini-servlet.group-id=io.vidocq.jakartaee.cassini
 quarkus.index-dependency.cassini-servlet.artifact-id=cassini-servlet
 # Quarkus removes the beans nothing injects, the resources among them: without this, they answer 500.
 quarkus.arc.remove-unused-beans=false

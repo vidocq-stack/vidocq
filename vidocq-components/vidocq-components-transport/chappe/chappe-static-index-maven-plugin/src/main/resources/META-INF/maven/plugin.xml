@@ -7,7 +7,7 @@
   <name>Chappe Static Index Maven Plugin</name>
   <description>Generates META-INF/chappe-static-index.properties at build to speed up
         StaticFileHandler (an O(1) lookup instead of URLConnection.openConnection()).</description>
-  <groupId>io.vidocq.chappe</groupId>
+  <groupId>io.vidocq.transport.chappe</groupId>
   <artifactId>chappe-static-index-maven-plugin</artifactId>
   <version>@project.version@</version>
   <goalPrefix>chappe-static-index</goalPrefix>
@@ -28,7 +28,7 @@ At runtime, StaticFileHandler loads this index to resolve resources in O(1) with
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
       <phase>process-resources</phase>
-      <implementation>io.vidocq.chappe.maven.IndexMojo</implementation>
+      <implementation>io.vidocq.transport.chappe.maven.IndexMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>

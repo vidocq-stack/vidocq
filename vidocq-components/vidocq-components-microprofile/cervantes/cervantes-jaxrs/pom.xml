@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cervantes</groupId>
+        <groupId>io.vidocq.microprofile.cervantes</groupId>
         <artifactId>cervantes-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -18,19 +18,19 @@
         <!-- Compile-only: the classes cassini-processor generates implement cassini-api types. Only Cassini loads
              them; on another JAX-RS runtime they stay unused. -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
             <scope>provided</scope>
         </dependency>
         <!-- Validator + principal (cervantes-api) and CDI request context (cervantes-cdi-vauban) -->
         <dependency>
-            <groupId>io.vidocq.cervantes</groupId>
+            <groupId>io.vidocq.microprofile.cervantes</groupId>
             <artifactId>cervantes-cdi-vauban</artifactId>
         </dependency>
 
         <!-- MicroProfile Config API: reading mp.jwt.token.header / mp.jwt.token.cookie -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-mp-config-api</artifactId>
             <scope>provided</scope>
         </dependency>
@@ -57,7 +57,7 @@
             <scope>provided</scope>
         </dependency>
         <!-- Runtime dependency under any CDI container, not only Vauban: the build weaves a
-             `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
+             `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans
              (JwtAuthenticationFilter, RolesAllowedDynamicFeature). Without this jar Weld cannot load their classes and skips the beans
              silently (WELD-000119), then fails the deployment on unsatisfied injection points.
              API types only, no code runs outside Vauban (vidocq-workspace#15, cervantes-it-weld).
@@ -65,7 +65,7 @@
              from the container (`provided`), and a CDI 4.0 server (Open Liberty, MicroProfile 7)
              must not find CDI 4.1 API jars in the application. -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-api</artifactId>
             <exclusions>
                 <exclusion>
@@ -87,13 +87,13 @@
         </dependency>
         <!-- JSON-P implementation to forge test tokens -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Provides a jakarta.ws.rs.ext.RuntimeDelegate to build Responses in the tests -->
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-chappe</artifactId>
             <scope>test</scope>
         </dependency>
@@ -112,18 +112,18 @@
                         discovery) and an in-module _VaubanComponents that instantiates the no-arg
                         @Provider beans and field-injects their cross-module dependencies (JwtValidator,
                         JsonWebTokenContext, both produced in cervantes-cdi-vauban) — no
-                        `opens … to io.vidocq.vauban.core`. Build-time only, inert under Weld.
+                        `opens … to io.vidocq.jakartaee.vauban.core`. Build-time only, inert under Weld.
                     -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
                         <!-- The descriptors of the @Provider classes, which Cassini reads at startup instead of
                              their annotations (cassini CASSINI-040); declared as `provides` in module-info.java. -->
                         <path>
-                            <groupId>io.vidocq.cassini</groupId>
+                            <groupId>io.vidocq.jakartaee.cassini</groupId>
                             <artifactId>cassini-processor</artifactId>
                             <version>${cassini.version}</version>
                         </path>
@@ -148,11 +148,11 @@
                                  what the authentication filter logs through the JDK's own logging. -->
                             <compilerArgs combine.children="append">
                                 <arg>--add-exports</arg>
-                                <arg>io.vidocq.cervantes.core/io.vidocq.cervantes.internal=io.vidocq.cervantes.jaxrs</arg>
+                                <arg>io.vidocq.microprofile.cervantes.core/io.vidocq.microprofile.cervantes.internal=io.vidocq.microprofile.cervantes.jaxrs</arg>
                                 <arg>--add-modules</arg>
                                 <arg>java.logging</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cervantes.jaxrs=java.logging</arg>
+                                <arg>io.vidocq.microprofile.cervantes.jaxrs=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -160,14 +160,14 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.cassini</groupId>
+                        <groupId>io.vidocq.jakartaee.cassini</groupId>
                         <artifactId>cassini-processor</artifactId>
                         <version>${cassini.version}</version>
                         <type>pom</type>
@@ -187,9 +187,9 @@
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
                     <argLine>
                         @{argLine}
-                        --add-exports io.vidocq.cervantes.core/io.vidocq.cervantes.internal=io.vidocq.cervantes.jaxrs
-                        --add-reads io.vidocq.cervantes.jaxrs=jakarta.json
-                        --add-reads io.vidocq.cervantes.jaxrs=java.logging
+                        --add-exports io.vidocq.microprofile.cervantes.core/io.vidocq.microprofile.cervantes.internal=io.vidocq.microprofile.cervantes.jaxrs
+                        --add-reads io.vidocq.microprofile.cervantes.jaxrs=jakarta.json
+                        --add-reads io.vidocq.microprofile.cervantes.jaxrs=java.logging
                     </argLine>
                 </configuration>
             </plugin>

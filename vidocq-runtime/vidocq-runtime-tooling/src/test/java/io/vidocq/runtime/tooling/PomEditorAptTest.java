@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PomEditorAptTest {
 
     private static final ExtensionCoordinate CASSINI_CODEGEN = new ExtensionCoordinate(
-            "io.vidocq.runtime.extensions.jakartaee.core",
+            "io.vidocq.runtime.extensions.jakartaee",
             "vidocq-runtime-cassini-rest-extension-codegen");
 
     private static final String PATH_XML =
@@ -68,7 +68,7 @@ class PomEditorAptTest {
                             <configuration>
                                 <annotationProcessorPaths combine.children="append">
                                 <path>
-                                    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                                    <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                                     <artifactId>vidocq-runtime-mansart-data-extension-codegen</artifactId>
                                     <version>0.2.0</version>
                                     <type>pom</type>
@@ -200,7 +200,7 @@ class PomEditorAptTest {
         String pom = POM_WITH_APT.replace("<configuration>", "<configuration>\n<release>25</release>");
         String added = PomEditor.addAnnotationProcessorPath(pom, CASSINI_CODEGEN, "0.4.0").pom();
         String withoutMansart = PomEditor.removeAnnotationProcessorPath(added, new ExtensionCoordinate(
-                "io.vidocq.runtime.extensions.jakartaee.web", "vidocq-runtime-mansart-data-extension-codegen")).pom();
+                "io.vidocq.runtime.extensions.jakartaee", "vidocq-runtime-mansart-data-extension-codegen")).pom();
 
         String removed = PomEditor.removeAnnotationProcessorPath(withoutMansart, CASSINI_CODEGEN).pom();
 
@@ -310,7 +310,7 @@ class PomEditorAptTest {
                                     <configuration>
                                         <annotationProcessorPaths combine.children="append">
                                             <path>
-                                                <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                                                <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                                                 <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                                                 <version>0.3.0</version>
                                             </path>

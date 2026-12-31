@@ -21,7 +21,7 @@
  * Humboldt OTLP HTTP Exporter — pushes spans, metrics and logs to an OpenTelemetry Collector over OTLP/HTTP.
  *
  * <ul>
- *   <li>two encodings, chosen per exporter with {@link io.vidocq.humboldt.exporter.otlp.http.OtlpProtocol}:
+ *   <li>two encodings, chosen per exporter with {@link io.vidocq.microprofile.humboldt.exporter.otlp.http.OtlpProtocol}:
  *       {@code http/protobuf} (the protobuf binary format of the opentelemetry-proto messages,
  *       {@code application/x-protobuf}, the default) and {@code http/json} (OTLP/JSON, {@code application/json});
  *       both encoders are hand-written, with no dependency beyond the Humboldt SDK</li>
@@ -34,11 +34,11 @@
  */
 // The module of the qualified export below is built after this one: its absence here is expected.
 @SuppressWarnings("module")
-module io.vidocq.humboldt.exporter.otlp.http {
+module io.vidocq.microprofile.humboldt.exporter.otlp.http {
 
-    requires transitive io.vidocq.humboldt.sdk.trace;
-    requires transitive io.vidocq.humboldt.sdk.metric;
-    requires transitive io.vidocq.humboldt.sdk.log;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.trace;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.metric;
+    requires transitive io.vidocq.microprofile.humboldt.sdk.log;
     requires java.net.http;
     requires java.logging;
 
@@ -46,7 +46,7 @@ module io.vidocq.humboldt.exporter.otlp.http {
     // 'static' = compile-time only; the module remains outside the runtime graph.
     requires static jdk.httpserver;
 
-    exports io.vidocq.humboldt.exporter.otlp.http;
+    exports io.vidocq.microprofile.humboldt.exporter.otlp.http;
     // The protobuf encoders, for the OTLP/gRPC exporters: the same ExportXxxServiceRequest messages.
-    exports io.vidocq.humboldt.exporter.otlp.http.internal to io.vidocq.humboldt.exporter.otlp.grpc;
+    exports io.vidocq.microprofile.humboldt.exporter.otlp.http.internal to io.vidocq.microprofile.humboldt.exporter.otlp.grpc;
 }

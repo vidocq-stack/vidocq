@@ -22,7 +22,7 @@ module io.vidocq.runtime.extensions.microprofile.dirac.dev {
     requires io.vidocq.runtime.extensions.microprofile.dirac;
     requires io.vidocq.runtime.spi.devconsole;
     requires jakarta.cdi;
-    requires io.vidocq.dirac.api;
+    requires io.vidocq.microprofile.dirac.api;
 
     provides io.vidocq.runtime.spi.devconsole.LivePanel
             with io.vidocq.runtime.extensions.microprofile.dirac.dev.MetricsLivePanel;

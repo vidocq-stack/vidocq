@@ -117,11 +117,11 @@ class LogRingTest {
     @Test
     void aLineIsWrittenOnceInStrings() {
         LogRing ring = new LogRing();
-        ring.publish(logRecord(Level.WARNING, "io.vidocq.cassini.CassiniExtension", "{0} routes on {1}", 3, "default"));
+        ring.publish(logRecord(Level.WARNING, "io.vidocq.jakartaee.cassini.CassiniExtension", "{0} routes on {1}", 3, "default"));
 
         LogRing.Line line = ring.latest(1).getFirst();
         assertEquals("WARNING", line.level());
-        assertEquals("io.vidocq.cassini.CassiniExtension", line.logger());
+        assertEquals("io.vidocq.jakartaee.cassini.CassiniExtension", line.logger());
         assertEquals("3 routes on default", line.message(), "formatted as Formatter.formatMessage does");
         assertEquals(Thread.currentThread().getName(), line.thread());
         assertTrue(line.time().matches("[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}"), line.time());
@@ -234,7 +234,7 @@ class LogRingTest {
 
     @Test
     void aLoggerNameIsShortenedToItsPackageInitialsAndItsClass() {
-        assertEquals("i.v.c.CassiniExtension", LogRing.shortName("io.vidocq.cassini.CassiniExtension"));
+        assertEquals("i.v.c.CassiniExtension", LogRing.shortName("io.vidocq.jakartaee.cassini.CassiniExtension"));
         assertEquals("i.v.devconsole", LogRing.shortName("io.vidocq.devconsole"));
         assertEquals("orders", LogRing.shortName("orders"));
         assertEquals("(root)", LogRing.shortName(""));

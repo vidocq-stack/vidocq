@@ -41,9 +41,9 @@ Data/JPA bridge.
 | C5 — Verification and performance evidence | Clean reactor passes 1151 tests. D43 TCK evidence remains 2135 / 2131 passed / 0 failures / 0 errors / 4 skips with local TCK-BUG-001. Current comparative JMH, reverse-order repeat and JFR/SQL diagnostics are recorded in BENCH-20261018-01/02/03 | Baseline recorded; rerun correctness gates after C2/C3 changes |
 
 Historical (superseded by the 0.4.0 release, see C4): dependency availability checked on 2026-10-18 via Maven Central metadata:
-`io.vidocq:vidocq-parent`, `io.vidocq.mansart:mansart-pool-core`,
-`io.vidocq.mansart:mansart-transactions-jdbc` and
-`io.vidocq.vauban:vauban-core` each advertise **0.3.0** as the latest release.
+`io.vidocq:vidocq-parent`, `io.vidocq.jakartaee.mansart:mansart-pool-core`,
+`io.vidocq.jakartaee.mansart:mansart-transactions-jdbc` and
+`io.vidocq.jakartaee.vauban:vauban-core` each advertise **0.3.0** as the latest release.
 This checkout uses **0.4.0-SNAPSHOT**. The Noether core Central metadata URL
 returns **404**. These observations do not establish binary compatibility
 with 0.3.0 or availability on every other registry; do not blindly downgrade.

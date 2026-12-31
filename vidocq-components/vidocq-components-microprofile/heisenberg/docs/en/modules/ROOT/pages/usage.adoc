@@ -89,11 +89,11 @@ A `fallbackMethod` is usually `private`, like `catalogFromCache` above. On a str
 ----
 module com.acme.catalog {
     // only needed when the package has no generated _VaubanComponents
-    opens com.acme.catalog to io.vidocq.heisenberg.core;
+    opens com.acme.catalog to io.vidocq.microprofile.heisenberg.core;
 }
 ----
 +
-Heisenberg adds the read edge from `io.vidocq.heisenberg.core` to your module itself.
+Heisenberg adds the read edge from `io.vidocq.microprofile.heisenberg.core` to your module itself.
 
 Before this, a bean with a `fallbackMethod` in a named module that opens nothing failed deployment with `FaultToleranceDefinitionException: Invalid fallbackMethod`. On the class path nothing changes. How the lookup is obtained: xref:internals.adoc#fallback-lookup[Internals — how a fallback method is reached].
 
@@ -208,13 +208,13 @@ public void fireAndForget() { /* ... */ } // void is forbidden, see spec §6.1
 [source,xml,subs=attributes+]
 ----
 <dependency>
-  <groupId>io.vidocq.heisenberg</groupId>
+  <groupId>io.vidocq.microprofile.heisenberg</groupId>
   <artifactId>heisenberg-cdi-vauban</artifactId>
   <version>{project-version}</version>
 </dependency>
 ----
 
-Matching Java modules: `io.vidocq.heisenberg.core` and `io.vidocq.heisenberg.cdi.vauban`. The public SPI lives in `io.vidocq.heisenberg.api.*`.
+Matching Java modules: `io.vidocq.microprofile.heisenberg.core` and `io.vidocq.microprofile.heisenberg.cdi.vauban`. The public SPI lives in `io.vidocq.microprofile.heisenberg.api.*`.
 
 == Configuration overrides without recompiling
 
@@ -328,7 +328,7 @@ ft_circuitbreaker_opened_total{method="com.acme.stock.StockClient.stock"} 1
 
 == Test without a container
 
-The `heisenberg-core` engines (`RetryEngine`, `TimeoutEngine`, `CircuitBreakerEngine`, `BulkheadEngine`) are pure Java with no CDI dependency — that is how Heisenberg unit-tests them internally. They are **not** application API, though: the `io.vidocq.heisenberg.internal` package is exported only to the `io.vidocq.heisenberg.cdi.vauban` module, and its types (`RetryConfig` and the other policy records included) are internal. Application code compiles against the `org.eclipse.microprofile.faulttolerance.*` annotations only — they are the whole public API.
+The `heisenberg-core` engines (`RetryEngine`, `TimeoutEngine`, `CircuitBreakerEngine`, `BulkheadEngine`) are pure Java with no CDI dependency — that is how Heisenberg unit-tests them internally. They are **not** application API, though: the `io.vidocq.microprofile.heisenberg.internal` package is exported only to the `io.vidocq.microprofile.heisenberg.cdi.vauban` module, and its types (`RetryConfig` and the other policy records included) are internal. Application code compiles against the `org.eclipse.microprofile.faulttolerance.*` annotations only — they are the whole public API.
 
 To exercise a policy without deploying the full application, run the annotated bean in embedded Vauban rather than Arquillian — see xref:vauban::index.adoc[Vauban].
 

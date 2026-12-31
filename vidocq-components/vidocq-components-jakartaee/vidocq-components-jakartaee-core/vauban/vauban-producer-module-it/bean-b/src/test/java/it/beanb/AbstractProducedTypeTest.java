@@ -19,7 +19,7 @@
  */
 package it.beanb;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import it.liba.Meter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

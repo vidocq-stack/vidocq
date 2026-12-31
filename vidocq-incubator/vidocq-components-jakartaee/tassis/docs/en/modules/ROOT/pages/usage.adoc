@@ -216,7 +216,7 @@ A broker of the network has no distributed transactions: `createXAConnection()` 
 [#jta]
 == Jakarta Transactions
 
-`io.vidocq.tassis:tassis-jta` enlists Tassis in the transaction of the application, so that `@Transactional` and `UserTransaction` cover messages (§12.3). It needs a transaction manager the application brings, `mansart-transactions` for instance, and a broker of the JVM.
+`io.vidocq.jakartaee.tassis:tassis-jta` enlists Tassis in the transaction of the application, so that `@Transactional` and `UserTransaction` cover messages (§12.3). It needs a transaction manager the application brings, `mansart-transactions` for instance, and a broker of the JVM.
 
 [source,java]
 ----
@@ -539,7 +539,7 @@ try (JMSContext context = factory.createContext()) {
 }
 ----
 
-It needs one more artifact, `io.vidocq.tassis:tassis-amqp`, which holds the transport. `tassis-core` finds it as a service: on the module path, a module that only provides a service is not resolved by itself, so the application names it, with `requires io.vidocq.tassis.amqp;` in its `module-info.java` or `--add-modules io.vidocq.tassis.amqp` on the command line. An application that also `requires io.vidocq.tassis.server` has it already.
+It needs one more artifact, `io.vidocq.jakartaee.tassis:tassis-amqp`, which holds the transport. `tassis-core` finds it as a service: on the module path, a module that only provides a service is not resolved by itself, so the application names it, with `requires io.vidocq.jakartaee.tassis.amqp;` in its `module-info.java` or `--add-modules io.vidocq.jakartaee.tassis.amqp` on the command line. An application that also `requires io.vidocq.jakartaee.tassis.server` has it already.
 
 The same address can be given as a setting, `tassis.server=amqp://broker-host:5672`; the port is 5672 when left out. With `amqps` instead of `amqp` the connection is encrypted: see <<tls>>. The user name and the password of `createConnection(userName, password)` are those the broker checks.
 
@@ -685,7 +685,7 @@ try (TassisConnectionPool pool = TassisConnectionPool.over(factory).maxSize(8).b
 }
 ----
 
-A pool is a `ConnectionFactory`: the code that sends and receives does not change, and closes what it creates as it always must. It opens its first connection when a first one is asked for, and closing the pool closes those it keeps. The module is `io.vidocq.tassis.pool`.
+A pool is a `ConnectionFactory`: the code that sends and receives does not change, and closes what it creates as it always must. It opens its first connection when a first one is asked for, and closing the pool closes those it keeps. The module is `io.vidocq.jakartaee.tassis.pool`.
 
 With the broker of the JVM a connection opens no socket, and a pool saves little.
 
@@ -737,7 +737,7 @@ Zero means never, for either. A connection is opened when one is needed and none
 
 === A connection that is never given back
 
-A connection that is not closed is not given back, and a pool whose connections all leak that way ends up refusing everybody. With `leakThreshold`, a connection lent for longer is reported once in the log (`System.Logger`, level `WARNING`, logger `io.vidocq.tassis.pool.TassisConnectionPool`), with the stack of the call that borrowed it. The pool does not take it back: a long piece of work is no fault. It is off by default, as it costs a stack trace per borrowing.
+A connection that is not closed is not given back, and a pool whose connections all leak that way ends up refusing everybody. With `leakThreshold`, a connection lent for longer is reported once in the log (`System.Logger`, level `WARNING`, logger `io.vidocq.jakartaee.tassis.pool.TassisConnectionPool`), with the stack of the call that borrowed it. The pool does not take it back: a long piece of work is no fault. It is off by default, as it costs a stack trace per borrowing.
 
 === Settings
 
@@ -758,12 +758,12 @@ What a pool does not do is listed with the xref:reference.adoc#limits[limits].
 [#injection]
 == Injecting `JMSContext` with CDI
 
-An application that runs on Vauban can have its contexts injected instead of creating them (§12.4 of the specification). It adds the artifact `io.vidocq.tassis:tassis-cdi-vauban` and one line to its module descriptor:
+An application that runs on Vauban can have its contexts injected instead of creating them (§12.4 of the specification). It adds the artifact `io.vidocq.jakartaee.tassis:tassis-cdi-vauban` and one line to its module descriptor:
 
 [source,java]
 ----
 module com.acme.orders {
-    requires io.vidocq.tassis.cdi.vauban;   // brings io.vidocq.tassis.core
+    requires io.vidocq.jakartaee.tassis.cdi.vauban;   // brings io.vidocq.jakartaee.tassis.core
     requires jakarta.cdi;
     requires jakarta.inject;
 }

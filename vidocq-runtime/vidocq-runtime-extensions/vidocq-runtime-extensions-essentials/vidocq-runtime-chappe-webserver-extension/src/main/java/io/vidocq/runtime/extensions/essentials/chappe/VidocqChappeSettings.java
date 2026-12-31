@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.settings.ChappeSettings;
+import io.vidocq.transport.chappe.api.settings.ChappeSettings;
 import io.vidocq.runtime.spi.config.ConfigSource;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 

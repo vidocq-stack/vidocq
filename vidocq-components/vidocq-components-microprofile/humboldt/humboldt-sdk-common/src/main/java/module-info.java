@@ -22,15 +22,15 @@
  * {@code humboldt-sdk-metric}, and {@code humboldt-sdk-log}.
  *
  * <ul>
- *   <li>{@link io.vidocq.humboldt.sdk.common.Clock} — wall + monotonic clock
- *   <li>{@link io.vidocq.humboldt.sdk.common.IdGenerator} — 128-bit traceId, 64-bit spanId
- *   <li>{@link io.vidocq.humboldt.sdk.common.Resource} — telemetry source attributes
+ *   <li>{@link io.vidocq.microprofile.humboldt.sdk.common.Clock} — wall + monotonic clock
+ *   <li>{@link io.vidocq.microprofile.humboldt.sdk.common.IdGenerator} — 128-bit traceId, 64-bit spanId
+ *   <li>{@link io.vidocq.microprofile.humboldt.sdk.common.Resource} — telemetry source attributes
  * </ul>
  */
-module io.vidocq.humboldt.sdk.common {
+module io.vidocq.microprofile.humboldt.sdk.common {
 
-    requires transitive io.vidocq.humboldt.api;
+    requires transitive io.vidocq.microprofile.humboldt.api;
     requires transitive io.opentelemetry.api;
 
-    exports io.vidocq.humboldt.sdk.common;
+    exports io.vidocq.microprofile.humboldt.sdk.common;
 }

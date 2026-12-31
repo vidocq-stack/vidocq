@@ -22,9 +22,9 @@
  * ({@code GrpcHandler}, {@code GrpcCall}, {@code GrpcStatus}) and the protocol, which runs on the HTTP/2 streams of
  * the transport (and gRPC-Web on HTTP/1.1 too).
  */
-module io.vidocq.chappe.grpc {
-    requires transitive io.vidocq.chappe.api;
-    requires io.vidocq.chappe.http;
+module io.vidocq.transport.chappe.grpc {
+    requires transitive io.vidocq.transport.chappe.api;
+    requires io.vidocq.transport.chappe.http;
 
-    exports io.vidocq.chappe.grpc;
+    exports io.vidocq.transport.chappe.grpc;
 }

@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.cyrano;
 
-import io.vidocq.cyrano.cdi.internal.CyranoRestClientCdiExtension;
+import io.vidocq.microprofile.cyrano.cdi.internal.CyranoRestClientCdiExtension;
 
 import org.junit.jupiter.api.Test;
 

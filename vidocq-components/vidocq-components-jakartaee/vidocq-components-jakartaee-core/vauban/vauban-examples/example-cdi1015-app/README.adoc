@@ -111,11 +111,11 @@ Run it — no `--add-opens`, no agent, nothing reflected into the library:
 ./mvnw -o -pl :example-cdi1015-lib,:example-cdi1015-app -am install   # from the vauban repo root
 # then, on the module path:
 java -p <module-path> \
-  -m io.vidocq.vauban.example.cdi1015.app/io.vidocq.vauban.example.cdi1015.app.Main
+  -m io.vidocq.jakartaee.vauban.example.cdi1015.app/io.vidocq.jakartaee.vauban.example.cdi1015.app.Main
 ----
 
 The plain command is enough. `Main` starts with
-`if (Launch.run("io.vidocq.vauban.example.cdi1015.app/io.vidocq.vauban.example.cdi1015.app.Main", args)) return;`,
+`if (Launch.run("io.vidocq.jakartaee.vauban.example.cdi1015.app/io.vidocq.jakartaee.vauban.example.cdi1015.app.Main", args)) return;`,
 which re-launches it once inside a Vauban layer. Here the application module is the root, so
 everything it needs is already resolved in the boot layer; `--add-modules ALL-MODULE-PATH` is only
 needed when the launcher itself is the root module.
@@ -125,10 +125,10 @@ error, naming the modules it re-layered.
 
 [source,text]
 ----
-PaymentGateway proxy : io.vidocq.vauban.example.cdi1015.app.PaymentGateway$$<hash>_ClientProxy  (reflect.Proxy? false)
-AuditLog proxy       : io.vidocq.vauban.example.cdi1015.app.AuditLog$$<hash>_ClientProxy         (reflect.Proxy? false)
-FraudScreen proxy    : io.vidocq.vauban.example.cdi1015.lib.FraudScreen_ClientProxy  (module io.vidocq.vauban.example.cdi1015.lib, VaubanClassLoader)
-ReceiptPrinter proxy : io.vidocq.vauban.example.cdi1015.lib.ReceiptPrinter_ClientProxy  (module io.vidocq.vauban.example.cdi1015.lib, VaubanClassLoader)
+PaymentGateway proxy : io.vidocq.jakartaee.vauban.example.cdi1015.app.PaymentGateway$$<hash>_ClientProxy  (reflect.Proxy? false)
+AuditLog proxy       : io.vidocq.jakartaee.vauban.example.cdi1015.app.AuditLog$$<hash>_ClientProxy         (reflect.Proxy? false)
+FraudScreen proxy    : io.vidocq.jakartaee.vauban.example.cdi1015.lib.FraudScreen_ClientProxy  (module io.vidocq.jakartaee.vauban.example.cdi1015.lib, VaubanClassLoader)
+ReceiptPrinter proxy : io.vidocq.jakartaee.vauban.example.cdi1015.lib.ReceiptPrinter_ClientProxy  (module io.vidocq.jakartaee.vauban.example.cdi1015.lib, VaubanClassLoader)
 
 [audit] checkout:order-7
 Checkout: charged 1999 cents to acct-42
@@ -162,7 +162,7 @@ abstract *and* `default` — to the contextual instance. No `java.lang.reflect.P
 |===
 
 Weld would place the `PaymentGateway` proxy into the library's package and require
-`--add-opens io.vidocq.vauban.example.cdi1015.lib/…=weld.core.impl`. Vauban needs nothing.
+`--add-opens io.vidocq.jakartaee.vauban.example.cdi1015.lib/…=weld.core.impl`. Vauban needs nothing.
 
 == The application's own beans
 
@@ -236,7 +236,7 @@ Three `--add-opens`-free levers, all documented in the reference docs:
 
 * **In a Vauban layer — the answer that costs nothing.** Start the application through the
   launcher, `java -p mods --add-modules ALL-MODULE-PATH -m
-  io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch app/app.Main` (with `-m` the
+  io.vidocq.jakartaee.vauban.classloader/io.vidocq.jakartaee.vauban.classloader.Launch app/app.Main` (with `-m` the
   launcher is the only root module, hence `--add-modules`). The build ships the co-located proxy
   as a resource of the bean archive and the Vauban class loader, which then owns the library
   module, defines it into the library's package: a loader may define classes in a package it

@@ -31,13 +31,13 @@
  * to {@code ScopedValue} (JEP 506) is postponed
  * to M8 (see PLAN.md §7 and §15.1).</p>
  */
-module io.vidocq.humboldt.context {
+module io.vidocq.microprofile.humboldt.context {
 
     requires transitive io.opentelemetry.context;
     requires java.logging;
 
-    exports io.vidocq.humboldt.context;
+    exports io.vidocq.microprofile.humboldt.context;
 
     provides io.opentelemetry.context.ContextStorageProvider
-            with io.vidocq.humboldt.context.HumboldtContextStorageProvider;
+            with io.vidocq.microprofile.humboldt.context.HumboldtContextStorageProvider;
 }

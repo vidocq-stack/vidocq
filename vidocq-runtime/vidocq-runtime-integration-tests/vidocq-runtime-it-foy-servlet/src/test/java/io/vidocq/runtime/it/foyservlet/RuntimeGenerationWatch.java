@@ -38,7 +38,7 @@ final class RuntimeGenerationWatch extends Handler implements AutoCloseable {
     /** The title of Vauban's warning. */
     static final String FALLBACK = "RUNTIME CODE GENERATION FALLBACK";
 
-    private static final String RUNTIME_GENERATION_LOGGER = "io.vidocq.vauban.core.container.RuntimeGeneration";
+    private static final String RUNTIME_GENERATION_LOGGER = "io.vidocq.jakartaee.vauban.core.container.RuntimeGeneration";
 
     /** Kept strongly: JUL holds its loggers weakly, and the handler would go with a collected one. */
     private final Logger logger = Logger.getLogger(RUNTIME_GENERATION_LOGGER);

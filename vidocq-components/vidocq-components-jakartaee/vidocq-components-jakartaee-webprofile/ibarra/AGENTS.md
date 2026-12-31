@@ -62,7 +62,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a
@@ -153,7 +153,7 @@ ibarra-tck    ← Official Pages 4.0 TCK runner, in-reactor behind `tck`
    **English**.
 
 9. **I3 boundary** — `GenerationOptions.DEFAULT` compiles EL through Peano at
-   build time. Application modules with EL require `io.vidocq.peano.api` explicitly.
+   build time. Application modules with EL require `io.vidocq.jakartaee.peano.api` explicitly.
    `withStartupEl(true)` remains an interpreter preview; packaging rejects it.
    Never add an automatic runtime parsing fallback. Fixed-arity TLD functions use
    build-validated descriptors and generated direct static invokers. Deferred
@@ -163,7 +163,7 @@ ibarra-tck    ← Official Pages 4.0 TCK runner, in-reactor behind `tck`
    Generated page imports use lazy direct class literals from build-time metadata;
    runtime ImportHandler mutations are rejected explicitly in that mode.
 
-10. **I4 boundary** — application modules must require `io.vidocq.ibarra.api`;
+10. **I4 boundary** — application modules must require `io.vidocq.jakartaee.ibarra.api`;
     their generated packages need no exports/opens. Register page indexes with
     Java module `provides`, never classpath service files or runtime class-name
     lookup. Two class-path exceptions exist, both tooling: the Maven plugin uses
@@ -211,10 +211,10 @@ is empty and must stay so unless a fallback has a documented reason there. `ibar
 
 ## Conventions
 
-- **Maven groupId**: `io.vidocq.ibarra`; version `0.4.0-SNAPSHOT` (workspace dev line,
+- **Maven groupId**: `io.vidocq.jakartaee.ibarra`; version `0.4.0-SNAPSHOT` (workspace dev line,
   parent `io.vidocq:vidocq-parent:0.4.0-SNAPSHOT`). Upstream Vidocq versions
   (`peano.version`, `foy.version`) are properties, for cross-repo PR overrides.
-- **Packages**: `io.vidocq.ibarra.core.internal.*` = implementation, not exported.
+- **Packages**: `io.vidocq.jakartaee.ibarra.core.internal.*` = implementation, not exported.
 - Licence header from `etc/license-header.txt` on every `.java` file.
 - Commits: see "Ecosystem rules" above.
 

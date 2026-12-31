@@ -17,11 +17,11 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.vauban.indexer {
-    requires io.vidocq.vauban.classloader.spi;
+module io.vidocq.jakartaee.vauban.indexer {
+    requires io.vidocq.jakartaee.vauban.classloader.spi;
 
-    exports io.vidocq.vauban.indexer;
-    exports io.vidocq.vauban.indexer.codegen;
-    exports io.vidocq.vauban.indexer.model;
-    exports io.vidocq.vauban.indexer.scanner;
+    exports io.vidocq.jakartaee.vauban.indexer;
+    exports io.vidocq.jakartaee.vauban.indexer.codegen;
+    exports io.vidocq.jakartaee.vauban.indexer.model;
+    exports io.vidocq.jakartaee.vauban.indexer.scanner;
 }

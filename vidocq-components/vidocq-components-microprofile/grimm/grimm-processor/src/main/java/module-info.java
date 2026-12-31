@@ -34,14 +34,14 @@
  * is skipped with a compiler NOTE — the runtime {@code AnnotationScanner} remains the
  * documented fallback and the behavioural reference (oracle of the equivalence tests).</p>
  */
-module io.vidocq.grimm.processor {
+module io.vidocq.microprofile.grimm.processor {
     requires java.compiler;
-    requires io.vidocq.grimm.core;
+    requires io.vidocq.microprofile.grimm.core;
     requires jakarta.ws.rs;
     requires org.eclipse.microprofile.openapi;
 
     // No exports: an APT processor is consumed exclusively through the
     // javax.annotation.processing.Processor SPI below (javac ServiceLoader).
     provides javax.annotation.processing.Processor
-            with io.vidocq.grimm.processor.GrimmModelProcessor;
+            with io.vidocq.microprofile.grimm.processor.GrimmModelProcessor;
 }

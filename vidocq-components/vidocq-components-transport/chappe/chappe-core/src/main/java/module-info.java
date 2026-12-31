@@ -20,12 +20,12 @@
 /**
  * Chappe HTTP server engine — virtual threads, lifecycle, configuration.
  */
-module io.vidocq.chappe.core {
-    requires io.vidocq.chappe.api;
-    requires io.vidocq.chappe.http;
+module io.vidocq.transport.chappe.core {
+    requires io.vidocq.transport.chappe.api;
+    requires io.vidocq.transport.chappe.http;
 
-    exports io.vidocq.chappe.core;
+    exports io.vidocq.transport.chappe.core;
 
-    provides io.vidocq.chappe.api.ServerProvider with
-            io.vidocq.chappe.core.ChappeServerProvider;
+    provides io.vidocq.transport.chappe.api.ServerProvider with
+            io.vidocq.transport.chappe.core.ChappeServerProvider;
 }

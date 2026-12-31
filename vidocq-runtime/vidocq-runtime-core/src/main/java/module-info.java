@@ -20,12 +20,12 @@
 module io.vidocq.runtime.core {
     requires transitive io.vidocq.runtime.spi;
     requires io.vidocq.runtime.spi.resource;
-    requires io.vidocq.vauban.core;
+    requires io.vidocq.jakartaee.vauban.core;
     // Vidocq.run(Class, args): the VidocqApp callback is resolved as a CDI bean first
     requires jakarta.cdi;
     // Universal-loader launch mode (VidocqAppLayer): app archives in a child module
     // layer defined by the VaubanClassLoader.
-    requires io.vidocq.vauban.classloader;
+    requires io.vidocq.jakartaee.vauban.classloader;
     requires java.management;
     // Console logging (io.vidocq.runtime.core.console): one aligned line per record on stdout,
     // installed over the JDK default console handler only.

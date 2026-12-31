@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.ibarra.example.pages {
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;
+module io.vidocq.jakartaee.ibarra.example.pages {
+    requires io.vidocq.jakartaee.ibarra.api;
+    requires io.vidocq.jakartaee.peano.api;
 }

@@ -47,7 +47,7 @@ class ProjectScaffolderExtensionsTest {
     void knownExtensionUsesItsCatalogGroupId(@TempDir Path dir) throws IOException {
         String pom = scaffoldPom(dir, Set.of("rest-cassini"));
 
-        assertTrue(pom.contains("<groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>"),
+        assertTrue(pom.contains("<groupId>io.vidocq.runtime.extensions.jakartaee</groupId>"),
                 "rest-cassini must use its category groupId from the catalog, pom was:\n" + pom);
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"));
         assertFalse(pom.contains("""
@@ -131,9 +131,9 @@ class ProjectScaffolderExtensionsTest {
                         Set.of("rest-cassini"), null, false), dir, RUNTIME, SILENT);
 
         String moduleInfo = Files.readString(dir.resolve("demo/src/main/java/module-info.java"));
-        assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"),
+        assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.cassini;"),
                 "REST resources read Jakarta REST through the extension, module-info was:\n" + moduleInfo);
-        assertFalse(moduleInfo.contains("requires io.vidocq.cassini.api;"),
+        assertFalse(moduleInfo.contains("requires io.vidocq.jakartaee.cassini.api;"),
                 "the Cassini extension re-exports its API (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
         assertFalse(moduleInfo.contains("java.compiler"),
                 "generated code carries @Generated as a comment (Vidocq/vidocq#1241), module-info was:\n" + moduleInfo);
@@ -155,7 +155,7 @@ class ProjectScaffolderExtensionsTest {
         List<String> requires = moduleInfo.lines().map(String::strip).filter(l -> l.startsWith("requires "))
                 .map(l -> l.replaceAll("\\s*;.*", "")).toList();
         assertEquals(List.of("requires io.vidocq.runtime.extensions.microprofile.ravel",
-                "requires io.vidocq.runtime.extensions.jakartaee.core.cassini"), requires, moduleInfo);
+                "requires io.vidocq.runtime.extensions.jakartaee.cassini"), requires, moduleInfo);
     }
 
     @Test

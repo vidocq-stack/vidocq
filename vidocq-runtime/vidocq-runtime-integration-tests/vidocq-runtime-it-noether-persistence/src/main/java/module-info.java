@@ -21,17 +21,17 @@ module io.vidocq.runtime.it.noether {
     requires java.sql;
 
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    requires io.vidocq.runtime.extensions.jakartaee.web.naming;
+    requires io.vidocq.runtime.extensions.jakartaee.noether.persistence;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.naming;
     requires java.naming;
 
     // The test boots the runtime without the application layer that `Vidocq.run` creates, so the module
     // declares the providers itself: the beans, and the entity accessors Noether's processor generated.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.noether._VaubanComponents;
-    provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider
+    provides io.vidocq.jakartaee.noether.jpa.core.spi.ManagedAccessProvider
             with io.vidocq.runtime.it.noether._NoetherJpaAccess;
     // The provider the unit `registry` names: the runtime finds it through the PersistenceProviderResolver.
     provides jakarta.persistence.spi.PersistenceProvider

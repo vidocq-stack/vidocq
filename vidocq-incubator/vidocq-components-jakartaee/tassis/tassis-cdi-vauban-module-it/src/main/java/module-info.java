@@ -22,18 +22,18 @@
  * container: the application bean is wired by the provider Vauban's annotation processor
  * generates, declared below.
  */
-module io.vidocq.tassis.cdi.moduleit {
-    requires io.vidocq.tassis.cdi.vauban;
-    requires io.vidocq.vauban.core;
+module io.vidocq.jakartaee.tassis.cdi.moduleit {
+    requires io.vidocq.jakartaee.tassis.cdi.vauban;
+    requires io.vidocq.jakartaee.vauban.core;
     // For the test on a broker of the network; an application that only connects would require
-    // io.vidocq.tassis.amqp instead.
-    requires io.vidocq.tassis.server;
+    // io.vidocq.jakartaee.tassis.amqp instead.
+    requires io.vidocq.jakartaee.tassis.server;
 
     requires jakarta.cdi;
     requires jakarta.inject;
 
-    exports io.vidocq.tassis.cdi.moduleit;
+    exports io.vidocq.jakartaee.tassis.cdi.moduleit;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.tassis.cdi.moduleit._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.tassis.cdi.moduleit._VaubanComponents;
 }

@@ -6,7 +6,7 @@
 <plugin>
   <name>Champollion :: Protobuf Maven Plugin</name>
   <description>Maven plugin: scans src/main/proto and has champollion-protobuf-codegen generate the bindings</description>
-  <groupId>io.vidocq.champollion</groupId>
+  <groupId>io.vidocq.jakartaee.champollion</groupId>
   <artifactId>champollion-protobuf-maven-plugin</artifactId>
   <version>@project.version@</version>
   <goalPrefix>champollion-protobuf</goalPrefix>
@@ -22,9 +22,9 @@ Hooks into org.apache.maven.plugins.annotations.LifecyclePhase.GENERATE_SOURCES:
 
 Steps (per .proto file):
 
-* io.vidocq.champollion.protobuf.codegen.internal.ProtoParser.parse(java.lang.String,java.lang.String) — syntax AST 
-* io.vidocq.champollion.protobuf.codegen.SchemaResolver.resolve(io.vidocq.champollion.protobuf.codegen.ProtoAst.ProtoFile) — semantic resolution 
-* io.vidocq.champollion.protobuf.codegen.JavaEmitter.emit(io.vidocq.champollion.protobuf.Descriptors.FileDescriptor) — Java source emission 
+* io.vidocq.jakartaee.champollion.protobuf.codegen.internal.ProtoParser.parse(java.lang.String,java.lang.String) — syntax AST 
+* io.vidocq.jakartaee.champollion.protobuf.codegen.SchemaResolver.resolve(io.vidocq.jakartaee.champollion.protobuf.codegen.ProtoAst.ProtoFile) — semantic resolution 
+* io.vidocq.jakartaee.champollion.protobuf.codegen.JavaEmitter.emit(io.vidocq.jakartaee.champollion.protobuf.Descriptors.FileDescriptor) — Java source emission 
 * Write to outputDirectory under the tree rooted at javaPackage (per-file override option in M2.5). </description>
       <requiresDirectInvocation>false</requiresDirectInvocation>
       <requiresProject>true</requiresProject>
@@ -33,7 +33,7 @@ Steps (per .proto file):
       <requiresOnline>false</requiresOnline>
       <inheritedByDefault>true</inheritedByDefault>
       <phase>generate-sources</phase>
-      <implementation>io.vidocq.champollion.protobuf.maven.GenerateProtoMojo</implementation>
+      <implementation>io.vidocq.jakartaee.champollion.protobuf.maven.GenerateProtoMojo</implementation>
       <language>java</language>
       <instantiationStrategy>per-lookup</instantiationStrategy>
       <executionStrategy>once-per-session</executionStrategy>

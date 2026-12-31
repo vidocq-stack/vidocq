@@ -28,6 +28,6 @@ module io.vidocq.runtime.junit.mockito {
     requires org.mockito;
     // The application under test has the runtime: CDI and Vauban's InstanceOverrides are there when a test runs.
     requires static jakarta.cdi;
-    requires static io.vidocq.vauban.api;
+    requires static io.vidocq.jakartaee.vauban.api;
     exports io.vidocq.runtime.junit.mockito;
 }

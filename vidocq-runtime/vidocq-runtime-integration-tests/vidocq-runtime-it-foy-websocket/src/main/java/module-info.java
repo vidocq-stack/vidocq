@@ -20,14 +20,14 @@
 module io.vidocq.runtime.it.foywebsocket {
     requires jakarta.websocket;
     requires io.vidocq.runtime.core;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.web.websocket;
-    requires io.vidocq.chappe.api;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.websocket;
+    requires io.vidocq.transport.chappe.api;
 
     // No exports, no opens. The test boots the runtime without the application layer that
     // `Vidocq.run` creates, so the module declares the generated providers itself: Foy creates the
     // endpoints from the companions its processor generates (BUG-20261223-40).
-    provides io.vidocq.foy.spi.gen.WebComponent
+    provides io.vidocq.jakartaee.foy.spi.gen.WebComponent
             with io.vidocq.runtime.it.foywebsocket.AnnotatedEcho$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.EchoEndpoint$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.EndpointRegistrar$$FoyComponent,
@@ -35,6 +35,6 @@ module io.vidocq.runtime.it.foywebsocket {
                     io.vidocq.runtime.it.foywebsocket.Relay$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.RelayClient$$FoyComponent,
                     io.vidocq.runtime.it.foywebsocket.ViewEndpoint$$FoyComponent;
-    provides io.vidocq.vauban.api.VaubanComponentProvider
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.foywebsocket._VaubanComponents;
 }

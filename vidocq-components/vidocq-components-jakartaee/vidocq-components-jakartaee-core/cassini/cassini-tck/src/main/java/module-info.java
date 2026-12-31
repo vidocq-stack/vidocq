@@ -21,20 +21,20 @@
  * Runner module for the official Jakarta RESTful Web Services 4.0 TCK.
  *
  * <p>It declares no packages of its own: the embedded harness it used to carry
- * now lives in the published {@code io.vidocq.cassini.testing}. What remains are
+ * now lives in the published {@code io.vidocq.jakartaee.cassini.testing}. What remains are
  * this module's test sources — the Arquillian adapter and the smoke test — which
  * are patched into this module when the suite runs, which is why the module keeps
  * its name: {@code cassini-core} grants its internals to it by qualified export.</p>
  *
  * <p>This module is never deployed (see {@code maven.deploy.skip} in its POM).</p>
  */
-module io.vidocq.cassini.tck {
-    requires transitive io.vidocq.cassini.testing;
+module io.vidocq.jakartaee.cassini.tck {
+    requires transitive io.vidocq.jakartaee.cassini.testing;
 
-    requires io.vidocq.cassini.api;
-    requires io.vidocq.cassini.core;
-    requires io.vidocq.cassini.chappe;
-    requires io.vidocq.chappe.api;
+    requires io.vidocq.jakartaee.cassini.api;
+    requires io.vidocq.jakartaee.cassini.core;
+    requires io.vidocq.jakartaee.cassini.chappe;
+    requires io.vidocq.transport.chappe.api;
     requires jakarta.ws.rs;
     requires jakarta.cdi;
 

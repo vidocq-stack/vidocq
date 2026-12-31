@@ -48,8 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class ApplicationProvidesTest {
 
-    private static final String COMPONENTS = "io.vidocq.vauban.api.VaubanComponentProvider";
-    private static final String ROUTES = "io.vidocq.cassini.spi.gen.RouteProvider";
+    private static final String COMPONENTS = "io.vidocq.jakartaee.vauban.api.VaubanComponentProvider";
+    private static final String ROUTES = "io.vidocq.jakartaee.cassini.spi.gen.RouteProvider";
 
     @TempDir
     Path classes;

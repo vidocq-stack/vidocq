@@ -27,9 +27,9 @@
  * (validated against Cassini). Filters are CDI {@code @Provider} beans discovered by the
  * Cassini {@code BeanProvider}.</p>
  */
-module io.vidocq.cervantes.jaxrs {
-    requires transitive io.vidocq.cervantes.api;
-    requires io.vidocq.cervantes.cdi.vauban;
+module io.vidocq.microprofile.cervantes.jaxrs {
+    requires transitive io.vidocq.microprofile.cervantes.api;
+    requires io.vidocq.microprofile.cervantes.cdi.vauban;
     requires jakarta.ws.rs;
     requires jakarta.annotation; // @RolesAllowed/@PermitAll/@DenyAll + @Priority read at runtime
 
@@ -37,29 +37,29 @@ module io.vidocq.cervantes.jaxrs {
     requires static jakarta.inject;
     requires static org.eclipse.microprofile.config; // mp.jwt.token.header / mp.jwt.token.cookie
     // Required at runtime under any CDI container, not only Vauban: the build weaves a
-    // `(io.vidocq.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
+    // `(io.vidocq.jakartaee.vauban.api.ProxyLink)` entry constructor into the normal-scoped beans, so their
     // classes cannot be loaded without this module. It also supplies the VaubanComponentProvider
     // service type.
-    requires io.vidocq.vauban.api;
+    requires io.vidocq.jakartaee.vauban.api;
     // Compile-only: the classes cassini-processor generates implement cassini-api types. Without Cassini in the
     // runtime nothing loads them, and the module still resolves (a `provides` of a type whose module is absent is
     // not checked when that module is only `requires static`).
-    requires static io.vidocq.cassini.api;
+    requires static io.vidocq.jakartaee.cassini.api;
 
     // In-module instantiation of the no-arg @Provider beans (generated as _VaubanComponents),
     // so the container needs no reflection for them.
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.cervantes.jaxrs._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.microprofile.cervantes.jaxrs._VaubanComponents;
 
     // The descriptors of the @Provider classes: Cassini reads them at startup instead of the annotations.
-    provides io.vidocq.cassini.spi.gen.ProviderDescriptor
-            with io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter$$CassiniProvider,
-                 io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature$$CassiniProvider;
+    provides io.vidocq.jakartaee.cassini.spi.gen.ProviderDescriptor
+            with io.vidocq.microprofile.cervantes.jaxrs.JwtAuthenticationFilter$$CassiniProvider,
+                 io.vidocq.microprofile.cervantes.jaxrs.RolesAllowedDynamicFeature$$CassiniProvider;
 
     // Cassini asks it before each sub-resource locator (vidocq-security-scans#344); never loaded without Cassini.
-    provides io.vidocq.cassini.spi.security.LocatorGuard with io.vidocq.cervantes.jaxrs.CervantesLocatorGuard;
-    exports io.vidocq.cervantes.jaxrs;
-    // No `opens … to io.vidocq.vauban.core`: the @Provider beans (auth filter, @RolesAllowed
+    provides io.vidocq.jakartaee.cassini.spi.security.LocatorGuard with io.vidocq.microprofile.cervantes.jaxrs.CervantesLocatorGuard;
+    exports io.vidocq.microprofile.cervantes.jaxrs;
+    // No `opens … to io.vidocq.jakartaee.vauban.core`: the @Provider beans (auth filter, @RolesAllowed
     // DynamicFeature) are instantiated in-module by the generated _VaubanComponents provider
     // (declared above), so the container needs no deep reflection into this package.
 }

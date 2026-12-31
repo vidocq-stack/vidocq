@@ -290,7 +290,7 @@ here):
 - `vidocq-runtime-spi/src/main/java/io/vidocq/runtime/spi/VidocqExtension.java:41-59` — 4-phase SPI.
 - `vidocq-runtime-maven-plugin/src/main/java/io/vidocq/runtime/maven/VidocqGenerateMojo.java:82-105` —
   `VaubanGenerator.generate(config)` in-process.
-- `chappe/chappe-api/src/main/java/io/vidocq/chappe/api/Server.java:26-39,86` — `start/stop/isRunning`,
+- `chappe/chappe-api/src/main/java/io/vidocq/transport/chappe/api/Server.java:26-39,86` — `start/stop/isRunning`,
   `shutdownGracePeriod`.
 - `chappe-cli` — standalone CLI precedent (`chappe serve`).
 

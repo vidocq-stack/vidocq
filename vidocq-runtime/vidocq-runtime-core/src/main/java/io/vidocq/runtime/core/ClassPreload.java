@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.core;
 
-import io.vidocq.vauban.classloader.VaubanClassLoader;
+import io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader;
 
 import java.io.IOException;
 import java.nio.file.DirectoryIteratorException;

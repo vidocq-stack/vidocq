@@ -1,1 +1,1 @@
-io.vidocq.humboldt.rest.HumboldtClientTracingFeature
+io.vidocq.microprofile.humboldt.rest.HumboldtClientTracingFeature

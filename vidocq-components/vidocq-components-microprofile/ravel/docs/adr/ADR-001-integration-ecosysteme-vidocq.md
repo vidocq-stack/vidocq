@@ -22,8 +22,8 @@ the standard ServiceLoader mechanism. No application code changes are required:
 io.smallrye.config:smallrye-config
 
 # Add
-io.vidocq.ravel:ravel-cdi-vauban  # with CDI (Cassini, Vauban)
-io.vidocq.ravel:ravel-core        # without CDI (standalone Chappe)
+io.vidocq.microprofile.ravel:ravel-cdi-vauban  # with CDI (Cassini, Vauban)
+io.vidocq.microprofile.ravel:ravel-core        # without CDI (standalone Chappe)
 ```
 
 ### Deployment Order

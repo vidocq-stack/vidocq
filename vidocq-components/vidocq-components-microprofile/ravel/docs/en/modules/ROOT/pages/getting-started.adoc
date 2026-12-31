@@ -94,7 +94,7 @@ A complete `pom.xml`. `ravel-core` brings the API, `ravel-api`, and the MicroPro
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <version>{project-version}</version>
         </dependency>
@@ -177,12 +177,12 @@ From the environment 1.0.0 on 9000
 ----
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.vauban</groupId>
+        <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-core</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -203,12 +203,12 @@ From the environment 1.0.0 on 9000
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-processor</artifactId>
                 <version>{project-version}</version>
             </path>
             <path>
-                <groupId>io.vidocq.ravel</groupId>
+                <groupId>io.vidocq.microprofile.ravel</groupId>
                 <artifactId>ravel-cdi-vauban</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -255,7 +255,7 @@ public class Greeter {
 ----
 package com.example;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 
 public class Main {
 

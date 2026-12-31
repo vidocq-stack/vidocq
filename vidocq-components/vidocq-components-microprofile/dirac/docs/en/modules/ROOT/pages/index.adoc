@@ -43,8 +43,8 @@ Dirac built the formal frame that separates the observable from the instrument �
 | Implemented spec | {spec-mp-metrics}[MicroProfile Metrics 5.1.1]
 | Repo | {repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/dirac
 | Java | 25 (LTS)
-| Java modules | `io.vidocq.dirac.api`, `io.vidocq.dirac.processor` (APT), `io.vidocq.dirac.core`, `io.vidocq.dirac.cdi.vauban`, `io.vidocq.dirac.rest`, `microprofile.metrics.api` (repackage)
-| Public packages | `io.vidocq.dirac.api.*` (stable SPI), `io.vidocq.dirac.cdi.internal.*` (CDI integration)
+| Java modules | `io.vidocq.microprofile.dirac.api`, `io.vidocq.microprofile.dirac.processor` (APT), `io.vidocq.microprofile.dirac.core`, `io.vidocq.microprofile.dirac.cdi.vauban`, `io.vidocq.microprofile.dirac.rest`, `microprofile.metrics.api` (repackage)
+| Public packages | `io.vidocq.microprofile.dirac.api.*` (stable SPI), `io.vidocq.microprofile.dirac.cdi.internal.*` (CDI integration)
 | Runtime dependencies | `microprofile-metrics-api` 5.1.1, `jakarta.enterprise.cdi-api` 4.1, `jakarta.interceptor-api` 2.2, `jakarta.annotation-api` 3.0, `jakarta.ws.rs-api` 4.0 (only `dirac-rest`)
 | jlink-ready | ✅ — every sub-module ships its own `module-info.java`, `dirac-mp-metrics-api` repackages the MP spec with an explicit `module-info.class` (M9)
 | MP Metrics 5.1.1 TCK | ✅ **127/127 PASS (100 %)** — consolidated in link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/dirac/TCK.md[TCK.md]

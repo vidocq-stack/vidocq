@@ -17,12 +17,12 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.vauban.example.securized {
+module io.vidocq.jakartaee.vauban.example.securized {
     requires jakarta.cdi;
 
     // Exported: public API — stays in clear text for compilation
-    exports io.vidocq.vauban.example.securized.api;
+    exports io.vidocq.jakartaee.vauban.example.securized.api;
 
     // Internal packages are NOT exported — they get encrypted by vauban:encrypt
-    // io.vidocq.vauban.example.securized.internal → encrypted
+    // io.vidocq.jakartaee.vauban.example.securized.internal → encrypted
 }

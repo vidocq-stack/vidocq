@@ -95,7 +95,7 @@ it at all.
 - **`ibarra-maven-plugin`** (goal `precompile`, phase `process-classes`)
   translates every page and tag file of `src/main/webapp`, compiles the result
   into the application module, and emits a **page index**: a generated class
-  `provides io.vidocq.ibarra.spi.PageIndex` mapping each page path to a
+  `provides io.vidocq.jakartaee.ibarra.spi.PageIndex` mapping each page path to a
   `Supplier<HttpJspPage>` that calls `new` directly. At run time no page class is
   ever loaded by name.
 - **EL in pages:** the plugin calls `peano-compiler` so that each page's
@@ -140,11 +140,11 @@ reflective fallback and Vauban's runtime fallbacks.
 
 | Module (artefact) | Java module | Kind | Requires | Exports |
 |---|---|---|---|---|
-| `ibarra-api` | `io.vidocq.ibarra.api` | runtime | `transitive jakarta.servlet.jsp` | `io.vidocq.ibarra.spi` (`PageOptions`, `PageDescriptor`, `ListenerDescriptor`, `PageIndex`) |
-| `ibarra-core` | `io.vidocq.ibarra.core` | runtime | `transitive jakarta.servlet.jsp`, `io.vidocq.ibarra.api` | qualified binding API to `ibarra-foy` only; installs its container `JspFactory`, `uses PageIndex` |
-| `ibarra-compiler` | `io.vidocq.ibarra.compiler` | build (+ dev mode planned) | `io.vidocq.ibarra.api`, `java.xml`, `static java.compiler`, `io.vidocq.peano.compiler` | `io.vidocq.ibarra.compiler` |
+| `ibarra-api` | `io.vidocq.jakartaee.ibarra.api` | runtime | `transitive jakarta.servlet.jsp` | `io.vidocq.jakartaee.ibarra.spi` (`PageOptions`, `PageDescriptor`, `ListenerDescriptor`, `PageIndex`) |
+| `ibarra-core` | `io.vidocq.jakartaee.ibarra.core` | runtime | `transitive jakarta.servlet.jsp`, `io.vidocq.jakartaee.ibarra.api` | qualified binding API to `ibarra-foy` only; installs its container `JspFactory`, `uses PageIndex` |
+| `ibarra-compiler` | `io.vidocq.jakartaee.ibarra.compiler` | build (+ dev mode planned) | `io.vidocq.jakartaee.ibarra.api`, `java.xml`, `static java.compiler`, `io.vidocq.jakartaee.peano.compiler` | `io.vidocq.jakartaee.ibarra.compiler` |
 | `ibarra-maven-plugin` | (Maven plugin, class path) | build | `ibarra-compiler` | — |
-| `ibarra-foy` | `io.vidocq.ibarra.foy` | runtime | `io.vidocq.ibarra.api`, `io.vidocq.ibarra.core`, Foy's SPI module | nothing — `provides` Foy's JSP-engine SPI |
+| `ibarra-foy` | `io.vidocq.jakartaee.ibarra.foy` | runtime | `io.vidocq.jakartaee.ibarra.api`, `io.vidocq.jakartaee.ibarra.core`, Foy's SPI module | nothing — `provides` Foy's JSP-engine SPI |
 | `ibarra-arquillian` | — (class path) | test tooling, published | `ibarra-compiler`, `ibarra-core`, `ibarra-foy`, Foy, Peano, Chappe, Arquillian container SPI, ShrinkWrap | — (`LoadableExtension` service file) |
 | `ibarra-tck` | — | test, `-Ptck` | `ibarra-arquillian` (test scope), official TCK under `tck-official` | — |
 | `ibarra-bench` | — | JMH, not deployed | — | — |
@@ -160,7 +160,7 @@ through `ExpressionFactory.newInstance()`, so any compliant EL implementation
 works and Peano is simply the default one shipped by the Vidocq runtime. The
 provider's generated-accessor resolver participates through the standard
 `ExpressionFactory.getStreamELResolver` hook. Compiled expression classes belong
-to the application module, which explicitly requires `io.vidocq.peano.api`.
+to the application module, which explicitly requires `io.vidocq.jakartaee.peano.api`.
 Core and binding acquire no Peano dependency.
 
 ## Integration points

@@ -59,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EnrichedJarsTest {
 
-    static final String SPI = "io.vidocq.vauban.api.VaubanComponentProvider";
+    static final String SPI = "io.vidocq.jakartaee.vauban.api.VaubanComponentProvider";
 
     @TempDir
     Path tmp;
@@ -73,11 +73,11 @@ class EnrichedJarsTest {
         return ClassFile.of().build(ClassDesc.of(fqn), clb -> { });
     }
 
-    /** A class whose method names a type of io.vidocq.vauban.core, as an intercepted subclass does. */
+    /** A class whose method names a type of io.vidocq.jakartaee.vauban.core, as an intercepted subclass does. */
     static byte[] callingCore(String fqn) {
         return ClassFile.of().build(ClassDesc.of(fqn), clb -> clb.withMethodBody("call",
                 MethodTypeDesc.of(ConstantDescs.CD_void,
-                        ClassDesc.of("io.vidocq.vauban.core.interceptor.InterceptorManager")),
+                        ClassDesc.of("io.vidocq.jakartaee.vauban.core.interceptor.InterceptorManager")),
                 ClassFile.ACC_PUBLIC, CodeBuilder::return_));
     }
 
@@ -139,7 +139,7 @@ class EnrichedJarsTest {
         ModuleDescriptor md = descriptorOf(out);
         assertEquals("org.dep", md.name());
         assertTrue(md.requires().stream().map(ModuleDescriptor.Requires::name).collect(Collectors.toSet())
-                .containsAll(Set.of("io.vidocq.vauban.api", "io.vidocq.vauban.core")));
+                .containsAll(Set.of("io.vidocq.jakartaee.vauban.api", "io.vidocq.jakartaee.vauban.core")));
         assertEquals(List.of("org.dep._VaubanComponents"), md.provides().stream()
                 .filter(p -> p.service().equals(SPI)).findFirst().orElseThrow().providers());
         try (JarFile copy = new JarFile(out.toFile())) {

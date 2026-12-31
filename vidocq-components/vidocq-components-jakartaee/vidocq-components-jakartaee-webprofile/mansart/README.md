@@ -20,7 +20,7 @@ the persistence layer in the stack.
 
 Persistence and the provisional Validation implementation moved to the independent
 [Noether repository](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether) on 2026-10-11.
-Their artifacts/packages now use `io.vidocq.noether`; they are no longer built
+Their artifacts/packages now use `io.vidocq.jakartaee.noether`; they are no longer built
 or released by this reactor. Mansart Data remains on its direct JDBC backend;
 a Data/JPA bridge is deferred.
 

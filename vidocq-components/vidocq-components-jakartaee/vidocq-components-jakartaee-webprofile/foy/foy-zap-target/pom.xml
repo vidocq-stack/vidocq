@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.foy</groupId>
+        <groupId>io.vidocq.jakartaee.foy</groupId>
         <artifactId>foy-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -40,24 +40,24 @@
             <artifactId>jakarta.enterprise.cdi-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-chappe</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.foy</groupId>
+            <groupId>io.vidocq.jakartaee.foy</groupId>
             <artifactId>foy-cdi-vauban</artifactId>
             <scope>runtime</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
             <scope>runtime</scope>
         </dependency>
@@ -77,17 +77,17 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.foy</groupId>
+                            <groupId>io.vidocq.jakartaee.foy</groupId>
                             <artifactId>foy-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.foy</groupId>
+                            <groupId>io.vidocq.jakartaee.foy</groupId>
                             <artifactId>foy-cdi-vauban</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -105,21 +105,21 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.foy</groupId>
+                        <groupId>io.vidocq.jakartaee.foy</groupId>
                         <artifactId>foy-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.foy</groupId>
+                        <groupId>io.vidocq.jakartaee.foy</groupId>
                         <artifactId>foy-cdi-vauban</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -128,7 +128,7 @@
                 </dependencies>
             </plugin>
             <!-- The module path of the scan: zap-nightly-foy.yml runs
-                 java -p target/lib:target/classes -m io.vidocq.foy.zap/io.vidocq.foy.zap.ZapTarget -->
+                 java -p target/lib:target/classes -m io.vidocq.jakartaee.foy.zap/io.vidocq.jakartaee.foy.zap.ZapTarget -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>

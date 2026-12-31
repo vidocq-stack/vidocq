@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.heisenberg</groupId>
+        <groupId>io.vidocq.microprofile.heisenberg</groupId>
         <artifactId>heisenberg-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -28,7 +28,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-cdi-vauban</artifactId>
         </dependency>
         <dependency>
@@ -41,11 +41,11 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
         </dependency>
     </dependencies>

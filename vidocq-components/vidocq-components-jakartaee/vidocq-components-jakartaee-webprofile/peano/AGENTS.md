@@ -63,7 +63,7 @@ application once and records what they did; the packaged application loads that 
   at each start (Heisenberg's `InterceptorPriorityExtension`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
-- list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
+- list in `@io.vidocq.jakartaee.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
   normal scope (`@ApplicationScoped`, `@TransactionScoped`, ...). Vauban generates client proxies at build from the
   classes it compiles, and a synthetic bean has none: the freeze records its descriptor, not a proxy, and a deployment
   that runs its extensions at start has no build step. Without the list, the container builds a
@@ -107,7 +107,7 @@ sdk env
 ```
 peano-core   ← Engine: parser, AST, interpreter, coercions,
                provides jakarta.el.ExpressionFactory
-peano-api    ← Application-owned accessor tables, exports io.vidocq.peano.spi
+peano-api    ← Application-owned accessor tables, exports io.vidocq.jakartaee.peano.spi
 peano-processor ← Build-time APT property tables, module-path processor service
 peano-tck    ← Official EL 6.0 TCK runner, in-reactor behind `tck`
 peano-compiler ← Build-time Class-File API literal/constant expression compilation
@@ -150,9 +150,9 @@ applications, generated tables and runtime modules continue to use Java Modules 
 
 ## Conventions
 
-- **Maven groupId**: `io.vidocq.peano`; version `0.4.0-SNAPSHOT` (workspace dev line,
+- **Maven groupId**: `io.vidocq.jakartaee.peano`; version `0.4.0-SNAPSHOT` (workspace dev line,
   parent `io.vidocq:vidocq-parent:0.4.0-SNAPSHOT`).
-- **Packages**: `io.vidocq.peano.core.internal.*` = implementation, not exported to applications;
+- **Packages**: `io.vidocq.jakartaee.peano.core.internal.*` = implementation, not exported to applications;
   the syntax package has only the qualified export to the build-time compiler prescribed in PLAN.md.
   discovery only through `provides jakarta.el.ExpressionFactory`.
 - **Records + sealed interfaces** for AST nodes; one test class per grammar production.

@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe.spi;
 
-import io.vidocq.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.Handler;
 
 /**
  * SPI Vidocq allowing an extension to provide a {@link Handler} Chappe

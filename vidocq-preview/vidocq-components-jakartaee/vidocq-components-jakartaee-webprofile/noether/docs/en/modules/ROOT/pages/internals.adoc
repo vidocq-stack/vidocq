@@ -62,7 +62,7 @@ The dialect is resolved later, the first time the factory talks to the database.
 |===
 
 The signatures that generated code implements follow the 1.x compatibility promise: the classes a 1.0 processor
-generated run on any later 1.y runtime. Among them, `LazyReference` (`io.vidocq.noether.jpa.core.spi`) and its two
+generated run on any later 1.y runtime. Among them, `LazyReference` (`io.vidocq.jakartaee.noether.jpa.core.spi`) and its two
 `$noetherState` methods, which the lazy subclasses implement.
 
 The processor and the start-time path share `AccessPlanner`, so an entity gets the same access either way. The
@@ -131,7 +131,7 @@ private lookup in their package.
 |===
 
 That deep access, and the one of the start-time path into the package of an entity, goes through the access checks
-of Java Modules, which is why a package the processor did not serve must be opened to `io.vidocq.noether.jpa.core`.
+of Java Modules, which is why a package the processor did not serve must be opened to `io.vidocq.jakartaee.noether.jpa.core`.
 
 == From a query to the database
 
@@ -143,9 +143,9 @@ the persistence context before it resolves relationships, so a row never overwri
 
 == Java Modules
 
-Every artifact is a named module. `io.vidocq.noether.jpa.core` exports one package to everyone,
-`io.vidocq.noether.jpa.core.spi`, the contract the generated accesses implement; its model packages are exported
-to `io.vidocq.noether.jpa.processor` only. It provides `jakarta.persistence.spi.PersistenceProvider`, and uses
+Every artifact is a named module. `io.vidocq.jakartaee.noether.jpa.core` exports one package to everyone,
+`io.vidocq.jakartaee.noether.jpa.core.spi`, the contract the generated accesses implement; its model packages are exported
+to `io.vidocq.jakartaee.noether.jpa.processor` only. It provides `jakarta.persistence.spi.PersistenceProvider`, and uses
 `ManagedAccessProvider`, `PersistenceUnitSource`, `TransactionIntegrationProvider`, `ConnectionPoolFactory`, `DialectFactory` and
 `jakarta.validation.spi.ValidationProvider`, each found through `ServiceLoader`.
 
@@ -173,7 +173,7 @@ APT writes the subclass class file and the generated access's `instantiateLazy` 
 inside the application's module. The existing access provider supplies it through
 ServiceLoader: a closed package needs neither exports nor opens, and no bytecode is
 generated at runtime on this path. Opaque precompiled entities instead use bootstrap
-generation, requiring their existing package opens to `io.vidocq.noether.jpa.core`.
+generation, requiring their existing package opens to `io.vidocq.jakartaee.noether.jpa.core`.
 Their module must also read that provider module for the reference SPI; an opened module
 without that read edge stays eager, with no read edge injected by the provider.
 The planned JPA Maven-plugin module is not delivered; there is no separate plugin

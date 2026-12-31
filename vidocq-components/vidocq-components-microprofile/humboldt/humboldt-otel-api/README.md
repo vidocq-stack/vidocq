@@ -9,7 +9,7 @@ sender modules whose classes use it (found with `jdeps`; BUG-20261004-03). Upstr
 module that exports every package. Re-check the lists with `jdeps` on each OpenTelemetry upgrade.
 
 A qualified export reaches only target modules of the same module layer or of a parent layer. For OpenTelemetry
-jars in a child layer, `src/main/java` holds `io.vidocq.humboldt.otel.api.layer.ApiLayerExports`: it adds, at run
+jars in a child layer, `src/main/java` holds `io.vidocq.microprofile.humboldt.otel.api.layer.ApiLayerExports`: it adds, at run
 time and from inside this module, the exports the descriptor names. humboldt-otel-interop calls it for the layer of
 each OpenTelemetry provider it discovers; an OpenTelemetry component that the application builds itself, outside
 that discovery, does not get them.

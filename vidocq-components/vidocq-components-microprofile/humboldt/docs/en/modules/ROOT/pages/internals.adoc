@@ -74,7 +74,7 @@ flowchart LR
   HC -->|POST /v1/logs| Coll
 ....
 
-Each pillar is independent: one can enable `traces=otlp`, `metrics=none`, `logs=in-memory` without interference. Shared code (the OTLP/JSON encoders, retry, virtual-thread executor) lives in `humboldt-exporter-otlp-http`; the encoders sit in the non-exported `io.vidocq.humboldt.exporter.otlp.http.internal` package.
+Each pillar is independent: one can enable `traces=otlp`, `metrics=none`, `logs=in-memory` without interference. Shared code (the OTLP/JSON encoders, retry, virtual-thread executor) lives in `humboldt-exporter-otlp-http`; the encoders sit in the non-exported `io.vidocq.microprofile.humboldt.exporter.otlp.http.internal` package.
 
 == BatchSpanProcessor — virtual-thread worker
 

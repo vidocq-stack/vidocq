@@ -19,12 +19,12 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
-import io.vidocq.chappe.api.Handler;
-import io.vidocq.chappe.api.HttpMethod;
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.settings.MountSettings;
-import io.vidocq.chappe.files.StaticFileHandler;
+import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.HttpMethod;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.settings.MountSettings;
+import io.vidocq.transport.chappe.files.StaticFileHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.ChainableHandler;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountConfig;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider;

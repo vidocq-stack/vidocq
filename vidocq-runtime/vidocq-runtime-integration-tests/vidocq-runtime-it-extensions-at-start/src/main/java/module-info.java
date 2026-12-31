@@ -22,7 +22,7 @@
  * application, with one use of each so that its extension has something to do at build.
  */
 module io.vidocq.runtime.it.extensionsatstart {
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
     requires io.vidocq.runtime.extensions.microprofile.ravel;
     requires io.vidocq.runtime.extensions.microprofile.cervantes;
     requires io.vidocq.runtime.extensions.microprofile.cyrano;
@@ -30,13 +30,13 @@ module io.vidocq.runtime.it.extensionsatstart {
     requires io.vidocq.runtime.extensions.microprofile.dirac;
     requires io.vidocq.runtime.extensions.microprofile.grimm.openapi;
     requires io.vidocq.runtime.extensions.microprofile.humboldt;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
-    requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
-    requires io.vidocq.runtime.extensions.jakartaee.web.naming;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions;
+    requires io.vidocq.runtime.extensions.jakartaee.noether.persistence;
+    requires io.vidocq.runtime.extensions.jakartaee.foy;
+    requires io.vidocq.runtime.extensions.jakartaee.kerckhoffs;
+    requires io.vidocq.runtime.extensions.jakartaee.naming;
     // @Resource reaches this application through the naming extension, which re-exports vauban-resources
     // (requires transitive jakarta.cdi, itself transitive on jakarta.annotation): no Jakarta API of its own.
     requires java.sql;

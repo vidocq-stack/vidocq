@@ -25,10 +25,10 @@ import io.opentelemetry.api.trace.TraceFlags;
 import io.opentelemetry.api.trace.TraceState;
 import io.opentelemetry.api.trace.Tracer;
 import io.opentelemetry.context.Context;
-import io.vidocq.humboldt.otel.interop.OtelSpiAutoConfiguration;
-import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
-import io.vidocq.humboldt.runtime.EnvConfig;
-import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+import io.vidocq.microprofile.humboldt.otel.interop.OtelSpiAutoConfiguration;
+import io.vidocq.microprofile.humboldt.runtime.AutoConfiguredHumboldt;
+import io.vidocq.microprofile.humboldt.runtime.EnvConfig;
+import io.vidocq.microprofile.humboldt.runtime.HumboldtAutoConfigure;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;

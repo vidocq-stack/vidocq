@@ -15,7 +15,7 @@ module_path="$application_jar:$classpath"
 cache="$module_dir/target/noether-jpa-smoke.aot"
 record_log="$module_dir/target/aot-record.log"
 use_log="$module_dir/target/aot-cache-use.log"
-main="io.vidocq.noether.jpa.processorit/io.vidocq.noether.jpa.processorit.AotSmoke"
+main="io.vidocq.jakartaee.noether.jpa.processorit/io.vidocq.jakartaee.noether.jpa.processorit.AotSmoke"
 
 if [ -n "${JAVA_HOME:-}" ]; then
     java_bin="$JAVA_HOME/bin/java"

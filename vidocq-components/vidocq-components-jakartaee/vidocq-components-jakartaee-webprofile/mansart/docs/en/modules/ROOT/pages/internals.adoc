@@ -61,7 +61,7 @@ method is first called (`JdqlExecutor.executeJdql`), with the repository method 
 
 === Which path ran
 
-* A framed `WARNING` from `io.vidocq.mansart.data.core.RuntimeGeneration`, once per repository:
+* A framed `WARNING` from `io.vidocq.jakartaee.mansart.data.core.RuntimeGeneration`, once per repository:
   _MANSART — RUNTIME CODE GENERATION FALLBACK_.
 * xref:vidocq::modules/vidocq-runtime-extensions.adoc#mansart-data-001[`MANSART-DATA-001`] in the Vidocq startup report
   (in `dev` and `detailed` mode) when the model of an entity cannot be read.
@@ -112,7 +112,7 @@ The whole hot path is reflection-free: query plans are prepared once and cached,
 . A nested repository's implementation is named after its binary name, with `_` for `$`: `Outer_BookRepositoryImpl`, so two nested repositories with the same simple name do not clash and no top-level generated class carries a `$` in its name. A repository that a top-level class of its package cannot implement (a `private` interface, or one nested in a `private` type) is a compile error that names the fix; `-Amansart.privateRepositories=warn` turns it into a warning and leaves the repository to the run-time path, which serves it on the class path only (xref:usage.adoc#private-repositories[Usage]). A local interface is never seen by a processor, and the run-time path refuses it with a message.
 . An invalid `@Query`, or a method the processor cannot implement, is a compile error on the repository; no partial source is written.
 
-Source code generated under `target/generated-sources/annotations/`, marked `@Generated("io.vidocq.mansart.data.processor.MansartProcessor")`. The processor has no runtime dependency — it lives only in the consuming module's APT classpath.
+Source code generated under `target/generated-sources/annotations/`, marked `@Generated("io.vidocq.jakartaee.mansart.data.processor.MansartProcessor")`. The processor has no runtime dependency — it lives only in the consuming module's APT classpath.
 
 [plantuml]
 ....
@@ -145,11 +145,11 @@ A repository compiled without `mansart-data-processor` (the Jakarta Data TCK jar
 
 There is no `java.lang.reflect.Proxy` fallback (it has no ahead-of-time equivalent): a repository the generator cannot implement (a package-private repository seen from another module or loader, a package that is not exported, a loader that cannot link the generated class) fails with a `MansartDataException` that names the repository and the cause.
 
-The run-time path is exceptional, and announced at startup by a framed `WARNING`, once per repository, from the `io.vidocq.mansart.data.core.RuntimeGeneration` logger: `MANSART — RUNTIME CODE GENERATION FALLBACK`.
+The run-time path is exceptional, and announced at startup by a framed `WARNING`, once per repository, from the `io.vidocq.jakartaee.mansart.data.core.RuntimeGeneration` logger: `MANSART — RUNTIME CODE GENERATION FALLBACK`.
 
 The fix is the same in every case: add `mansart-data-processor` to the annotation processor path of the module that declares the repository.
 
-When the run-time path cannot `privateLookupIn` an entity or repository package of a named module, the error prints the exact line to write, for example `opens com.acme to io.vidocq.mansart.data.core;`, and says that the compile-time path (the annotation processor on the module, or `vidocq:generate` on a dependency jar) needs no `opens`.
+When the run-time path cannot `privateLookupIn` an entity or repository package of a named module, the error prints the exact line to write, for example `opens com.acme to io.vidocq.jakartaee.mansart.data.core;`, and says that the compile-time path (the annotation processor on the module, or `vidocq:generate` on a dependency jar) needs no `opens`.
 
 == The `Connection` wrapper (hand-written)
 

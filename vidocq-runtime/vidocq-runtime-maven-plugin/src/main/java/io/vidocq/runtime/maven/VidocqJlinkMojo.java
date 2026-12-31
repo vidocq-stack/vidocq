@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.maven.modularize.ModularizedJars;
-import io.vidocq.vauban.maven.modularize.Modularizer;
+import io.vidocq.jakartaee.vauban.maven.modularize.ModularizedJars;
+import io.vidocq.jakartaee.vauban.maven.modularize.Modularizer;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;

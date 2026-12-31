@@ -119,7 +119,7 @@ reads `jakarta.websocket` once that module is in the boot layer). Read from its 
 
 ### 5.2 Modules and the transport hook
 
-- **`foy-api`** gains a transport-neutral package `io.vidocq.foy.spi.websocket`: an
+- **`foy-api`** gains a transport-neutral package `io.vidocq.jakartaee.foy.spi.websocket`: an
   `HttpUpgradeHandler` subtype that asks the bridge for a WebSocket takeover instead of a
   raw connection, a listener of connection events (open, text, binary, ping, pong, close,
   error) and a peer handle (send text, binary, ping, pong, close, `isOpen`, remote address,
@@ -134,13 +134,13 @@ reads `jakarta.websocket` once that module is in the boot layer). Read from its 
   handler. Both happen before the application's `contextDestroyed`: the undeploy delivers
   `onClose` itself once the Close is sent, without waiting for the peer (BUG-20261114-08), with
   1006 and its reason, not the 1001 of the frame: the container closed it (§5.4 "Close.").
-- **`foy-websocket`** (new, Java module `io.vidocq.foy.websocket`): the Jakarta WebSocket
+- **`foy-websocket`** (new, Java module `io.vidocq.jakartaee.foy.websocket`): the Jakarta WebSocket
   implementation. It requires `jakarta.websocket` (the API it implements, at `compile`
   scope per the ecosystem rule; `jakarta.websocket.client` comes transitively),
-  `jakarta.servlet` and `io.vidocq.foy.api`. Not `chappe-api`, not `foy-core`. It provides
+  `jakarta.servlet` and `io.vidocq.jakartaee.foy.api`. Not `chappe-api`, not `foy-core`. It provides
   a `jakarta.servlet.ServletContainerInitializer`, a
   `jakarta.websocket.server.ServerEndpointConfig.Configurator` (the container default),
-  and the `io.vidocq.foy.spi.gen.WebComponent` that lets Foy instantiate its upgrade
+  and the `io.vidocq.jakartaee.foy.spi.gen.WebComponent` that lets Foy instantiate its upgrade
   handler without reflection (the `upgrade(Class)` path goes through the context's
   component factory).
 - **Endpoint instances without reflection.** The spec's container default
@@ -371,7 +371,7 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 ### 5.5 Vidocq runtime
 
 - `vidocq-runtime-foy-websocket-extension` in
-  `vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web`, depending on the
+  `vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee`, depending on the
   servlet extension and on `foy-websocket`; listed in `vidocq-runtime-bom`.
 - `vidocq-runtime-vaadin-extension` depends on it.
 - The key `vidocq.websocket.allowed-origins` (§5.3.1) is read at start and feeds both
@@ -493,7 +493,7 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   a login again as the same caller keeps them. A failing `cleanSubject` of the authentication
   runtime still ends the login and tells the watches, then propagates.
 - The Servlet API has no event for a logout that keeps the session, and `foy-websocket` depends on
-  `foy-api` only, so `foy-api` carries `io.vidocq.foy.spi.session.SessionWatch`: an
+  `foy-api` only, so `foy-api` carries `io.vidocq.jakartaee.foy.spi.session.SessionWatch`: an
   `HttpSessionListener` and `HttpSessionIdListener` with `loggedOut(HttpSession)`, which
   `HttpServletRequest.logout()` calls (`WebSecurity.loggedOut`, `HttpSessionImpl.forgetLogin`).
   The WebSocket container's `HttpSessionWatch` implements it.
@@ -535,7 +535,7 @@ the wire (a partial `@OnMessage` gets the whole message as one last part, as §5
 ### 9.3 The companion
 
 `X$$FoyComponent`, which `foy-processor` already writes for a servlet, also implements a new interface of
-`io.vidocq.foy.spi.gen` for an annotated endpoint:
+`io.vidocq.jakartaee.foy.spi.gen` for an annotated endpoint:
 
 ```java
 public interface AnnotatedEndpoint {
@@ -711,7 +711,7 @@ Not in lot 3:
 
 ### 10.3 The client of Chappe
 
-`WebSocketClient`, in `io.vidocq.chappe.websocket`, opens a connection and runs a `WebSocketHandler` on it, the interface
+`WebSocketClient`, in `io.vidocq.transport.chappe.websocket`, opens a connection and runs a `WebSocketHandler` on it, the interface
 the server side uses. A builder takes the URI, the headers, the subprotocols, an `SSLContext`, the two timeouts, and
 two hooks: one sees the request's headers before they are sent, the other the status and the headers of the response.
 
@@ -742,7 +742,7 @@ token often travels there.
 
 ### 10.4 The hook in Foy
 
-`foy-websocket` keeps no dependency on Chappe. `foy-api` gains, in `io.vidocq.foy.spi.websocket`, a
+`foy-websocket` keeps no dependency on Chappe. `foy-api` gains, in `io.vidocq.jakartaee.foy.spi.websocket`, a
 `WebSocketConnector` that opens a connection from plain values and gives its events to a `WebSocketListener`, through
 a `WebSocketPeer`: the types the server side uses already. `foy-chappe` implements it on Chappe's client, through the
 takeover of the server side: the same order of events, the same close codes, and the undeploy that closes the

@@ -10,7 +10,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.tassis</groupId>
+        <groupId>io.vidocq.jakartaee.tassis</groupId>
         <artifactId>tassis-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -32,19 +32,19 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.tassis</groupId>
+            <groupId>io.vidocq.jakartaee.tassis</groupId>
             <artifactId>tassis-cdi-vauban</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.tassis</groupId>
+            <groupId>io.vidocq.jakartaee.tassis</groupId>
             <artifactId>tassis-jta</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-transactions-cdi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.mansart</groupId>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
             <artifactId>mansart-transactions-jdbc</artifactId>
         </dependency>
         <dependency>
@@ -68,11 +68,11 @@
             <artifactId>jakarta.annotation-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>runtime</scope>
         </dependency>
@@ -98,13 +98,13 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
                         <!-- Its build compatible extension tells the processor about the transaction scope. -->
                         <path>
-                            <groupId>io.vidocq.mansart</groupId>
+                            <groupId>io.vidocq.jakartaee.mansart</groupId>
                             <artifactId>mansart-transactions-cdi</artifactId>
                             <version>${mansart.version}</version>
                         </path>

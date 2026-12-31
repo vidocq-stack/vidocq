@@ -18,12 +18,12 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 /** An application whose messages and rows share a transaction; nothing is opened. */
-module io.vidocq.tassis.jta.moduleit {
-    requires io.vidocq.tassis.cdi.vauban;
-    requires io.vidocq.tassis.jta;
-    requires io.vidocq.mansart.transactions.cdi;
-    requires io.vidocq.mansart.transactions.jdbc;
-    requires io.vidocq.vauban.core;
+module io.vidocq.jakartaee.tassis.jta.moduleit {
+    requires io.vidocq.jakartaee.tassis.cdi.vauban;
+    requires io.vidocq.jakartaee.tassis.jta;
+    requires io.vidocq.jakartaee.mansart.transactions.cdi;
+    requires io.vidocq.jakartaee.mansart.transactions.jdbc;
+    requires io.vidocq.jakartaee.vauban.core;
 
     requires java.sql;
     requires jakarta.transaction;
@@ -32,8 +32,8 @@ module io.vidocq.tassis.jta.moduleit {
     requires jakarta.interceptor;
     requires jakarta.annotation;
 
-    exports io.vidocq.tassis.jta.moduleit;
+    exports io.vidocq.jakartaee.tassis.jta.moduleit;
 
-    provides io.vidocq.vauban.api.VaubanComponentProvider
-            with io.vidocq.tassis.jta.moduleit._VaubanComponents;
+    provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider
+            with io.vidocq.jakartaee.tassis.jta.moduleit._VaubanComponents;
 }

@@ -210,7 +210,7 @@ final class LogsPanel implements DevConsolePanel {
      * Sets the level of the logger the arguments name, holding it and remembering the level it had the first time.
      *
      * @param arguments {@code logger}, a name or empty for the root, and {@code level}, one of {@link #LEVELS}
-     * @return what was done, such as {@code io.vidocq.cassini at FINE until the next reload}
+     * @return what was done, such as {@code io.vidocq.jakartaee.cassini at FINE until the next reload}
      */
     String setLevel(Map<String, String> arguments) {
         String name = Objects.requireNonNull(arguments.get(LOGGER), LOGGER);

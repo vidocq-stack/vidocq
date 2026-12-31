@@ -137,7 +137,7 @@ sequenceDiagram
 * `HealthCheckRegistrar` — an `@ApplicationScoped` bean whose observer method `onApplicationStart(@Observes @Initialized(ApplicationScoped.class) Object)` registers each qualified `HealthCheck` into the registry by probe type, under the check's class name (spec §4.1). It injects `Instance<HealthCheck>` qualified with `@Liveness`, `@Readiness` and `@Startup`; a `HealthCheck` bean with none of those qualifiers is never selected and is silently ignored (spec §4.2).
 * `KnockCdiHealthCheckRegistry` — the `@ApplicationScoped` registry bean, injectable as `HealthCheckRegistry`, delegating to an instance obtained from `HealthCheckRegistries.newRegistry()`.
 
-There is no `BuildCompatibleExtension`: both beans are instantiated, injected and notified through the `_VaubanComponents` provider generated at compile time by the Vauban annotation processor and declared as `provides io.vidocq.vauban.api.VaubanComponentProvider` in `module-info.java` — no runtime classpath scanning, no `setAccessible(true)`, no `opens` to the container.
+There is no `BuildCompatibleExtension`: both beans are instantiated, injected and notified through the `_VaubanComponents` provider generated at compile time by the Vauban annotation processor and declared as `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider` in `module-info.java` — no runtime classpath scanning, no `setAccessible(true)`, no `opens` to the container.
 
 == JAX-RS resource
 

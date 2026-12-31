@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementParent"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementParent"
       name="MapsIdElementParent" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"><generated-value strategy="IDENTITY"/></id>
       <basic name="name"/>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementTarget"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementTarget"
       name="MapsIdElementTarget" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"/>
@@ -17,7 +17,7 @@
       </one-to-one>
     </attributes>
   </entity>
-  <entity class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementOwner"
+  <entity class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementOwner"
       name="MapsIdElementOwner" access="FIELD" metadata-complete="true">
     <attributes>
       <id name="id"/>
@@ -26,7 +26,7 @@
     </element-collection>
     </attributes>
   </entity>
-  <embeddable class="io.vidocq.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementValue"
+  <embeddable class="io.vidocq.jakartaee.noether.jpa.core.session.ElementCollectionRelationsTest$MapsIdElementValue"
       access="FIELD" metadata-complete="true">
     <attributes>
       <many-to-one name="target"><join-column name="target_fk"/></many-to-one>

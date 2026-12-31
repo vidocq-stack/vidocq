@@ -145,7 +145,7 @@ app.port=8080
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.ravel</groupId>
+    <groupId>io.vidocq.microprofile.ravel</groupId>
     <artifactId>ravel-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -183,7 +183,7 @@ Tomcat has neither CDI nor MicroProfile Config: the WAR brings Weld and Ravel.
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
+        <groupId>io.vidocq.microprofile.ravel</groupId>
         <artifactId>ravel-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -249,7 +249,7 @@ Quarkus is built on its own MicroProfile Config, SmallRye Config, and cannot run
 
 [source,text]
 ----
-class io.vidocq.ravel.internal.RavelConfigProviderResolver cannot be cast to class io.smallrye.config.SmallRyeConfigProviderResolver
+class io.vidocq.microprofile.ravel.internal.RavelConfigProviderResolver cannot be cast to class io.smallrye.config.SmallRyeConfigProviderResolver
 ----
 
 Keep the configuration of Quarkus: it reads the same annotations and the same `META-INF/microprofile-config.properties`. When you use another Vidocq component on Quarkus, do not add Ravel next to it.

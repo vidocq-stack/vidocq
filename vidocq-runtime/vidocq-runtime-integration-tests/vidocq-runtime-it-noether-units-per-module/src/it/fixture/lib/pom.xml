@@ -14,7 +14,7 @@
     </properties>
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.noether</groupId>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-core</artifactId>
             <version>@noether.version@</version>
         </dependency>
@@ -54,7 +54,7 @@
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.noether</groupId>
+                            <groupId>io.vidocq.jakartaee.noether</groupId>
                             <artifactId>noether-jpa-processor</artifactId>
                             <version>@noether.version@</version>
                         </path>

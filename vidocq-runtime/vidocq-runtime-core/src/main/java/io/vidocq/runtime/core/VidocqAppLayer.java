@@ -20,8 +20,8 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.core.commonpool.CommonPoolThreadFactory;
-import io.vidocq.vauban.classloader.VaubanLayerFactory;
-import io.vidocq.vauban.classloader.spi.PluginContext;
+import io.vidocq.jakartaee.vauban.classloader.VaubanLayerFactory;
+import io.vidocq.jakartaee.vauban.classloader.spi.PluginContext;
 
 import java.io.File;
 import java.io.IOException;
@@ -465,7 +465,7 @@ public final class VidocqAppLayer {
     }
 
     /** The class loader of the installed application layer; {@code null} without one. */
-    static io.vidocq.vauban.classloader.VaubanClassLoader installedLoader() {
+    static io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader installedLoader() {
         var layer = INSTALLED.get();
         return layer == null ? null : layer.loader();
     }
@@ -483,7 +483,7 @@ public final class VidocqAppLayer {
 
     static boolean alreadyInLayer() {
         for (var l = Thread.currentThread().getContextClassLoader(); l != null; l = l.getParent()) {
-            if (l instanceof io.vidocq.vauban.classloader.VaubanClassLoader) {
+            if (l instanceof io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader) {
                 return true;
             }
         }
@@ -520,11 +520,11 @@ public final class VidocqAppLayer {
     /** The Vidocq bricks: module-name prefixes kept in the boot layer on top of Vauban's own rules. */
     private static final List<String> RUNTIME_MODULE_PREFIXES = List.of(
             "java.", "jdk.", "jakarta.", "org.eclipse.",
-            "io.vidocq.vauban", "io.vidocq.cassini", "io.vidocq.chappe",
-            "io.vidocq.champollion", "io.vidocq.cyrano", "io.vidocq.cervantes",
-            "io.vidocq.knock", "io.vidocq.dirac", "io.vidocq.heisenberg",
-            "io.vidocq.grimm", "io.vidocq.ravel", "io.vidocq.humboldt",
-            "io.vidocq.mansart", "io.vidocq.noether",
+            "io.vidocq.jakartaee.vauban", "io.vidocq.jakartaee.cassini", "io.vidocq.transport.chappe",
+            "io.vidocq.jakartaee.champollion", "io.vidocq.microprofile.cyrano", "io.vidocq.microprofile.cervantes",
+            "io.vidocq.microprofile.knock", "io.vidocq.microprofile.dirac", "io.vidocq.microprofile.heisenberg",
+            "io.vidocq.microprofile.grimm", "io.vidocq.microprofile.ravel", "io.vidocq.microprofile.humboldt",
+            "io.vidocq.jakartaee.mansart", "io.vidocq.jakartaee.noether",
             "io.vidocq.runtime.core", "io.vidocq.runtime.spi",
             "io.vidocq.runtime.extensions");
 
@@ -563,7 +563,7 @@ public final class VidocqAppLayer {
     /** The sjar key provider when vauban-sjar is present, otherwise an empty context. */
     static PluginContext pluginContext() {
         try {
-            var providerClass = Class.forName("io.vidocq.vauban.sjar.SjarKeyProvider");
+            var providerClass = Class.forName("io.vidocq.jakartaee.vauban.sjar.SjarKeyProvider");
             return (PluginContext) providerClass.getDeclaredConstructor().newInstance();
         } catch (Exception _) {
             return PluginContext.empty();

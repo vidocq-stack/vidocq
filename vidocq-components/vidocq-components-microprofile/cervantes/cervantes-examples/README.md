@@ -1,7 +1,7 @@
 # Cervantes :: Examples
 
 Demonstrates securing a JAX-RS resource with **MicroProfile JWT 2.2** via Cervantes — both halves of
-the spec in one resource ([`ProtectedResource`](src/main/java/io/vidocq/cervantes/examples/ProtectedResource.java)):
+the spec in one resource ([`ProtectedResource`](src/main/java/io/vidocq/microprofile/cervantes/examples/ProtectedResource.java)):
 
 - **Authorization** — `@RolesAllowed` / `@PermitAll` / `@DenyAll`, enforced by Cervantes'
   `RolesAllowedDynamicFeature` (cervantes-jaxrs): the verified token's `groups` claim becomes the
@@ -33,7 +33,7 @@ public class ProtectedResource {
 
 ## What the test shows
 
-[`ProtectedResourceExampleTest`](src/test/java/io/vidocq/cervantes/examples/ProtectedResourceExampleTest.java)
+[`ProtectedResourceExampleTest`](src/test/java/io/vidocq/microprofile/cervantes/examples/ProtectedResourceExampleTest.java)
 boots an **embedded Vauban container** (no HTTP server), sets a request token, and asserts the
 `@Claim` constructor parameters resolve into the resource — the identity layer the secured methods rely on.
 Full HTTP-level authorization (the `@RolesAllowed` enforcement and a 401/403 round-trip) is covered

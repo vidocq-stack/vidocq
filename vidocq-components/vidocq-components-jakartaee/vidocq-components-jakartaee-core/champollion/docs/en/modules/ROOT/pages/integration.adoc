@@ -83,12 +83,12 @@ An application without REST that only needs JSON takes the library itself. Its v
 [source,xml]
 ----
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
 </dependency>
 ----
 
-with two lines in `module-info.java`: `requires io.vidocq.champollion.jsonb;`, and `opens com.acme.shop to io.vidocq.champollion.jsonb;` for the package of the types it reads and writes.
+with two lines in `module-info.java`: `requires io.vidocq.jakartaee.champollion.jsonb;`, and `opens com.acme.shop to io.vidocq.jakartaee.champollion.jsonb;` for the package of the types it reads and writes.
 
 [#vidocq-existing-maven]
 === Make a Vidocq application of an existing Maven project
@@ -110,15 +110,15 @@ With the `pom.xml` and the classes of xref:getting-started.adoc#standalone[Getti
 [source,java]
 ----
 module com.example.json {
-    requires io.vidocq.champollion.jsonb;       // <1>
-    provides io.vidocq.champollion.jsonb.spi.JsonbBinding
+    requires io.vidocq.jakartaee.champollion.jsonb;       // <1>
+    provides io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding
             with com.example.json.Hieroglyph$$Binding;     // <2>
 }
 ----
 <1> Also gives the JSON-B and JSON-P APIs.
 <2> The class generated for the record annotated `@JsonbStatic`. On the module path, a `META-INF/services` file is not read: name each generated class here.
 
-Without the second line, or for a type without a generated class, the types are read by reflection and the package must be open: `opens com.example.json to io.vidocq.champollion.jsonb;`. The error names the line to add: `module com.example.json does not open package com.example.json to io.vidocq.champollion.jsonb`.
+Without the second line, or for a type without a generated class, the types are read by reflection and the package must be open: `opens com.example.json to io.vidocq.jakartaee.champollion.jsonb;`. The error names the line to add: `module com.example.json does not open package com.example.json to io.vidocq.jakartaee.champollion.jsonb`.
 
 A Vidocq application needs no `provides`: the runtime declares the generated classes.
 
@@ -153,14 +153,14 @@ Yasson brings Parsson: both leave together. When the other one must stay, name C
 [source,java]
 ----
 Jsonb jsonb = JsonbBuilder.newBuilder(
-        "io.vidocq.champollion.jsonb.internal.ChampollionJsonbProvider").build();
+        "io.vidocq.jakartaee.champollion.jsonb.internal.ChampollionJsonbProvider").build();
 ----
 
 For JSON-P, on the command line. This property does not act on JSON-B:
 
 [source,bash]
 ----
-java -Djakarta.json.provider=io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider ...
+java -Djakarta.json.provider=io.vidocq.jakartaee.champollion.jsonp.internal.ChampollionJsonProvider ...
 ----
 
 [#jackson]
@@ -174,12 +174,12 @@ A `JsonbAdapter`, a serializer or a deserializer can be a CDI bean, with `@Injec
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -253,12 +253,12 @@ The WAR carries Champollion, and the JSON-B of the server stays off: no `jsonb-3
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -362,7 +362,7 @@ Quarkus has its own JSON-B extension, with Yasson. Add Champollion next to it, a
     </exclusions>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>

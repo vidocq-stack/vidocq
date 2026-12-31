@@ -258,7 +258,7 @@ The builder has other public methods (`addHostBean`, `addFactory`, `beanArchive`
 
 *When to change it.* As soon as the beans are in two modules, or two packages without a common parent that holds the caller, use `scanClasspath()`. Compile each module with `vauban-processor`: the list it reads is written by the processor.
 
-*What it does not cover.* On the module path, a module must also declare its generated classes, `provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.shop._VaubanComponents;`. Without this line the start fails on the first bean with a normal scope: `Failed to create client proxy for normal-scoped bean`.
+*What it does not cover.* On the module path, a module must also declare its generated classes, `provides io.vidocq.jakartaee.vauban.api.VaubanComponentProvider with com.acme.shop._VaubanComponents;`. Without this line the start fails on the first bean with a normal scope: `Failed to create client proxy for normal-scoped bean`.
 ====
 
 [#se-initializer]
@@ -349,7 +349,7 @@ Behaviour change:: Up to 0.5.0, four calls gave another result than on Weld SE 6
     <configuration>
         <annotationProcessorPaths>
             <path>
-                <groupId>io.vidocq.vauban</groupId>
+                <groupId>io.vidocq.jakartaee.vauban</groupId>
                 <artifactId>vauban-processor</artifactId>
                 <version>{project-version}</version>
             </path>
@@ -416,7 +416,7 @@ Behaviour change:: Up to 0.5.0, four calls gave another result than on Weld SE 6
 ====
 *Why it exists.* A bean with a normal scope (`@ApplicationScoped`, `@RequestScoped`) is injected as a _client proxy_: a subclass that finds the right instance at each call. Vauban writes it at build, in your package. It cannot when the produced type is a class of another module with a package-private or protected method, or without a constructor it can call.
 
-*What you observe.* A note of the compiler that names the producer. At run time, Vauban needs access to the package of the other module: `Vauban needs [it.liba] of it.liba opened to io.vidocq.vauban.core for a runtime producer proxy, and will not do it on its own`.
+*What you observe.* A note of the compiler that names the producer. At run time, Vauban needs access to the package of the other module: `Vauban needs [it.liba] of it.liba opened to io.vidocq.jakartaee.vauban.core for a runtime producer proxy, and will not do it on its own`.
 
 *When to change it.* `error` on an application that must never depend on this. The ways out, the launcher first: xref:se.adoc[Vauban in Java SE]. An application started by Vidocq needs none of them: the runtime places these proxies itself.
 
@@ -484,7 +484,7 @@ A value other than `allow`, `warn` and `error` stops the build: `vauban.privateC
 [source,xml,subs=attributes+]
 ----
 <plugin>
-    <groupId>io.vidocq.vauban</groupId>
+    <groupId>io.vidocq.jakartaee.vauban</groupId>
     <artifactId>vauban-maven-plugin</artifactId>
     <version>{project-version}</version>
     <executions>
@@ -629,7 +629,7 @@ Under `-X`, Maven prints every environment variable and every system property, `
 ----
 export VAUBAN_SJAR_KEY=<the 64 digits>
 java -p lib --add-modules ALL-MODULE-PATH \
-     -m io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch io.example/io.example.Main
+     -m io.vidocq.jakartaee.vauban.classloader/io.vidocq.jakartaee.vauban.classloader.Launch io.example/io.example.Main
 ----
 
 Without the key, the start fails with `No SJAR key found. Set VAUBAN_SJAR_KEY env var or vauban.sjar.keystore system property`. The key can also come from <<system-properties,a key store>>.

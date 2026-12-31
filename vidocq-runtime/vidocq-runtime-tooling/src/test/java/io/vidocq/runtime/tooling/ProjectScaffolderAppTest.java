@@ -148,7 +148,7 @@ class ProjectScaffolderAppTest {
 
             String moduleInfo = Files.readString(project.resolve("src/main/java/module-info.java"));
             assertFalse(moduleInfo.contains("opens "), moduleInfo);
-            assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.core.cassini;"), moduleInfo);
+            assertTrue(moduleInfo.contains("requires io.vidocq.runtime.extensions.jakartaee.cassini;"), moduleInfo);
         }
     }
 }

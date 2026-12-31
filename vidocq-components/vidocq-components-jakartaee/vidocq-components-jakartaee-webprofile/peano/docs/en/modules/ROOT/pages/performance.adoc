@@ -15,7 +15,7 @@ link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee
 cd vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/peano
 sdk env
 ./mvnw -ntp -Pbench -pl peano-bench -am package
-./run-bench.sh 'io.vidocq.peano.bench.(CreationBenchmark.create|EvaluationBenchmark.evaluate)$' -rf json -rff peano-bench/target/results.json
+./run-bench.sh 'io.vidocq.jakartaee.peano.bench.(CreationBenchmark.create|EvaluationBenchmark.evaluate)$' -rf json -rff peano-bench/target/results.json
 ----
 
 Execution and JMH forks stay on the module path. The expression compiler runs during

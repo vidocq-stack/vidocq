@@ -18,8 +18,8 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 
-module io.vidocq.kerckhoffs.authorization {
+module io.vidocq.jakartaee.kerckhoffs.authorization {
     requires transitive jakarta.security.jacc;
 
-    exports io.vidocq.kerckhoffs.authorization;
+    exports io.vidocq.jakartaee.kerckhoffs.authorization;
 }

@@ -24,17 +24,17 @@
    - Chappe types used: `Request`, `Response`, `Body`, `StatusCode`, `Handler`
 2. **Imports of `io.vidocq.runtime.ext.chappe.*`** (1 file):
    - `CassiniExtension.java` → `ChappeListener`, `ChappeMountPoint`
-3. **Imports of `io.vidocq.vauban.*`** (2 files):
+3. **Imports of `io.vidocq.jakartaee.vauban.*`** (2 files):
    - `CassiniExtension.java` → `VaubanContainerBuilder`
    - `CassiniRestBridge.java` → `RequestContext`
 4. **Imports of `io.vidocq.runtime.spi.*`** (1 file):
    - `CassiniExtension.java` → `VidocqExtension`, `ExtensionContext`, `VidocqConfiguration`
-5. **`module-info.java`**: `requires fr.vidocq.chappe.api`, `io.vidocq.runtime.ext.chappe`, `io.vidocq.vauban.core`, `jakarta.cdi`
+5. **`module-info.java`**: `requires fr.vidocq.chappe.api`, `io.vidocq.runtime.ext.chappe`, `io.vidocq.jakartaee.vauban.core`, `jakarta.cdi`
 6. **`CassiniScopeBCE`**: CDI Build-Compatible extension — triggers the CDI coupling
 
 ### Chappe groupId inconsistency to clarify (see Q3)
 - Vidocq POM uses `<groupId>fr.vidocq.chappe</groupId>`
-- Chappe parent POM is `<groupId>io.vidocq.chappe</groupId>` (rename in progress)
+- Chappe parent POM is `<groupId>io.vidocq.transport.chappe</groupId>` (rename in progress)
 
 ---
 
@@ -57,44 +57,44 @@ cassini/
 │
 ├── cassini-api/                      ← public interfaces + HTTP SPI
 │   └── pom.xml                       ← ONLY jakarta.ws.rs-api
-│   └── src/main/java/io/vidocq/cassini/spi/http/
+│   └── src/main/java/io/vidocq/jakartaee/cassini/spi/http/
 │       ├── CassiniHttpExchange.java
 │       ├── CassiniHttpAdapter.java
 │       ├── CassiniAsyncContext.java
 │       └── CassiniStreamingSink.java
-│   └── src/main/java/io/vidocq/cassini/spi/resource/
+│   └── src/main/java/io/vidocq/jakartaee/cassini/spi/resource/
 │       └── ResourceFactory.java      ← resource factory SPI (Mode A: default new(), Mode B: Vauban/CDI)
-│   └── src/main/java/module-info.java  → module io.vidocq.cassini.api
+│   └── src/main/java/module-info.java  → module io.vidocq.jakartaee.cassini.api
 │
 ├── cassini-core/                     ← Invoker, scanner, built-in providers, RuntimeDelegate
 │   └── pom.xml                       ← cassini-api + jakarta.ws.rs-api + JSON-B (Yasson) + JSON-P (Parsson)
-│   └── src/main/java/io/vidocq/cassini/internal/...
-│   └── src/main/java/module-info.java  → module io.vidocq.cassini.core
+│   └── src/main/java/io/vidocq/jakartaee/cassini/internal/...
+│   └── src/main/java/module-info.java  → module io.vidocq.jakartaee.cassini.core
 │
 ├── cassini-cdi/                      ← optional CDI integration (Mode B)
 │   └── pom.xml                       ← cassini-core + jakarta.cdi-api
-│   └── src/main/java/io/vidocq/cassini/cdi/
+│   └── src/main/java/io/vidocq/jakartaee/cassini/cdi/
 │       ├── CdiResourceFactory.java     (ResourceFactory impl delegating to BeanManager)
 │       └── CassiniScopeExtension.java  (BCE for @RequestScoped via the host container)
-│   └── src/main/java/module-info.java  → module io.vidocq.cassini.cdi
+│   └── src/main/java/module-info.java  → module io.vidocq.jakartaee.cassini.cdi
 │
 ├── cassini-chappe/                   ← Chappe adapter (CassiniHttpAdapter via Chappe) — packaged within Cassini
-│   └── pom.xml                       ← cassini-core + io.vidocq.chappe:chappe-api + chappe-core (runtime)
-│   └── src/main/java/io/vidocq/cassini/chappe/
+│   └── pom.xml                       ← cassini-core + io.vidocq.transport.chappe:chappe-api + chappe-core (runtime)
+│   └── src/main/java/io/vidocq/jakartaee/cassini/chappe/
 │       ├── ChappeHttpAdapter.java      (implements CassiniHttpAdapter)
 │       └── ChappeHttpExchange.java     (implements CassiniHttpExchange via Chappe Request/Response)
-│   └── src/main/java/module-info.java  → module io.vidocq.cassini.chappe
+│   └── src/main/java/module-info.java  → module io.vidocq.jakartaee.cassini.chappe
 │
 ├── cassini-jdk-http/                 ← native JDK adapter (`java.net.http.HttpServer`) for pure standalone
 │   └── pom.xml                       ← cassini-core only (zero external dependency)
-│   └── src/main/java/io/vidocq/cassini/jdkhttp/
+│   └── src/main/java/io/vidocq/jakartaee/cassini/jdkhttp/
 │       ├── JdkHttpAdapter.java
 │       └── JdkHttpExchange.java
-│   └── src/main/java/module-info.java  → module io.vidocq.cassini.jdkhttp
+│   └── src/main/java/module-info.java  → module io.vidocq.jakartaee.cassini.jdkhttp
 │
 └── cassini-tck/                      ← Arquillian runner + TckChallengeExclusions
     └── pom.xml                       ← standalone Model 4.0.0 (see ShrinkWrap note)
-    └── src/main/java/io/vidocq/cassini/tck/
+    └── src/main/java/io/vidocq/jakartaee/cassini/tck/
         ├── CassiniTestHarness.java
         ├── arquillian/...
     └── src/test/java/.../TckChallengeExclusions.java
@@ -105,9 +105,9 @@ cassini/
 ### Chappe decoupling — who hosts the adapter?
 - **`cassini-api`** depends on **nothing** except `jakarta.ws.rs-api`.
 - **Decision (Q5)**: Cassini ships **two adapters** in the repo:
-  - `cassini-chappe`: Chappe adapter (reference transport, depends on `io.vidocq.chappe:chappe-core` at runtime). This is the transport used to pass the TCK.
+  - `cassini-chappe`: Chappe adapter (reference transport, depends on `io.vidocq.transport.chappe:chappe-core` at runtime). This is the transport used to pass the TCK.
   - `cassini-jdk-http`: native JDK adapter (`java.net.http.HttpServer`), zero external dependency — used for pure Mode A tests and as a reference fallback if Vauban needs a transport without a Chappe cycle.
-- On the `vidocq` side, the `vidocq-runtime-cassini-rest-extension` becomes a lightweight aggregator that depends on `io.vidocq.cassini:cassini-chappe` + `cassini-cdi` and hosts `CassiniExtension` (`VidocqExtension`).
+- On the `vidocq` side, the `vidocq-runtime-cassini-rest-extension` becomes a lightweight aggregator that depends on `io.vidocq.jakartaee.cassini:cassini-chappe` + `cassini-cdi` and hosts `CassiniExtension` (`VidocqExtension`).
 
 ### Three certification modes
 | Mode | Artifacts | Transport | TCK scope | DI | Status |
@@ -191,7 +191,7 @@ public interface ResourceFactory {
 - [ ] Copy `.sdkmanrc` (java=25-tem, maven=3.9.16), `.mvn/maven.config`, `.forgejo/workflows/ci.yml` from chappe (adapt the `MAVEN_DEPLOY_TOKEN` secret)
 - [ ] Apache 2.0 `LICENSE` (consistent with vidocq/chappe)
 - [ ] `.gitignore` (copied from chappe)
-- [ ] Parent `pom.xml` (Model 4.0.0, groupId `io.vidocq.cassini`, artifactId `cassini-parent`, version `0.1.0-SNAPSHOT`, packaging `pom`, distributionManagement `repo.vidocq.dev`, `<subprojects>` × 4)
+- [ ] Parent `pom.xml` (Model 4.0.0, groupId `io.vidocq.jakartaee.cassini`, artifactId `cassini-parent`, version `0.1.0-SNAPSHOT`, packaging `pom`, distributionManagement `repo.vidocq.dev`, `<subprojects>` × 4)
 - [ ] `README.md`: overview + M2h/M2i roadmap + 3 certification modes + test matrix
 - [ ] First commit: `chore(init): bootstrap cassini standalone repo`
 
@@ -199,7 +199,7 @@ public interface ResourceFactory {
 - [ ] `cassini-api/pom.xml`: zero dependency outside `jakarta.ws.rs-api:4.0.0` + `jakarta.annotation-api`
 - [ ] `cassini-core/pom.xml`: `cassini-api` + jakarta.ws.rs-api + Yasson + Parsson + (test) JUnit 6
 - [ ] `cassini-cdi/pom.xml`: `cassini-core` + `jakarta.cdi-api` (provided)
-- [ ] `cassini-chappe/pom.xml`: `cassini-core` + `io.vidocq.chappe:chappe-api` + `io.vidocq.chappe:chappe-core`
+- [ ] `cassini-chappe/pom.xml`: `cassini-core` + `io.vidocq.transport.chappe:chappe-api` + `io.vidocq.transport.chappe:chappe-core`
 - [ ] `cassini-jdk-http/pom.xml`: `cassini-core` only
 - [ ] `cassini-tck/pom.xml`: standalone Model 4.0.0 (see ShrinkWrap), reuse the existing POM (profile `tck-official`)
 - [ ] `module-info.java` × 5 (api/core/cdi/chappe/jdk-http) with public SPI exports, internal opens for JAX-RS reflection
@@ -213,8 +213,8 @@ public interface ResourceFactory {
 
 ### Phase 3 — cassini-core migration (≈ 2–3 days)
 Sub-step A: physical move
-- [ ] `git mv` the ~38 `internal/*` files from `vidocq-runtime-cassini-rest-extension/src/main/java/io/vidocq/runtime/ext/rest/cassini/internal/` → `cassini-core/src/main/java/io/vidocq/cassini/internal/`
-- [ ] Rename the root package `io.vidocq.runtime.ext.rest.cassini` → `io.vidocq.cassini` (IDE refactor or `sed` across all `.java`)
+- [ ] `git mv` the ~38 `internal/*` files from `vidocq-runtime-cassini-rest-extension/src/main/java/io/vidocq/runtime/ext/rest/cassini/internal/` → `cassini-core/src/main/java/io/vidocq/jakartaee/cassini/internal/`
+- [ ] Rename the root package `io.vidocq.runtime.ext.rest.cassini` → `io.vidocq.jakartaee.cassini` (IDE refactor or `sed` across all `.java`)
 
 Sub-step B: Chappe decoupling
 - [ ] Replace every `import fr.vidocq.chappe.api.Request` with use of `CassiniHttpExchange`
@@ -239,8 +239,8 @@ Sub-step D: tests
 ### Phase 4 — cassini-cdi (≈ 1 day)
 - [ ] `CdiResourceFactory implements ResourceFactory` → delegates to `BeanManager`
 - [ ] Move `CassiniScopeBCE` from vidocq + adapt it so it no longer depends on Cassini internal classes
-- [ ] `module-info.java`: `requires io.vidocq.cassini.core` + `requires jakarta.cdi`
-- [ ] ServiceLoader `provides`: `io.vidocq.cassini.spi.resource.ResourceFactory with CdiResourceFactory`
+- [ ] `module-info.java`: `requires io.vidocq.jakartaee.cassini.core` + `requires jakarta.cdi`
+- [ ] ServiceLoader `provides`: `io.vidocq.jakartaee.cassini.spi.resource.ResourceFactory with CdiResourceFactory`
 - [ ] Minimal test: 1 `@RequestScoped` resource with a mock `BeanManager` (Weld-SE optional)
 
 ### Phase 5 — Chappe + JDK adapters (≈ 1–2 days)
@@ -251,14 +251,14 @@ Sub-step D: tests
 
 **On the `vidocq` side**:
 - [ ] `vidocq-runtime-cassini-rest-extension` becomes a thin aggregator:
-   - depends on `io.vidocq.cassini:cassini-chappe` (pulls `cassini-core` transitively)
-   - depends on `io.vidocq.cassini:cassini-cdi`
+   - depends on `io.vidocq.jakartaee.cassini:cassini-chappe` (pulls `cassini-core` transitively)
+   - depends on `io.vidocq.jakartaee.cassini:cassini-cdi`
    - hosts `CassiniExtension implements VidocqExtension` (the `VidocqExtension` stays on the vidocq side, see Q12)
-- [ ] Update the vidocq parent `<dependencyManagement>` to reference `io.vidocq.cassini:*:0.1.0-SNAPSHOT`
+- [ ] Update the vidocq parent `<dependencyManagement>` to reference `io.vidocq.jakartaee.cassini:*:0.1.0-SNAPSHOT`
 
 ### Phase 6 — cassini-tck migration (≈ 1–2 days)
 - [ ] `git mv` from `vidocq-runtime-rest-cassini-tck-runner/` → `cassini-tck/`
-- [ ] Rename package `io.vidocq.runtime.ext.rest.cassini.tck.*` → `io.vidocq.cassini.tck.*`
+- [ ] Rename package `io.vidocq.runtime.ext.rest.cassini.tck.*` → `io.vidocq.jakartaee.cassini.tck.*`
 - [ ] **TCK adapter decision** (Q5 settled): `cassini-tck` depends on `cassini-chappe` in `<scope>test</scope>` → Chappe is the transport used to run the official TCK. `cassini-jdk-http` remains available as a Mode A fallback.
 - [ ] Keep `TckChallengeExclusions` unchanged (6 challenges)
 - [ ] Keep the `tck-official` profile (Jersey CLIENT, JSON-B CLIENT, multipart, sigtest, etc.)
@@ -276,7 +276,7 @@ Sub-step D: tests
 
 ### Phase 8 — Vidocq reintegration (≈ 0.5 day)
 - [ ] Push initial Cassini SNAPSHOT to `repo.vidocq.dev/snapshots`
-- [ ] In vidocq: replace the internal dependency `vidocq-runtime-cassini-rest-extension` (embedded Cassini) with `io.vidocq.cassini:cassini-core` + `:cassini-cdi` + local adapter
+- [ ] In vidocq: replace the internal dependency `vidocq-runtime-cassini-rest-extension` (embedded Cassini) with `io.vidocq.jakartaee.cassini:cassini-core` + `:cassini-cdi` + local adapter
 - [ ] `mvn -DskipTests install` of the vidocq reactor must pass
 - [ ] Run the TCK from vidocq to validate no regression: still 2535/2535
 - [ ] Cassini git tag: `v0.1.0-extraction` (SNAPSHOT) — no public release yet
@@ -303,7 +303,7 @@ Sub-step D: tests
 4. **Freeze the TCK as the contract**: 2535/2535 in Cassini after extraction
 5. **Preserve the M2h test matrix**: `async` + `sse-streaming` tags created
 6. **Explicit roadmap** in Cassini `README.md`: M2h (8–13 days) + M2i (1–2 days)
-7. **Naming/groupId fixed**: `io.vidocq.cassini`, modules `io.vidocq.cassini.{api,core,cdi,tck}`
+7. **Naming/groupId fixed**: `io.vidocq.jakartaee.cassini`, modules `io.vidocq.jakartaee.cassini.{api,core,cdi,tck}`
 8. **Do NOT**: do M2h in parallel, change TCK coverage, add new runtime dependency, break the public JAX-RS API
 
 ---
@@ -314,7 +314,7 @@ Sub-step D: tests
 |---|----------|----------|
 | Q1 | Git repo | **`codefloe.com/Vidocq/cassini`** (Forgejo, consistent with chappe) |
 | Q2 | License | **Apache 2.0** |
-| Q3 | Chappe groupId | **`io.vidocq.chappe`** (the chappe parent POM is canonical; vidocq will be updated to align) |
+| Q3 | Chappe groupId | **`io.vidocq.transport.chappe`** (the chappe parent POM is canonical; vidocq will be updated to align) |
 | Q4 | Cassini-core unit-test transport | **Chappe** by default. `cassini-jdk-http` available if decoupling is needed |
 | Q5 | TCK adapter | **Chappe in `<scope>test</scope>`** in `cassini-tck` |
 | Q6 | `CassiniRuntimeDelegate` | **stays in `cassini-core`** (the system property `-Djakarta.ws.rs.ext.RuntimeDelegate` continues to force selection against Jersey) |
@@ -337,13 +337,13 @@ Sub-step D: tests
 - [ ] T1 — Bootstrap Cassini repo (.sdkmanrc, .mvn, .forgejo, LICENSE, README, parent pom)
 - [ ] T2 — Create 6 empty modules (api/core/cdi/chappe/jdk-http/tck) with their module-info
 - [ ] T3 — Write the 4 HTTP SPIs + ResourceFactory in cassini-api
-- [ ] T4 — Migrate ~38 cassini-internal files via `git filter-repo` to cassini-core, rename package `io.vidocq.cassini.*`, decouple Chappe
+- [ ] T4 — Migrate ~38 cassini-internal files via `git filter-repo` to cassini-core, rename package `io.vidocq.jakartaee.cassini.*`, decouple Chappe
 - [ ] T5 — Migrate CassiniScopeBCE + write CdiResourceFactory in cassini-cdi
 - [ ] T6 — Write `cassini-chappe` (ChappeHttpAdapter) and `cassini-jdk-http` (JdkHttpAdapter)
 - [ ] T7 — Migrate cassini-tck-runner → cassini-tck (Chappe adapter in test-scope), add @async/@sse-streaming tags
 - [ ] T8 — Preserve async invariants (internal CompletionStage, isolated awaitBlocking, TODO M2h)
 - [ ] T9 — Run TCK from Cassini: 2535/2535 ✅
-- [ ] T10 — Update vidocq to consume Cassini SNAPSHOT (groupId alignment `io.vidocq.chappe`), validate no regression
+- [ ] T10 — Update vidocq to consume Cassini SNAPSHOT (groupId alignment `io.vidocq.transport.chappe`), validate no regression
 - [ ] T11 — Final documentation (README + TCK.md + roadmap)
 
 **Total estimate**: 8–12 days of development.
@@ -368,7 +368,7 @@ Sub-step D: tests
 | `internal/context/CassiniUriInfo.java` | `Request` | **REFACTOR** → same |
 | `internal/context/CassiniSecurityContext.java` | `Request` | **REFACTOR** → same |
 
-### Files to decouple from `io.vidocq.vauban.*` (2 files)
+### Files to decouple from `io.vidocq.jakartaee.vauban.*` (2 files)
 
 | File | Imports | Action |
 |------|---------|--------|

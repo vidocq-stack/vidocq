@@ -363,7 +363,7 @@ Without Vidocq, `ibarra-maven-plugin` compiles the pages, in its goal `precompil
 | `true` compiles no page. The pages compiled by an earlier build stay until `mvn clean`.
 |===
 
-The module needs a `module-info.java` with `requires io.vidocq.ibarra.api`: without it, the goal fails. More: xref:modules/maven-plugin.adoc[Maven precompiler].
+The module needs a `module-info.java` with `requires io.vidocq.jakartaee.ibarra.api`: without it, the goal fails. More: xref:modules/maven-plugin.adoc[Maven precompiler].
 
 [#system-properties]
 == System properties

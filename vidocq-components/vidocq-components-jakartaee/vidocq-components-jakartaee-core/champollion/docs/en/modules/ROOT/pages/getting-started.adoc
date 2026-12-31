@@ -85,7 +85,7 @@ The complete `pom.xml`:
     <dependencies>
         <!-- JSON-B; brings champollion-jsonp and the two Jakarta APIs -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <version>${champollion.version}</version>
         </dependency>
@@ -101,7 +101,7 @@ The complete `pom.xml`:
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.champollion</groupId>
+                            <groupId>io.vidocq.jakartaee.champollion</groupId>
                             <artifactId>champollion-codegen-apt</artifactId>
                             <version>${champollion.version}</version>
                         </path>
@@ -174,13 +174,13 @@ Annotate the record, which must be in a file of its own, not inside a class:
 ----
 package com.example.json;
 
-import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+import io.vidocq.jakartaee.champollion.jsonb.spi.JsonbStatic;
 
 @JsonbStatic
 public record Hieroglyph(String symbol, String meaning, int age) {}
 ----
 
-The output is the same. At compile time, the annotation processor writes a class that reads and writes the record without reflection, and lists it in `target/classes/META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding`. `Jsonb` uses it when it is there, and reflection for the other types. A `Jsonb` with a configuration of its own may not: xref:configuration.adoc#bindings-explained[which settings turn it off].
+The output is the same. At compile time, the annotation processor writes a class that reads and writes the record without reflection, and lists it in `target/classes/META-INF/services/io.vidocq.jakartaee.champollion.jsonb.spi.JsonbBinding`. `Jsonb` uses it when it is there, and reflection for the other types. A `Jsonb` with a configuration of its own may not: xref:configuration.adoc#bindings-explained[which settings turn it off].
 
 === Read JSON in streaming mode (JSON-P, pull parser)
 
@@ -253,7 +253,7 @@ The code above only names the Jakarta APIs. When another implementation is on th
 [source,java]
 ----
 System.out.println(JsonbBuilder.create().getClass().getName());
-// io.vidocq.champollion.jsonb.internal.ChampollionJsonb
+// io.vidocq.jakartaee.champollion.jsonb.internal.ChampollionJsonb
 ----
 
 Another name means that Yasson or another library came first: xref:integration.adoc#which-provider[Which implementation wins].

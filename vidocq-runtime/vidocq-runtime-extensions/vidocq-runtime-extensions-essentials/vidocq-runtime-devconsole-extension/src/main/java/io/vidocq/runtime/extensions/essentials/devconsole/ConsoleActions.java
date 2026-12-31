@@ -19,9 +19,9 @@
  */
 package io.vidocq.runtime.extensions.essentials.devconsole;
 
-import io.vidocq.chappe.api.Request;
-import io.vidocq.chappe.api.Response;
-import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.transport.chappe.api.Request;
+import io.vidocq.transport.chappe.api.Response;
+import io.vidocq.transport.chappe.api.StatusCode;
 import io.vidocq.runtime.spi.devconsole.PanelAction;
 
 import java.io.IOException;

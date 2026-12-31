@@ -19,7 +19,7 @@
  */
 package io.vidocq.runtime.maven;
 
-import io.vidocq.vauban.maven.modularize.ModularizedJars;
+import io.vidocq.jakartaee.vauban.maven.modularize.ModularizedJars;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 

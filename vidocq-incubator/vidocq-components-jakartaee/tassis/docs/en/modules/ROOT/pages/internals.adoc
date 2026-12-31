@@ -2,7 +2,7 @@
 :description: For contributors: the modules and packages of Tassis, storages and subscriptions, deliveries, the selector index, the threads Tassis creates, the lock order, and close() versus shut().
 
 [.lead]
-For contributors: where the code lives and the rules it obeys. Users do not need this page. The public surface is the Jakarta Messaging API plus the three classes of the package `io.vidocq.tassis.core`.
+For contributors: where the code lives and the rules it obeys. Users do not need this page. The public surface is the Jakarta Messaging API plus the three classes of the package `io.vidocq.jakartaee.tassis.core`.
 
 == Reactor layout
 
@@ -25,11 +25,11 @@ For contributors: where the code lives and the rules it obeys. Users do not need
 | `tassis-interop` | Tests against third-party AMQP implementations. It joins the reactor only under the `interop` Maven profile, runs on the class path and is never published: it is the one module allowed to depend on third-party code, in test scope.
 |===
 
-Group id `io.vidocq.tassis`, parent `io.vidocq:vidocq-parent`.
+Group id `io.vidocq.jakartaee.tassis`, parent `io.vidocq:vidocq-parent`.
 
 == Packages of `tassis-core`
 
-`io.vidocq.tassis.core` is the only exported package. It holds `TassisConnectionFactory`, `TassisQueue` and `TassisTopic`, what a client must name, and `TassisBroker`, the administration of a broker. Everything else is under `io.vidocq.tassis.core.internal` and is not exported.
+`io.vidocq.jakartaee.tassis.core` is the only exported package. It holds `TassisConnectionFactory`, `TassisQueue` and `TassisTopic`, what a client must name, and `TassisBroker`, the administration of a broker. Everything else is under `io.vidocq.jakartaee.tassis.core.internal` and is not exported.
 
 [cols="1,3",options="header"]
 |===
@@ -203,7 +203,7 @@ Nothing is reflective. Vauban's annotation processor generates, in the package o
 [#amqp]
 == The AMQP 1.0 codec
 
-`tassis-amqp` (Java module `io.vidocq.tassis.amqp`) reads and writes what AMQP 1.0 puts on the wire. It holds no connection, session or link: those are the server's. It exports its packages to `tassis-server` only, and depends on `tassis-core` for one package, `internal.jms`.
+`tassis-amqp` (Java module `io.vidocq.jakartaee.tassis.amqp`) reads and writes what AMQP 1.0 puts on the wire. It holds no connection, session or link: those are the server's. It exports its packages to `tassis-server` only, and depends on `tassis-core` for one package, `internal.jms`.
 
 [cols="1,3",options="header"]
 |===

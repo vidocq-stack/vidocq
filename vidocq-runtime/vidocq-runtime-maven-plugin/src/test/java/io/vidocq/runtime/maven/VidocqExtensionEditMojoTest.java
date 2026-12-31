@@ -73,7 +73,7 @@ class VidocqExtensionEditMojoTest {
         String pom = Files.readString(byGoal.resolve("pom.xml"));
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom);
         assertTrue(infos.contains("Added rest-cassini"
-                + " (io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-cassini-rest-extension)"), infos.toString());
+                + " (io.vidocq.runtime.extensions.jakartaee:vidocq-runtime-cassini-rest-extension)"), infos.toString());
         assertTrue(infos.contains("pom.xml updated."), infos.toString());
     }
 

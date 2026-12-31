@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
+        <artifactId>vidocq-runtime-extensions-jakartaee</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vidocq-runtime-noether-persistence-extension</artifactId>
+    <name>Vidocq :: Core Extensions :: Noether Persistence</name>
+    <description>Wires Jakarta Persistence 3.2 (Noether) into the Vidocq lifecycle. The noether-jpa-cdi
+        BuildCompatibleExtension is auto-discovered by Vauban; this extension hands each persistence unit the
+        application's Mansart pool, through which a JTA unit shares the connection of a transaction with Mansart
+        Data, and creates the factories on boot so that a broken unit fails the start.</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-spi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
+            <artifactId>vauban-classloader-spi</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- The persistence references a class declares, bound under java:comp/env when the application has the
+             naming extension (PersistenceNames). -->
+        <dependency>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
+            <artifactId>vauban-naming</artifactId>
+        </dependency>
+        <!-- The provider, its CDI integration (@PersistenceContext, @PersistenceUnit) and its JTA bridge, which
+             noether-jpa-cdi brings. Pulled transitively so the application declares this extension alone. -->
+        <dependency>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
+            <artifactId>noether-jpa-core</artifactId>
+            <version>${noether.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
+            <artifactId>noether-jpa-cdi</artifactId>
+            <version>${noether.version}</version>
+        </dependency>
+        <!-- The units of the vidocq.persistence.* keys, which this extension hands the application's keys at
+             start. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
+            <artifactId>vidocq-runtime-noether-persistence-units</artifactId>
+        </dependency>
+        <!-- Both SQL dialects Noether ships, as Mansart Data does: each leaves its JDBC driver provided, so an
+             application gets the dialect of its database without declaring it, and never a driver it did not ask
+             for. -->
+        <dependency>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
+            <artifactId>noether-jpa-dialect-h2</artifactId>
+            <version>${noether.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.jakartaee.noether</groupId>
+            <artifactId>noether-jpa-dialect-postgresql</artifactId>
+            <version>${noether.version}</version>
+        </dependency>
+        <!-- JtaDataSource: one connection per transaction and pool, enlisted in the Mansart transaction manager,
+             the one Mansart Data works on too. The manager itself, with the TransactionSynchronizationRegistry
+             bean, comes with the mansart-transactions extension (requires-extensions). -->
+        <dependency>
+            <groupId>io.vidocq.jakartaee.mansart</groupId>
+            <artifactId>mansart-transactions-jdbc</artifactId>
+            <version>${mansart.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.transaction</groupId>
+            <artifactId>jakarta.transaction-api</artifactId>
+            <version>2.0.1</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- The unit tests need no module wiring of their own: the class path keeps them free of
+                         it. -->
+                    <useModulePath>false</useModulePath>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

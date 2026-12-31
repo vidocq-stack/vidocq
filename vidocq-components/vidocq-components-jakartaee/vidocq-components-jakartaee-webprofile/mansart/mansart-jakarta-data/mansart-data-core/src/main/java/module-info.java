@@ -21,8 +21,8 @@
  * Runtime engine for Mansart Data — bootstrap, repository runtime, connection scope.
  * Filled in M3.
  */
-module io.vidocq.mansart.data.core {
-    requires transitive io.vidocq.mansart.data.dialect.spi;
+module io.vidocq.jakartaee.mansart.data.core {
+    requires transitive io.vidocq.jakartaee.mansart.data.dialect.spi;
     requires java.sql;
     requires jakarta.data;
     // mansart-data-processor emits @Singleton + @Inject on every *RepositoryImpl, so any
@@ -33,8 +33,8 @@ module io.vidocq.mansart.data.core {
     // (RuntimeEntityModelBuilder.hasAnnotation), so jakarta.persistence is not strictly required
     // at runtime. We don't `requires` it here to keep mansart-data-core dep-free.
 
-    exports io.vidocq.mansart.data.core;
+    exports io.vidocq.jakartaee.mansart.data.core;
 
-    uses io.vidocq.mansart.data.dialect.DialectFactory;
-    uses io.vidocq.mansart.data.core.GeneratedComponents;
+    uses io.vidocq.jakartaee.mansart.data.dialect.DialectFactory;
+    uses io.vidocq.jakartaee.mansart.data.core.GeneratedComponents;
 }

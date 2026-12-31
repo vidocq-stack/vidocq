@@ -133,27 +133,27 @@ Cassini serves the resource, Champollion writes the JSON, Weld finds the checks:
 [source,xml,subs=attributes+]
 ----
 <dependency>
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-jaxrs</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-chappe</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.cassini</groupId>
+    <groupId>io.vidocq.jakartaee.cassini</groupId>
     <artifactId>cassini-cdi</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.champollion</groupId>
+    <groupId>io.vidocq.jakartaee.champollion</groupId>
     <artifactId>champollion-jsonb</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -196,27 +196,27 @@ Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-jaxrs</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-servlet</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-cdi</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-jsonb</artifactId>
         <version>{project-version}</version>
         <scope>runtime</scope>
@@ -265,12 +265,12 @@ Liberty has CDI, REST and JSON-P: the WAR holds your check, the same `OpsApplica
 
 <dependencies>
     <dependency>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.knock</groupId>
+        <groupId>io.vidocq.microprofile.knock</groupId>
         <artifactId>knock-jaxrs</artifactId>
         <version>{project-version}</version>
     </dependency>
@@ -328,12 +328,12 @@ Knock runs on the REST layer of Quarkus. Take `quarkus-rest` and `quarkus-jsonp`
     <artifactId>quarkus-jsonp</artifactId>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-cdi-vauban</artifactId>
     <version>{project-version}</version>
 </dependency>
 <dependency>
-    <groupId>io.vidocq.knock</groupId>
+    <groupId>io.vidocq.microprofile.knock</groupId>
     <artifactId>knock-jaxrs</artifactId>
     <version>{project-version}</version>
 </dependency>
@@ -345,12 +345,12 @@ With 0.5.0, whose API jar has no index, name the three jars in `application.prop
 
 [source,properties]
 ----
-quarkus.index-dependency.knock-cdi.group-id=io.vidocq.knock
+quarkus.index-dependency.knock-cdi.group-id=io.vidocq.microprofile.knock
 quarkus.index-dependency.knock-cdi.artifact-id=knock-cdi-vauban
-quarkus.index-dependency.knock-jaxrs.group-id=io.vidocq.knock
+quarkus.index-dependency.knock-jaxrs.group-id=io.vidocq.microprofile.knock
 quarkus.index-dependency.knock-jaxrs.artifact-id=knock-jaxrs
 # The API: without it, each check is reported by the three probes.
-quarkus.index-dependency.knock-api.group-id=io.vidocq.knock
+quarkus.index-dependency.knock-api.group-id=io.vidocq.microprofile.knock
 quarkus.index-dependency.knock-api.artifact-id=knock-mp-health-api
 ----
 

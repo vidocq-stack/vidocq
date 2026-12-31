@@ -20,9 +20,9 @@
 /**
  * A connection factory that keeps the connections to the broker and lends them.
  */
-module io.vidocq.tassis.pool {
+module io.vidocq.jakartaee.tassis.pool {
     // A pool is built over a TassisConnectionFactory, and is a ConnectionFactory itself.
-    requires transitive io.vidocq.tassis.core;
+    requires transitive io.vidocq.jakartaee.tassis.core;
 
-    exports io.vidocq.tassis.pool;
+    exports io.vidocq.jakartaee.tassis.pool;
 }

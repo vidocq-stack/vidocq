@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cyrano</groupId>
+        <groupId>io.vidocq.microprofile.cyrano</groupId>
         <artifactId>cyrano-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,7 +14,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cyrano</groupId>
+            <groupId>io.vidocq.microprofile.cyrano</groupId>
             <artifactId>cyrano-api</artifactId>
         </dependency>
         <!-- Jakarta REST: `provided`, the container brings it (vidocq-workspace#17). -->
@@ -63,13 +63,13 @@
         </dependency>
         <!-- JSON-B (Jakarta JSON Binding) implementation for the integration tests -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- JSON-P (Jakarta JSON Processing) implementation — transitive from champollion-jsonb -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -87,7 +87,7 @@
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <version>${ravel.version}</version>
             <scope>test</scope>
@@ -109,17 +109,17 @@
                                 <arg>--add-modules</arg>
                                 <arg>jdk.httpserver</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cyrano.core=jdk.httpserver</arg>
+                                <arg>io.vidocq.microprofile.cyrano.core=jdk.httpserver</arg>
                                 <arg>--add-modules</arg>
                                 <arg>jakarta.annotation</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.cyrano.core=jakarta.annotation</arg>
+                                <arg>io.vidocq.microprofile.cyrano.core=jakarta.annotation</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
                 </executions>
             </plugin>
-            <!-- Tests run on the module path, patched into io.vidocq.cyrano.core: they serve requests
+            <!-- Tests run on the module path, patched into io.vidocq.microprofile.cyrano.core: they serve requests
                  with the JDK HTTP server, and JSON-B binds test classes declared in the internal
                  packages. -->
             <plugin>
@@ -130,11 +130,11 @@
                     <argLine>
                         @{argLine}
                         --add-modules jdk.httpserver
-                        --add-reads io.vidocq.cyrano.core=jdk.httpserver
+                        --add-reads io.vidocq.microprofile.cyrano.core=jdk.httpserver
                         --add-modules jakarta.annotation
-                        --add-reads io.vidocq.cyrano.core=jakarta.annotation
-                        --add-opens io.vidocq.cyrano.core/io.vidocq.cyrano.internal=io.vidocq.champollion.jsonb
-                        --add-opens io.vidocq.cyrano.core/io.vidocq.cyrano.internal.sse=io.vidocq.champollion.jsonb
+                        --add-reads io.vidocq.microprofile.cyrano.core=jakarta.annotation
+                        --add-opens io.vidocq.microprofile.cyrano.core/io.vidocq.microprofile.cyrano.internal=io.vidocq.jakartaee.champollion.jsonb
+                        --add-opens io.vidocq.microprofile.cyrano.core/io.vidocq.microprofile.cyrano.internal.sse=io.vidocq.jakartaee.champollion.jsonb
                     </argLine>
                 </configuration>
             </plugin>

@@ -517,7 +517,7 @@ handlers=java.util.logging.ConsoleHandler
 java.util.logging.ConsoleHandler.level=FINE
 java.util.logging.SimpleFormatter.format=%1$tT %4$s %3$s : %5$s%6$s%n
 .level=INFO
-io.vidocq.cassini.level=FINE
+io.vidocq.jakartaee.cassini.level=FINE
 ----
 
 [source,bash]
@@ -527,7 +527,7 @@ JAVA_OPTS="-Djava.util.logging.config.file=logging.properties" sh target/todo-1.
 
 [source,text]
 ----
-20:43:24 FINE io.vidocq.cassini.internal.RouteRegistry : RouteRegistry: 1 ServiceLoader-registered route provider(s)
+20:43:24 FINE io.vidocq.jakartaee.cassini.internal.RouteRegistry : RouteRegistry: 1 ServiceLoader-registered route provider(s)
 ----
 
 *What to watch.* The level is set in two places: the logger's, and the one of the `ConsoleHandler`, which is `INFO` unless you lower it. With this file, the format is yours too: Vidocq steps back. `java.util.logging` has no `DEBUG`: the levels are `SEVERE`, `WARNING`, `INFO`, `CONFIG`, `FINE`, `FINER`, `FINEST`.

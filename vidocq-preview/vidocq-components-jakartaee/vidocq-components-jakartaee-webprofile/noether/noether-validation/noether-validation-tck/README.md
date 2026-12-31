@@ -30,7 +30,7 @@ published version.
   `validation-standalone-container-adapter` (config in `src/test/resources/arquillian.xml`),
   integration tests excluded (`-DexcludeIntegrationTests=true`).
 - The provider under test is selected with `-Dvalidation.provider=<class>`
-  (`io.vidocq.noether.validation.core.NoetherValidationProvider`) and found through
+  (`io.vidocq.jakartaee.noether.validation.core.NoetherValidationProvider`) and found through
   `META-INF/services` — this run is on the class path, production is on the module path.
 - Only API jars are added for the test classes; no CDI, EJB, EL or Validation implementation.
 

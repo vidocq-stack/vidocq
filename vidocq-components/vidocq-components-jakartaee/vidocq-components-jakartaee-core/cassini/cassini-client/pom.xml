@@ -3,7 +3,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.cassini</groupId>
+        <groupId>io.vidocq.jakartaee.cassini</groupId>
         <artifactId>cassini-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -14,11 +14,11 @@
 
     <dependencies>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.cassini</groupId>
+            <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-core</artifactId>
         </dependency>
         <!-- @Priority to resolve Client*Filter ordering — provided because it is only
@@ -33,12 +33,12 @@
         <!-- The JSON-B implementation comes from the application or its runtime; the tests use
              Champollion to round-trip JSON entities. -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
             <scope>test</scope>
         </dependency>
@@ -62,7 +62,7 @@
                             <excludedGroups>without-jsonb</excludedGroups>
                             <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent);
                                  Champollion binds the POJOs of the tests. -->
-                            <argLine>@{argLine} --add-opens io.vidocq.cassini.client/io.vidocq.cassini.client=io.vidocq.champollion.jsonb</argLine>
+                            <argLine>@{argLine} --add-opens io.vidocq.jakartaee.cassini.client/io.vidocq.jakartaee.cassini.client=io.vidocq.jakartaee.champollion.jsonb</argLine>
                         </configuration>
                     </execution>
                     <!-- CASSINI-018: a client that never handles JSON must work without a JSON-B
@@ -75,7 +75,7 @@
                         <configuration>
                             <groups>without-jsonb</groups>
                             <classpathDependencyExcludes>
-                                <classpathDependencyExclude>io.vidocq.champollion:champollion-jsonb</classpathDependencyExclude>
+                                <classpathDependencyExclude>io.vidocq.jakartaee.champollion:champollion-jsonb</classpathDependencyExclude>
                             </classpathDependencyExcludes>
                         </configuration>
                     </execution>

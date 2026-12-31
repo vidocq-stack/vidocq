@@ -54,7 +54,7 @@ The access is generated in one of two ways:
 
 | Java Modules
 | The package stays closed. The module `provides` its `_NoetherJpaAccess` (the processor prints the line)
-| The package must be open to Noether: `opens com.acme.shop.model to io.vidocq.noether.jpa.core;`
+| The package must be open to Noether: `opens com.acme.shop.model to io.vidocq.jakartaee.noether.jpa.core;`
 
 | Ahead of time
 | Nothing is defined at run time. A Leyden AOT cache works; the project's AOT smoke test runs this way
@@ -128,7 +128,7 @@ queries are sent as written.
 
 | `noether-jpa-dialect-h2`, `noether-jpa-dialect-postgresql`
 | Render the tree for one database. Found through `ServiceLoader`, picked from the JDBC metadata of the database,
-  or named with `io.vidocq.noether.jpa.dialect`.
+  or named with `io.vidocq.jakartaee.noether.jpa.dialect`.
 |===
 
 Noether writes names as the mapping gives them: it does not quote reserved words. Quote them in the mapping, or use

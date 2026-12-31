@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.heisenberg</groupId>
+        <groupId>io.vidocq.microprofile.heisenberg</groupId>
         <artifactId>heisenberg-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -33,7 +33,7 @@
              heisenberg-core does — using the raw microprofile-*-api jars here would split-package
              against those wrappers on the module path. -->
         <dependency>
-            <groupId>io.vidocq.heisenberg</groupId>
+            <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-cdi-vauban</artifactId>
         </dependency>
         <dependency>
@@ -54,23 +54,23 @@
         </dependency>
         <!--
             Vauban container as a REAL (compile) dependency: this vehicle boots a container, and the
-            build-time FaultToleranceService$$Intercepted references io.vidocq.vauban.core.interceptor.*.
+            build-time FaultToleranceService$$Intercepted references io.vidocq.jakartaee.vauban.core.interceptor.*.
             Legitimate for a Java Modules proof vehicle (unlike the production wrappers).
         -->
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
             <version>${vauban.version}</version>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-classloader-spi</artifactId>
             <version>${vauban.version}</version>
             <scope>runtime</scope>
         </dependency>
         <!-- MP Config implementation (Ravel) so ConfigResolver resolves at runtime on the module path. -->
         <dependency>
-            <groupId>io.vidocq.ravel</groupId>
+            <groupId>io.vidocq.microprofile.ravel</groupId>
             <artifactId>ravel-core</artifactId>
             <version>${ravel.version}</version>
             <scope>runtime</scope>
@@ -99,19 +99,19 @@
                     -->
                     <annotationProcessorPaths>
                         <path>
-                            <groupId>io.vidocq.vauban</groupId>
+                            <groupId>io.vidocq.jakartaee.vauban</groupId>
                             <artifactId>vauban-processor</artifactId>
                             <version>${vauban.version}</version>
                         </path>
                         <path>
-                            <groupId>io.vidocq.heisenberg</groupId>
+                            <groupId>io.vidocq.microprofile.heisenberg</groupId>
                             <artifactId>heisenberg-cdi-vauban</artifactId>
                             <version>${project.version}</version>
                         </path>
                         <!-- The $$HeisenbergPolicies companions, provided below: on the strict module path the
                              runtime reads the annotations from them, without reflection (vidocq-workspace#38). -->
                         <path>
-                            <groupId>io.vidocq.heisenberg</groupId>
+                            <groupId>io.vidocq.microprofile.heisenberg</groupId>
                             <artifactId>heisenberg-processor</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -141,21 +141,21 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.vauban</groupId>
+                        <groupId>io.vidocq.jakartaee.vauban</groupId>
                         <artifactId>vauban-processor</artifactId>
                         <version>${vauban.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.heisenberg</groupId>
+                        <groupId>io.vidocq.microprofile.heisenberg</groupId>
                         <artifactId>heisenberg-cdi-vauban</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                     <dependency>
-                        <groupId>io.vidocq.heisenberg</groupId>
+                        <groupId>io.vidocq.microprofile.heisenberg</groupId>
                         <artifactId>heisenberg-processor</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>

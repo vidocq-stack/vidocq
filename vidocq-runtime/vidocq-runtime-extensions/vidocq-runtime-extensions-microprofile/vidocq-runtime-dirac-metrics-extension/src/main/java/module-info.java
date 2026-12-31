@@ -30,7 +30,7 @@
  *
  * <p>The integration is 100% based on standard SPIs:</p>
  * <ul>
- *   <li>CDI 4.1 BuildCompatibleExtension of {@code io.vidocq.dirac.cdi.vauban}
+ *   <li>CDI 4.1 BuildCompatibleExtension of {@code io.vidocq.microprofile.dirac.cdi.vauban}
  *       — discover {@code @Counted/@Timed/@Gauge} and produce the
  *       {@code @ApplicationScoped MetricRegistry} beans (APPLICATION/BASE/VENDOR);</li>
  *   <li>JAX-RS scanning of {@code @Path} beans by
@@ -49,13 +49,13 @@ module io.vidocq.runtime.extensions.microprofile.dirac {
 
     // Dirac modules — transitively re-exposed so consuming apps can use @Counted/@Timed/@Gauge
     // and inject MetricRegistry without manually declaring requires on Dirac.
-    requires transitive io.vidocq.dirac.api;
-    requires transitive io.vidocq.dirac.core;
-    requires transitive io.vidocq.dirac.cdi.vauban;
-    requires transitive io.vidocq.dirac.rest;
+    requires transitive io.vidocq.microprofile.dirac.api;
+    requires transitive io.vidocq.microprofile.dirac.core;
+    requires transitive io.vidocq.microprofile.dirac.cdi.vauban;
+    requires transitive io.vidocq.microprofile.dirac.rest;
 
     // Cassini REST extension: it scans the dirac JAX-RS resource (@Path("/metrics")).
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.runtime.extensions.jakartaee.cassini;
 
     requires jakarta.cdi;
     requires jakarta.ws.rs;

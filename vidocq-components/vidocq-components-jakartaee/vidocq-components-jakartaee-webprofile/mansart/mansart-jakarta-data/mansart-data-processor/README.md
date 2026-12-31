@@ -22,7 +22,7 @@ The APT remains useful for:
 
 ```xml
 <dependency>
-    <groupId>io.vidocq.mansart</groupId>
+    <groupId>io.vidocq.jakartaee.mansart</groupId>
     <artifactId>mansart-data-processor</artifactId>
     <version>1.0.0-SNAPSHOT</version>
     <scope>provided</scope>
@@ -38,7 +38,7 @@ The APT remains useful for:
                 <release>25</release>
                 <annotationProcessorPaths>
                     <path>
-                        <groupId>io.vidocq.mansart</groupId>
+                        <groupId>io.vidocq.jakartaee.mansart</groupId>
                         <artifactId>mansart-data-processor</artifactId>
                         <version>1.0.0-SNAPSHOT</version>
                     </path>
@@ -73,12 +73,12 @@ Errors emitted by the processor:
 ## Java module
 
 ```java
-module io.vidocq.mansart.data.processor {
+module io.vidocq.jakartaee.mansart.data.processor {
     requires java.compiler;
-    requires io.vidocq.mansart.data.api;
-    requires io.vidocq.mansart.data.dialect.spi;
+    requires io.vidocq.jakartaee.mansart.data.api;
+    requires io.vidocq.jakartaee.mansart.data.dialect.spi;
 
     provides javax.annotation.processing.Processor
-        with io.vidocq.mansart.data.processor.MansartProcessor;
+        with io.vidocq.jakartaee.mansart.data.processor.MansartProcessor;
 }
 ```

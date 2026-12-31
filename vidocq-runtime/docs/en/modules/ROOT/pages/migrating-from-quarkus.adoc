@@ -786,7 +786,7 @@ public class ShopBuildExtension implements BuildCompatibleExtension {
 It is registered by the file `META-INF/services/jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension`.
 Such an extension works at build, and only there: it computes from the classes of the deployment alone (no
 configuration value, no environment variable, no outside file), it adds annotations and never removes them, it
-carries its data in parameters (`withParam`) and not in fields, and it lists in `@io.vidocq.vauban.api.ClientProxies`
+carries its data in parameters (`withParam`) and not in fields, and it lists in `@io.vidocq.jakartaee.vauban.api.ClientProxies`
 every public interface it registers as a synthetic bean of a normal scope, so that the container does not build a
 `java.lang.reflect.Proxy` at each start.
 
@@ -1821,7 +1821,7 @@ After (what `vidocq create` writes, trimmed to one extension):
         <artifactId>vidocq-runtime-core</artifactId>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
         <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
     </dependency>
     <dependency>
@@ -1887,10 +1887,10 @@ Vidocq extension, <<extensions-authoring>>):
 ----
 module com.acme.shop {
     requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
-    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions; // vidocq:transactions-mansart
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool; // vidocq:pool-mansart
-    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data; // vidocq:data-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.transactions; // vidocq:transactions-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.pool; // vidocq:pool-mansart
+    requires io.vidocq.runtime.extensions.jakartaee.mansart.data; // vidocq:data-mansart
     requires io.vidocq.runtime.extensions.microprofile.knock; // vidocq:health-knock
     requires io.vidocq.runtime.extensions.microprofile.dirac; // vidocq:metrics-dirac
     requires io.vidocq.runtime.extensions.microprofile.heisenberg; // vidocq:fault-tolerance-heisenberg

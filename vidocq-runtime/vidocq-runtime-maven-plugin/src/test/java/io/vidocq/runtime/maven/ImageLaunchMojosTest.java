@@ -104,12 +104,12 @@ class ImageLaunchMojosTest {
         var log = new Infos();
         VidocqJlinkMojo mojo = jlink("acme.app", null, log);
 
-        ImageLaunch launch = mojo.bakedLaunch("acme.app,aura.theme,flow.push,io.vidocq.foy.core,java.base,java.sql");
+        ImageLaunch launch = mojo.bakedLaunch("acme.app,aura.theme,flow.push,io.vidocq.jakartaee.foy.core,java.base,java.sql");
 
-        assertEquals(List.of("--add-modules=acme.app,aura.theme,flow.push,io.vidocq.foy.core,java.sql", NO_LAYER, POOL,
+        assertEquals(List.of("--add-modules=acme.app,aura.theme,flow.push,io.vidocq.jakartaee.foy.core,java.sql", NO_LAYER, POOL,
                 "-Dvidocq.app.module=acme.app"), launch.vmOptions());
         assertTrue(log.lines.contains("Vidocq jlink — main: " + RUNTIME_MAIN
-                + " --add-modules=acme.app,aura.theme,flow.push,io.vidocq.foy.core,java.sql " + NO_LAYER_OPTIONS
+                + " --add-modules=acme.app,aura.theme,flow.push,io.vidocq.jakartaee.foy.core,java.sql " + NO_LAYER_OPTIONS
                 + " -Dvidocq.app.module=acme.app"), log.lines.toString());
         assertEquals(List.of(), log.warnings);
     }
@@ -373,11 +373,11 @@ class ImageLaunchMojosTest {
         var log = new Infos();
         VidocqJpackageMojo mojo = jpackage("acme.app", log);
         Files.writeString(dir.resolve("image").resolve("release"),
-                "MODULES=\"java.base flow.push io.vidocq.foy.core acme.app\"\n");
+                "MODULES=\"java.base flow.push io.vidocq.jakartaee.foy.core acme.app\"\n");
 
         ImageLaunch launch = mojo.launchOf();
 
-        assertEquals(List.of("--add-modules=acme.app,flow.push,io.vidocq.foy.core", NO_LAYER, POOL,
+        assertEquals(List.of("--add-modules=acme.app,flow.push,io.vidocq.jakartaee.foy.core", NO_LAYER, POOL,
                 "-Dvidocq.app.module=acme.app"), launch.vmOptions());
         assertTrue(VidocqJpackageMojo.entryArgs(launch).containsAll(List.of("--java-options", NO_LAYER)),
                 VidocqJpackageMojo.entryArgs(launch).toString());

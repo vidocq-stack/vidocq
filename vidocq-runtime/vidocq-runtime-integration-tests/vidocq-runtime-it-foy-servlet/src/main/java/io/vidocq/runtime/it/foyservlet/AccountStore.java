@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.it.foyservlet;
 
-import io.vidocq.foy.spi.security.Identity;
-import io.vidocq.foy.spi.security.IdentityStore;
+import io.vidocq.jakartaee.foy.spi.security.Identity;
+import io.vidocq.jakartaee.foy.spi.security.IdentityStore;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import java.nio.charset.StandardCharsets;

@@ -43,8 +43,8 @@ Heisenberg established that **uncertainty is intrinsic, not a flaw of the instru
 | Implemented spec | MicroProfile Fault Tolerance 4.1
 | Repository | {repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/heisenberg
 | Java | 25 (LTS)
-| Java modules | `io.vidocq.heisenberg.api`, `io.vidocq.heisenberg.core`, `io.vidocq.heisenberg.cdi.vauban`, `io.vidocq.heisenberg.processor`, and the repackaged spec API `microprofile.fault.tolerance.api` (`heisenberg-mp-ft-api`)
-| Public packages | `io.vidocq.heisenberg.api` (stable SPI: `FtMetricsRecorder`, `FaultToleranceException`) and `io.vidocq.heisenberg.spi.gen` (the types of the generated companions). The CDI module exports `io.vidocq.heisenberg.cdi.internal` so the container can invoke the interceptor without `opens` — internal by contract, not application API.
+| Java modules | `io.vidocq.microprofile.heisenberg.api`, `io.vidocq.microprofile.heisenberg.core`, `io.vidocq.microprofile.heisenberg.cdi.vauban`, `io.vidocq.microprofile.heisenberg.processor`, and the repackaged spec API `microprofile.fault.tolerance.api` (`heisenberg-mp-ft-api`)
+| Public packages | `io.vidocq.microprofile.heisenberg.api` (stable SPI: `FtMetricsRecorder`, `FaultToleranceException`) and `io.vidocq.microprofile.heisenberg.spi.gen` (the types of the generated companions). The CDI module exports `io.vidocq.microprofile.heisenberg.cdi.internal` so the container can invoke the interceptor without `opens` — internal by contract, not application API.
 | Runtime dependencies | `microprofile-fault-tolerance-api` 4.1, `jakarta.enterprise.cdi-api` 4.1 (provided), `jakarta.interceptor-api` 2.2 (provided), `ravel-mp-config-api` (MicroProfile Config 3.1), `opentelemetry-api` 1.39 (`requires static`)
 | jlink-ready | ✅ — every sub-module has its `module-info.java`, no `Automatic-Module-Name` fallback in production.
 | MP FT 4.1 TCK | ✅ 463 / 463 — see xref:tck.adoc[detailed status]

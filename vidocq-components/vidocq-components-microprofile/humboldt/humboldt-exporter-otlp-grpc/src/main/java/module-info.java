@@ -31,10 +31,10 @@
  *   <li>retry with bounded exponential backoff of the statuses OTLP calls retryable</li>
  * </ul>
  */
-module io.vidocq.humboldt.exporter.otlp.grpc {
+module io.vidocq.microprofile.humboldt.exporter.otlp.grpc {
 
-    requires transitive io.vidocq.humboldt.exporter.otlp.http;
-    requires io.vidocq.chappe.grpc.client;
+    requires transitive io.vidocq.microprofile.humboldt.exporter.otlp.http;
+    requires io.vidocq.transport.chappe.grpc.client;
 
-    exports io.vidocq.humboldt.exporter.otlp.grpc;
+    exports io.vidocq.microprofile.humboldt.exporter.otlp.grpc;
 }

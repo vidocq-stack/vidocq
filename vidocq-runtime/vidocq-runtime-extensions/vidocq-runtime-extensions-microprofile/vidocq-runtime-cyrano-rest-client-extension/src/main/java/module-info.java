@@ -28,9 +28,9 @@ module io.vidocq.runtime.extensions.microprofile.cyrano {
     // default (Vidocq/vidocq#925).
     requires transitive org.eclipse.microprofile.config;
 
-    requires transitive io.vidocq.cyrano.api;
-    requires transitive io.vidocq.cyrano.core;
-    requires transitive io.vidocq.cyrano.cdi.vauban;
+    requires transitive io.vidocq.microprofile.cyrano.api;
+    requires transitive io.vidocq.microprofile.cyrano.core;
+    requires transitive io.vidocq.microprofile.cyrano.cdi.vauban;
 
     requires jakarta.cdi;
 }

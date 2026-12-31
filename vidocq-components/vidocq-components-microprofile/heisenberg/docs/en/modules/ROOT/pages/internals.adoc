@@ -34,7 +34,7 @@ the fallback, unchanged.
 | The lookup a private `fallbackMethod` is resolved with
 | Vauban's generated `_VaubanComponents` of the bean's package (<<fallback-lookup>>)
 | `FallbackResolver`, through `VaubanLookupSource`
-| The core adds the read edge itself, and the bean's package must be opened to `io.vidocq.heisenberg.core`.
+| The core adds the read edge itself, and the bean's package must be opened to `io.vidocq.microprofile.heisenberg.core`.
 |===
 
 The validation of the definitions is generated too, as compile errors: see <<definition-errors>>. A class without a
@@ -57,7 +57,7 @@ is applied when the container starts (<<interceptor-priority>>).
 
 == `heisenberg-core` / `heisenberg-cdi-vauban` split
 
-`heisenberg-core` is plain Java — no CDI, no `@Inject`. It is usable outside a container, which is how the project's own JUnit 5 tests verify a `RetryEngine`'s logic without deploying an application. Its `io.vidocq.heisenberg.internal` package is exported only to the CDI module — it is not application API.
+`heisenberg-core` is plain Java — no CDI, no `@Inject`. It is usable outside a container, which is how the project's own JUnit 5 tests verify a `RetryEngine`'s logic without deploying an application. Its `io.vidocq.microprofile.heisenberg.internal` package is exported only to the CDI module — it is not application API.
 
 `heisenberg-cdi-vauban` is the integration layer: a single CDI `@Interceptor` (`FaultToleranceInterceptor`) orchestrates the engines, a Build Compatible Extension (`HeisenbergExtension`) binds it to the guarded classes when the application builds (<<generated-code>>), a second one (`InterceptorPriorityExtension`) gives it the configured priority, two `@ApplicationScoped` beans (`StateRegistryBean`, `BulkheadStateRegistryBean`) maintain the shared state.
 
@@ -176,7 +176,7 @@ This discipline guarantees that virtual threads are never _pinned_ to their carr
 
 == Vauban BCE: `HeisenbergExtension`
 
-Startup orchestration is carried by two CDI 4.1 Build Compatible Extensions of `io.vidocq.heisenberg.cdi.internal`, `HeisenbergExtension` and `InterceptorPriorityExtension`. They use only the `@Enhancement` phase — one hook each:
+Startup orchestration is carried by two CDI 4.1 Build Compatible Extensions of `io.vidocq.microprofile.heisenberg.cdi.internal`, `HeisenbergExtension` and `InterceptorPriorityExtension`. They use only the `@Enhancement` phase — one hook each:
 
 [source,java]
 ----
@@ -248,11 +248,11 @@ instantiated, and a fallback method's lookup rights in a named application modul
 [#compile-time-policies]
 == Annotations read at compile time
 
-`heisenberg-processor` is an annotation processor. For each class whose methods carry Fault Tolerance annotations, directly or through a class of their hierarchy, it generates a `<Bean>$$HeisenbergPolicies` companion: an implementation of `io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion` that holds the annotations as constant `Literals`, defaults filled in. The resolution rule is the runtime's: each annotation comes from the method's nearest declaration in the class hierarchy, else from the nearest class that carries it. The processor is checked against `AnnotationReader` as an oracle (`FaultTolerancePoliciesProcessorOracleTest`).
+`heisenberg-processor` is an annotation processor. For each class whose methods carry Fault Tolerance annotations, directly or through a class of their hierarchy, it generates a `<Bean>$$HeisenbergPolicies` companion: an implementation of `io.vidocq.microprofile.heisenberg.spi.gen.FaultToleranceCompanion` that holds the annotations as constant `Literals`, defaults filled in. The resolution rule is the runtime's: each annotation comes from the method's nearest declaration in the class hierarchy, else from the nearest class that carries it. The processor is checked against `AnnotationReader` as an oracle (`FaultTolerancePoliciesProcessorOracleTest`).
 
 At run time, `AnnotationReader` asks the companion first. It is found once per bean class: through `ServiceLoader` in the bean's module layer, then through its class loaders, then by its name. With a companion there is no reflection on the annotations, which matters for ahead-of-time compilation. MicroProfile Config overrides still apply at run time.
 
-* *On a plain module path*, the application declares `provides io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion with ...$$HeisenbergPolicies`, as `heisenberg-cdi-vauban-module-it` does.
+* *On a plain module path*, the application declares `provides io.vidocq.microprofile.heisenberg.spi.gen.FaultToleranceCompanion with ...$$HeisenbergPolicies`, as `heisenberg-cdi-vauban-module-it` does.
 * *On the Vidocq runtime*, the application layer turns the processor's `META-INF/services` file into `provides` by itself.
 
 A class compiled without the processor, such as the TCK's classes, is read by reflection as before. Its first read logs one warning per class (`HEISENBERG — Fault Tolerance annotations of ... read by reflection`).
@@ -262,19 +262,19 @@ The processor skips, with a compiler note, the classes a companion cannot name: 
 [#fallback-lookup]
 == How a fallback method is reached
 
-`FallbackResolver` turns a `fallbackMethod` into a `MethodHandle` with `MethodHandles.privateLookupIn(owner, lookup)`. On a strict module path, a private lookup taken from `io.vidocq.heisenberg.core` needs two things the application does not give: a read edge from the core to the application module, and the bean's package opened to the core. The official TCK runs on the class path, where both always hold, so it never saw that a bean with a `fallbackMethod` in a module that opens nothing failed deployment with `Invalid fallbackMethod` (BUG-003, heisenberg#22).
+`FallbackResolver` turns a `fallbackMethod` into a `MethodHandle` with `MethodHandles.privateLookupIn(owner, lookup)`. On a strict module path, a private lookup taken from `io.vidocq.microprofile.heisenberg.core` needs two things the application does not give: a read edge from the core to the application module, and the bean's package opened to the core. The official TCK runs on the class path, where both always hold, so it never saw that a bean with a `fallbackMethod` in a module that opens nothing failed deployment with `Invalid fallbackMethod` (BUG-003, heisenberg#22).
 
 `heisenberg-core` stays container-agnostic. `FallbackResolver` asks a hook, `FallbackResolver.LookupSource`, for a lookup on the bean class, and resolves in this order:
 
-. **A lookup from the container.** `heisenberg-cdi-vauban` installs the hook (`VaubanLookupSource`) with Vauban's xref:vauban::internals.adoc#module-lookups[`ModuleLookups`]: its lookup is supplied by the generated `_VaubanComponents` of the bean's package — written by the annotation processor for the application, or by the Vauban Maven plugin for a scanned dependency. That lookup lives in the bean's own module, so the private lookup derived from it needs no read edge and no `opens`. `io.vidocq.vauban.core` exports `ModuleLookups` to the trusted extension modules only, and `heisenberg-cdi-vauban` reaches it through `requires static io.vidocq.vauban.core` (Maven scope `provided`): under another container the hook answers nothing.
-. **No lookup** — no Vauban provider for that package (for instance an archive compiled by an older processor), another container, or the engines used without a container. The core adds the read edge to the bean's module itself (`Module.addReads`), so an `opens <pkg> to io.vidocq.heisenberg.core` in the application is the only thing left to declare.
+. **A lookup from the container.** `heisenberg-cdi-vauban` installs the hook (`VaubanLookupSource`) with Vauban's xref:vauban::internals.adoc#module-lookups[`ModuleLookups`]: its lookup is supplied by the generated `_VaubanComponents` of the bean's package — written by the annotation processor for the application, or by the Vauban Maven plugin for a scanned dependency. That lookup lives in the bean's own module, so the private lookup derived from it needs no read edge and no `opens`. `io.vidocq.jakartaee.vauban.core` exports `ModuleLookups` to the trusted extension modules only, and `heisenberg-cdi-vauban` reaches it through `requires static io.vidocq.jakartaee.vauban.core` (Maven scope `provided`): under another container the hook answers nothing.
+. **No lookup** — no Vauban provider for that package (for instance an archive compiled by an older processor), another container, or the engines used without a container. The core adds the read edge to the bean's module itself (`Module.addReads`), so an `opens <pkg> to io.vidocq.microprofile.heisenberg.core` in the application is the only thing left to declare.
 
 Either way, no `setAccessible(true)` and no `--add-reads` on the command line. `heisenberg-cdi-vauban-module-it` (`FallbackMethodModulePathTest`) covers private and package-private fallback methods on the module path with an application that opens nothing; the `heisenberg-cdi-vauban` unit tests, which call the interceptor without a container, keep the `opens`-only path covered.
 
 [#observability]
 == Optional observability
 
-The `io.vidocq.heisenberg.api.FtMetricsRecorder` SPI is implemented in parallel by two recorders:
+The `io.vidocq.microprofile.heisenberg.api.FtMetricsRecorder` SPI is implemented in parallel by two recorders:
 
 [cols="2,3"]
 |===
@@ -289,13 +289,13 @@ The `io.vidocq.heisenberg.api.FtMetricsRecorder` SPI is implemented in parallel 
 
 The `FaultToleranceInterceptor` injects `@Any Instance<FtMetricsRecorder>`. If several recorders are present, `MetricsRecorderResolver.resolve()` wraps them in a `CompositeFtMetricsRecorder` (fan-out) — this avoids `AmbiguousResolutionException` and publishes MP Metrics and OTel simultaneously.
 
-Both recorders are always deployed, and neither bean class refers to a type of its API: each forwards to a delegate (`DiracFtMetrics`, `OtelFtMetrics`, not beans) that it creates in `@PostConstruct` only when the API can be loaded and read from `io.vidocq.heisenberg.cdi.vauban`. A container inspects the fields and methods of every bean class it discovers, and a class that refers to a missing type fails to link: Weld drops it with `WELD-000119`, Vauban stops the start (BUG-005). Keeping the API types out of the beans makes an application with Fault Tolerance alone start on any container.
+Both recorders are always deployed, and neither bean class refers to a type of its API: each forwards to a delegate (`DiracFtMetrics`, `OtelFtMetrics`, not beans) that it creates in `@PostConstruct` only when the API can be loaded and read from `io.vidocq.microprofile.heisenberg.cdi.vauban`. A container inspects the fields and methods of every bean class it discovers, and a class that refers to a missing type fails to link: Weld drops it with `WELD-000119`, Vauban stops the start (BUG-005). Keeping the API types out of the beans makes an application with Fault Tolerance alone start on any container.
 
 If no recorder is active (OpenTelemetry absent, MicroProfile Metrics absent), `MetricsRecorderResolver` leaves the inactive recorders out and the `FtMetricsRecorder.NOOP` constant is used — invocation cost is negligible. `MetricsRecordersWithoutObservabilityTest` (`heisenberg-cdi-vauban-module-it`) deploys both recorders on a module path that has neither API. The `run-tck-no-observability.sh` script validates this no-observability path.
 
 == Records and exhaustive switches
 
-The internal model leans on records and enums rather than a sealed result hierarchy. Policy configurations are immutable records — `RetryConfig`, `TimeoutConfig`, `CircuitBreakerConfig`, `BulkheadConfig`, `FallbackConfig` — that validate their bounds in compact constructors. State is enum-driven: `CircuitBreakerState` (CLOSED/OPEN/HALF_OPEN) and the `FtMetricsRecorder` enums (`RetryResult`, `CBCallResult`, `CBState`) feed exhaustive `switch` expressions in `PolicyComposer` and the recorders — the MP FT 4.1 spec is frozen, so static exhaustivity is appropriate. The records and `CircuitBreakerState` live in the qualified-export `io.vidocq.heisenberg.internal` package (the recorder enums are nested in the public `FtMetricsRecorder`); the application-facing API remains the spec annotations plus the small `io.vidocq.heisenberg.api` SPI.
+The internal model leans on records and enums rather than a sealed result hierarchy. Policy configurations are immutable records — `RetryConfig`, `TimeoutConfig`, `CircuitBreakerConfig`, `BulkheadConfig`, `FallbackConfig` — that validate their bounds in compact constructors. State is enum-driven: `CircuitBreakerState` (CLOSED/OPEN/HALF_OPEN) and the `FtMetricsRecorder` enums (`RetryResult`, `CBCallResult`, `CBState`) feed exhaustive `switch` expressions in `PolicyComposer` and the recorders — the MP FT 4.1 spec is frozen, so static exhaustivity is appropriate. The records and `CircuitBreakerState` live in the qualified-export `io.vidocq.microprofile.heisenberg.internal` package (the recorder enums are nested in the public `FtMetricsRecorder`); the application-facing API remains the spec annotations plus the small `io.vidocq.microprofile.heisenberg.api` SPI.
 
 == Going further
 

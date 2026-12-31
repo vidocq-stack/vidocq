@@ -13,7 +13,7 @@
     <artifactId>vidocq-runtime-knock-health-example</artifactId>
     <name>Vidocq :: Examples :: Health (Knock)</name>
     <description>MicroProfile Health example — proves that knock-jaxrs works on the strict
-        module path WITHOUT `opens … to io.vidocq.vauban.core`: KnockHealthResource is
+        module path WITHOUT `opens … to io.vidocq.jakartaee.vauban.core`: KnockHealthResource is
         instantiated and field-injected in-module by a generated _VaubanComponents provider.
         A 200 on GET /api/health proves the @Inject HealthCheckRegistry field was written
         with zero reflection / zero opens.</description>
@@ -35,7 +35,7 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
             <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
         </dependency>
         <!-- Health: pulls knock (api/core/cdi-vauban/jaxrs) transitively. -->
@@ -45,11 +45,11 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.chappe</groupId>
+            <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-core</artifactId>
         </dependency>
 
@@ -65,7 +65,7 @@
         </dependency>
 
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-indexer</artifactId>
         </dependency>
     </dependencies>
@@ -78,7 +78,7 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
-                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                             <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                             <version>${project.version}</version>
                         </path>
@@ -92,7 +92,7 @@
                 <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
                 <dependencies>
                     <dependency>
-                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee</groupId>
                         <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
                         <version>${project.version}</version>
                         <type>pom</type>
@@ -125,7 +125,7 @@
                  `provides ResourceAdapter/RouteProvider`). The jlink staging then prefers this
                  sealed copy, so the deployed JAX-RS wrapper needs no exports/opens. -->
             <plugin>
-                <groupId>io.vidocq.cassini</groupId>
+                <groupId>io.vidocq.jakartaee.cassini</groupId>
                 <artifactId>cassini-maven-plugin</artifactId>
                 <version>${cassini.version}</version>
                 <executions>
@@ -141,7 +141,7 @@
                                  modules (e.g. cassini-cdi-vauban, which carries a BCE that vauban.core
                                  must read) must keep their exports. -->
                             <includeArtifacts>
-                                <includeArtifact>io.vidocq.knock:knock-jaxrs</includeArtifact>
+                                <includeArtifact>io.vidocq.microprofile.knock:knock-jaxrs</includeArtifact>
                             </includeArtifacts>
                         </configuration>
                     </execution>

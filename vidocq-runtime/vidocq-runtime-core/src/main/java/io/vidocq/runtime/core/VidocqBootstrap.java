@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.core;
 
-import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
+import io.vidocq.jakartaee.vauban.core.container.VaubanContainerBuilder;
 import io.vidocq.runtime.core.banner.BuildInfo;
 import io.vidocq.runtime.core.banner.LaunchModeResolver;
 import io.vidocq.runtime.core.banner.StartupBanner;
@@ -448,7 +448,7 @@ public final class VidocqBootstrap {
         // before the weaving agent is attached can no longer gain its (ProxyLink)
         // constructor. Vauban's container builder re-runs this as a no-op backstop.
         recorder.begin("weaving");
-        var weaving = io.vidocq.vauban.core.weaving.LoadTimeWeaving.prepare(
+        var weaving = io.vidocq.jakartaee.vauban.core.weaving.LoadTimeWeaving.prepare(
                 Thread.currentThread().getContextClassLoader());
         if (weaving.failure() != null) {
             recorder.anomaly(StartupAnomalies.WEAVING_FAILED, weaving.failure());

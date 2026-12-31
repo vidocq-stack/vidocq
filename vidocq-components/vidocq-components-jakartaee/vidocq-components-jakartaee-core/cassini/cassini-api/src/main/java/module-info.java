@@ -17,16 +17,16 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-module io.vidocq.cassini.api {
+module io.vidocq.jakartaee.cassini.api {
     requires transitive jakarta.ws.rs;
     requires static jakarta.annotation;
 
-    exports io.vidocq.cassini.spi.http;
-    exports io.vidocq.cassini.spi.resource;
-    exports io.vidocq.cassini.spi.bean;
-    exports io.vidocq.cassini.spi.gen;
-    exports io.vidocq.cassini.spi.security;
+    exports io.vidocq.jakartaee.cassini.spi.http;
+    exports io.vidocq.jakartaee.cassini.spi.resource;
+    exports io.vidocq.jakartaee.cassini.spi.bean;
+    exports io.vidocq.jakartaee.cassini.spi.gen;
+    exports io.vidocq.jakartaee.cassini.spi.security;
 
-    uses io.vidocq.cassini.spi.http.CassiniStack.BuilderFactory;
-    uses io.vidocq.cassini.spi.bean.BeanProvider.Factory;
+    uses io.vidocq.jakartaee.cassini.spi.http.CassiniStack.BuilderFactory;
+    uses io.vidocq.jakartaee.cassini.spi.bean.BeanProvider.Factory;
 }

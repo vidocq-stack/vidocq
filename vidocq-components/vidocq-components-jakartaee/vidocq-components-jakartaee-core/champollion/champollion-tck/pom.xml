@@ -22,7 +22,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>io.vidocq.champollion</groupId>
+        <groupId>io.vidocq.jakartaee.champollion</groupId>
         <artifactId>champollion-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
     </parent>
@@ -69,11 +69,11 @@
             (BUG-20261117-03).
         -->
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonp</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.champollion</groupId>
+            <groupId>io.vidocq.jakartaee.champollion</groupId>
             <artifactId>champollion-jsonb</artifactId>
         </dependency>
 
@@ -232,8 +232,8 @@
                                 jsonProviderTest* tests fail with "Current provider is not my provider".
                             -->
                             <classpathDependencyExcludes>
-                                <classpathDependencyExclude>io.vidocq.champollion:champollion-jsonp</classpathDependencyExclude>
-                                <classpathDependencyExclude>io.vidocq.champollion:champollion-jsonb</classpathDependencyExclude>
+                                <classpathDependencyExclude>io.vidocq.jakartaee.champollion:champollion-jsonp</classpathDependencyExclude>
+                                <classpathDependencyExclude>io.vidocq.jakartaee.champollion:champollion-jsonb</classpathDependencyExclude>
                             </classpathDependencyExcludes>
                         </configuration>
                     </plugin>
@@ -269,7 +269,7 @@
                     (see JSON-B spec §5).
                 -->
                 <dependency>
-                    <groupId>io.vidocq.vauban</groupId>
+                    <groupId>io.vidocq.jakartaee.vauban</groupId>
                     <artifactId>vauban-core</artifactId>
                     <version>${vauban.version}</version>
                     <scope>test</scope>

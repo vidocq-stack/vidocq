@@ -143,9 +143,9 @@ Ibarra + Peano and, optionally, puts `bodoni-ibarra` on the precompilation path.
 
 | Module (artefact) | Java module | Kind | Requires | Exports |
 |---|---|---|---|---|
-| `bodoni-core` | `io.vidocq.bodoni.core` | runtime | `transitive jakarta.servlet.jsp.jstl` (brings `jakarta.servlet.jsp`, `jakarta.servlet`, `jakarta.el`, `java.sql`, `java.desktop` → `java.xml`); `transitive java.xml` (B3); `transitive java.sql` (B4: pages hand `javax.sql.DataSource` objects to the actions and read `java.sql` values from `Result` rows); `java.naming` (B4, not transitive: only `internal.DataSources` uses it); `java.net.http` (`c:import`, B1); `uses java.sql.Driver` (B4: the JDBC driver of a JDBC parameter string is found through the `ServiceLoader` of the context class loader) | the tag-handler packages `tags.core`, `tags.fmt`, `tags.xml`, `tags.sql` and the `functions` package (unqualified: generated pages and other containers instantiate handlers); `…core.internal.*` not exported |
-| `bodoni-peano` | `io.vidocq.bodoni.peano` | runtime, optional engine adapter | `jakarta.servlet.jsp.jstl`, `io.vidocq.peano.api` | nothing — `provides` Peano's `AccessorProvider` SPI (`LoopTagStatus` table, B1; `Result` table, B4; `LocalizationContext` table, BOD-007) |
-| `bodoni-ibarra` (planned) | `io.vidocq.bodoni.ibarra` | build only | `io.vidocq.bodoni.core`, Ibarra's compiler-side SPI module | nothing — `provides` the `TagInliner` SPI |
+| `bodoni-core` | `io.vidocq.jakartaee.bodoni.core` | runtime | `transitive jakarta.servlet.jsp.jstl` (brings `jakarta.servlet.jsp`, `jakarta.servlet`, `jakarta.el`, `java.sql`, `java.desktop` → `java.xml`); `transitive java.xml` (B3); `transitive java.sql` (B4: pages hand `javax.sql.DataSource` objects to the actions and read `java.sql` values from `Result` rows); `java.naming` (B4, not transitive: only `internal.DataSources` uses it); `java.net.http` (`c:import`, B1); `uses java.sql.Driver` (B4: the JDBC driver of a JDBC parameter string is found through the `ServiceLoader` of the context class loader) | the tag-handler packages `tags.core`, `tags.fmt`, `tags.xml`, `tags.sql` and the `functions` package (unqualified: generated pages and other containers instantiate handlers); `…core.internal.*` not exported |
+| `bodoni-peano` | `io.vidocq.jakartaee.bodoni.peano` | runtime, optional engine adapter | `jakarta.servlet.jsp.jstl`, `io.vidocq.jakartaee.peano.api` | nothing — `provides` Peano's `AccessorProvider` SPI (`LoopTagStatus` table, B1; `Result` table, B4; `LocalizationContext` table, BOD-007) |
+| `bodoni-ibarra` (planned) | `io.vidocq.jakartaee.bodoni.ibarra` | build only | `io.vidocq.jakartaee.bodoni.core`, Ibarra's compiler-side SPI module | nothing — `provides` the `TagInliner` SPI |
 | `bodoni-tck` (B5) | — (class path: Arquillian, ShrinkWrap and the TCK clients are not Java modules; the deployments stay modular) | test, `-Ptck`, not published | `ibarra-arquillian` (brings Ibarra, Foy, Peano, Chappe), H2, `jakarta.tck:tags-tck:11.0.3` (`tck-official`), all test scope | — |
 | `bodoni-it-openliberty` | — (WAR) | test | `bodoni-core` | — |
 
@@ -308,7 +308,7 @@ As built in B5 (decisions and rulings in "Decisions recorded in B5"; implementat
   ShrinkWrap and the TCK clients are not Java modules, so Surefire runs on the class path
   (`useModulePath` `false`), as in `ibarra-tck`. No parallel JUnit execution: the adapter keeps
   its deployments in one unsynchronised map.
-- **Adapter**: the published `io.vidocq.ibarra:ibarra-arquillian`, test scope, with the
+- **Adapter**: the published `io.vidocq.jakartaee.ibarra:ibarra-arquillian`, test scope, with the
   Arquillian BOM 1.9.4.Final imported in the module's own `dependencyManagement` and
   `arquillian-junit5-container`. It precompiles each WAR with Ibarra and runs it on modular Foy
   over Chappe in its own process (`tck.application` and `tck.host` named modules,
@@ -316,7 +316,7 @@ As built in B5 (decisions and rulings in "Decisions recorded in B5"; implementat
   versions Ibarra resolves; `bodoni-tck` declares none of them. `ibarra.version` moved to the
   root `<properties>` (used by the `it-ibarra` and `tck` profiles).
 - **Adapter properties** (`arquillian.xml`): `applicationLibraries` =
-  `io.vidocq.bodoni.core,io.vidocq.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database` (one
+  `io.vidocq.jakartaee.bodoni.core,io.vidocq.jakartaee.bodoni.peano,jakarta.servlet.jsp.jstl,com.h2database` (one
   application class loader, so the TCK's `Class.forName("org.h2.Driver")` and `DriverManager`
   see H2); `jdkModules` = `java.sql,java.naming,java.net.http,jdk.localedata` (not reached by the
   host boot layer; `jdk.localedata` is a service provider no `requires` reaches);
@@ -474,7 +474,7 @@ The Vidocq runtime extension (vidocq repository) follows B5.
    resolution"). Not a Bodoni design item.
 8. ~~**Module split**~~ — decided (maintainer, 2026-10-23): one jar. `bodoni-core` holds
    all five libraries, like the reference implementation; `sql:` lives in the exported
-   package `io.vidocq.bodoni.core.tags.sql`. The API module already reads `java.sql` and
+   package `io.vidocq.jakartaee.bodoni.core.tags.sql`. The API module already reads `java.sql` and
    `java.xml`, so separate `bodoni-sql` / `bodoni-xml` artefacts would not have shrunk the
    module graph.
 9. **`TagInliner` SPI shape** — owned by Ibarra; to be designed there (cross-repo item).
@@ -486,8 +486,8 @@ The Vidocq runtime extension (vidocq repository) follows B5.
   client is created lazily, runs on virtual threads and has a 10 second connect timeout
   and a 30 second request timeout; `URLConnection` gets 10 s connect / 30 s read timeouts.
   Relative URLs go through the `RequestDispatcher`.
-- **Packages**: `io.vidocq.bodoni.core.tags.core` (handlers, exported),
-  `io.vidocq.bodoni.core.functions` (exported), `io.vidocq.bodoni.core.internal` (not exported).
+- **Packages**: `io.vidocq.jakartaee.bodoni.core.tags.core` (handlers, exported),
+  `io.vidocq.jakartaee.bodoni.core.functions` (exported), `io.vidocq.jakartaee.bodoni.core.internal` (not exported).
 
 ## Decisions recorded in B2
 
@@ -598,7 +598,7 @@ the page wrote; JDK exceptions kept in the cause chain, and the output of
 |---|---|
 | `java.xml` | `requires transitive java.xml`: Bodoni uses it directly and exported signatures expose `org.xml.sax.XMLFilter` and `javax.xml.transform.Result`; no reliance on the API module's `java.desktop` chain (open question 3) |
 | URIs | `jakarta.tags.xml` and `http://java.sun.com/jsp/jstl/xml`, same classes (`x.tld`, `x-1_2.tld`); not the 1.0 `xml` / `xml_rt` URIs (`xml_rt` added by the TCK fixes, `x-1_0-rt.tld`); ~~no `<validator>` (B1 precedent)~~ superseded 2026-10-24 by Ruling 4 of the TCK fixes (BOD-006): every `x` TLD names `XmlTagLibraryValidator` |
-| Package | `io.vidocq.bodoni.core.tags.xml`, exported |
+| Package | `io.vidocq.jakartaee.bodoni.core.tags.xml`, exported |
 | Parsing | Namespace-aware, XInclude off, error handlers that throw on errors and drop warnings (no `System.err` output); factories, builders, transformers and `XPath` objects created per use, none shared, no `Transformer` cache |
 | `select` | XPath, never EL (§2.3, §11.1.5): `rtexprvalue` false |
 | Exported types | `x:parse` `var` and `varDom`: the `org.w3c.dom.Document`; `x:set` of a node-set: an immutable `internal.NodeSet implements NodeList`; `x:forEach` `var`: the current `Node` |
@@ -625,7 +625,7 @@ Decided with the maintainer on 2026-10-23.
 
 | Topic | Decision |
 |---|---|
-| Module split (open question 8) | **One jar.** `sql:` lives in `bodoni-core`, exported package `io.vidocq.bodoni.core.tags.sql`; the shared machinery is in `io.vidocq.bodoni.core.internal` (not exported) or package-private in `tags.sql` |
+| Module split (open question 8) | **One jar.** `sql:` lives in `bodoni-core`, exported package `io.vidocq.jakartaee.bodoni.core.tags.sql`; the shared machinery is in `io.vidocq.jakartaee.bodoni.core.internal` (not exported) or package-private in `tags.sql` |
 | Data-source resolution | Spec §10.1.1 / §10.2, in the order of "`sql:` — DataSource resolution" above. Bodoni provides no naming implementation. Under Vidocq the JNDI form resolves through the runtime naming extension since [vidocq#297](https://codefloe.com/Vidocq/vidocq/issues/297) landed (open question 7); the object and JDBC-string forms work |
 | JDBC driver loading | Settled by the probe below; the JDBC-string `DataSource` is internal and unpooled |
 | Tests | H2 in memory at test scope (`bodoni-core` unit tests and `bodoni-it-ibarra`); JNDI tested with a test-only `InitialContextFactory` |

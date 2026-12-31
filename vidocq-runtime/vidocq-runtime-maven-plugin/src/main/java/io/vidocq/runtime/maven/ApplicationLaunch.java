@@ -20,7 +20,7 @@
 package io.vidocq.runtime.maven;
 
 import io.vidocq.runtime.core.LayerSplit;
-import io.vidocq.vauban.maven.modularize.ModularizedJars;
+import io.vidocq.jakartaee.vauban.maven.modularize.ModularizedJars;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;

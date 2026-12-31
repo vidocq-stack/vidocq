@@ -17,7 +17,7 @@
     <dependencies>
         <!-- Optional: a runner that wants the JSP tests puts Ibarra's compiler on its class path (WarJspPages). -->
         <dependency>
-            <groupId>io.vidocq.ibarra</groupId>
+            <groupId>io.vidocq.jakartaee.ibarra</groupId>
             <artifactId>ibarra-compiler</artifactId>
             <optional>true</optional>
         </dependency>
@@ -31,7 +31,7 @@
             <artifactId>vidocq-runtime-spi</artifactId>
         </dependency>
         <dependency>
-            <groupId>io.vidocq.vauban</groupId>
+            <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-core</artifactId>
         </dependency>
 
