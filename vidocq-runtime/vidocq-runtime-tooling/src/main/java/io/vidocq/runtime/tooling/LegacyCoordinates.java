@@ -111,7 +111,8 @@ final class LegacyCoordinates {
         if (KEYS.contains(whole)) {
             return true;
         }
-        String[] segments = DOT.split(tail);
+        // The tail matches (\.[\w$-]+)*: no empty segment but the first, so the limit keeps every one.
+        String[] segments = DOT.split(tail, -1);
         for (int i = 1; i < segments.length; i++) {
             String segment = segments[i];
             if (segment.isEmpty() || Character.isUpperCase(segment.charAt(0)) || "_$".indexOf(segment.charAt(0)) >= 0) {
