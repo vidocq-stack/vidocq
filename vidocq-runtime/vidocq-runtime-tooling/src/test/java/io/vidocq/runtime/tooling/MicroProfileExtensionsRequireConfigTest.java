@@ -119,11 +119,7 @@ class MicroProfileExtensionsRequireConfigTest {
     }
 
     private static Path module(String artifactId) throws IOException {
-        try (var modules = Files.walk(EXTENSIONS, 2)) {
-            List<Path> found = modules.filter(p -> p.getFileName().toString().equals(artifactId)).toList();
-            assertFalse(found.isEmpty(), artifactId + " is no module of " + EXTENSIONS);
-            return found.getFirst();
-        }
+        return ReactorExtensions.project(EXTENSIONS, artifactId);
     }
 
     private static List<String> csv(String value) {

@@ -448,10 +448,7 @@ class KnownExtensionsTest {
         Path extensions = Path.of("..", "vidocq-runtime-extensions");
         for (RegistryEntry e : KnownExtensions.catalog()) {
             String artifact = e.coordinate().artifactId();
-            Path found;
-            try (var walk = Files.walk(extensions, 2)) {
-                found = walk.filter(p -> p.getFileName().toString().equals(artifact)).findFirst().orElseThrow();
-            }
+            Path found = ReactorExtensions.project(extensions, artifact);
             Path moduleInfo;
             try (var walk = Files.walk(found.resolve("src/main"))) {
                 moduleInfo = walk.filter(p -> p.getFileName().toString().equals("module-info.java")).findFirst().orElseThrow();

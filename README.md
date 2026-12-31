@@ -103,6 +103,12 @@ extension, which builds only the modules a branch changes and their dependents, 
 every Maven run reads, `-pl` or not; a `-D` on the command line overrides them. In CI, a pull request and a push to `main` build
 incrementally; the whole reactor is built, tested and published every night. Official TCK runners stay behind each component's `tck` profile.
 
+A folder the repository moves stays in a checkout that built it before: git ignores what is left in it (`target/`,
+`.flattened-pom.xml`, the IDE files), and `clean` does not reach a folder that is no project any more. Delete it by
+hand. Since Vidocq/vidocq#1480, these are `vidocq-runtime/vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-core/`
+and `vidocq-runtime-extensions-jakartaee-web/`, merged into `vidocq-runtime-extensions-jakartaee/`. The tests that read
+the extensions from the disk skip such a folder (BUG-20261231-140), but an IDE may still import it.
+
 ## Documentation
 
 The documentation site is [vidocq.dev](https://vidocq.dev); each component's pages live in its `docs/en` folder.

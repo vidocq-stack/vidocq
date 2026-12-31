@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class ConfigKeysTest {
@@ -115,9 +114,8 @@ class ConfigKeysTest {
     private static List<Path> descriptionFiles() throws IOException {
         Path source = Path.of("src", "main", "resources", "META-INF", "vidocq", "config-user-keys.properties");
         List<Path> files = new ArrayList<>(List.of(Path.of("..", "vidocq-runtime-core").resolve(source)));
-        try (Stream<Path> extensions = Files.walk(Path.of("..", "vidocq-runtime-extensions"), 2)) {
-            extensions.map(module -> module.resolve(source)).filter(Files::isRegularFile).forEach(files::add);
-        }
+        ReactorExtensions.projects(Path.of("..", "vidocq-runtime-extensions")).stream()
+                .map(project -> project.resolve(source)).filter(Files::isRegularFile).forEach(files::add);
         return files;
     }
 

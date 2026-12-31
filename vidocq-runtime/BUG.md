@@ -7254,3 +7254,25 @@ where this whole bug class is invisible.
   path, without `peano-api`. Which runners hold such a repository depends on their cache, hence the runner pattern.
 - **Fix**: `invoker:install` stages `peano-processor` with its pom and dependencies (`extraArtifacts`). With the same
   scratch repository, `peano-accessors` passes, and so do the other invoker tests.
+
+## BUG-20261231-140 — The tooling tests fail in a checkout that built the extensions before #1480
+
+- **Date**: 2026-12-31
+- **Status**: FIXED on `fix/tooling-tests-skip-leftover-folders`
+- **Affected project**: vidocq-runtime-tooling (tests only)
+- **Symptom**: `mvn clean && ./fastbuild.sh --tests` fails in a checkout built before Vidocq/vidocq#1480:
+  `ExtensionCatalogTest.anExtensionWithABundleComesAlongWithIt` (`NoSuchFileException
+  ../vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-mansart-data-extension/pom.xml`)
+  and `KnownExtensionsTest.moduleNamesMatchTheReactorModuleInfos` (`NoSuchElementException`). A fresh checkout and
+  the CI pass.
+- **Minimal reproduction**: on `main` fde6810324, `mkdir -p
+  vidocq-runtime/vidocq-runtime-extensions/vidocq-runtime-extensions-jakartaee-web/vidocq-runtime-mansart-data-extension/{target/classes,src/main}`,
+  then `./mvnw -pl vidocq-runtime/vidocq-runtime-tooling test -Dtest='ExtensionCatalogTest,KnownExtensionsTest'
+  -Dsurefire.failIfNoSpecifiedTests=false`: the same two errors.
+- **Cause**: #1480 merged `vidocq-runtime-extensions-jakartaee-core/` and `-web/` into
+  `vidocq-runtime-extensions-jakartaee/`. Git moved the tracked files; the ignored ones (`target/`,
+  `.flattened-pom.xml`, IDE files) stayed in the old folders, which `clean` no longer reaches. The tests found an
+  extension by walking the disk two levels down and took the first folder of that name, the leftover one without a pom.
+- **Fix**: the tests read the extension projects through `ReactorExtensions`: a folder its group's pom lists and that
+  has a pom of its own (`ReactorExtensionsTest`). With the leftover folder in place, the tooling's 736 tests pass.
+  The monorepo README says to delete such a folder by hand.

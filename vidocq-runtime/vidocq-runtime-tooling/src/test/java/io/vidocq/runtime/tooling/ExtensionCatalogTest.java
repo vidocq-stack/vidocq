@@ -84,10 +84,9 @@ class ExtensionCatalogTest {
         for (String key : catalog.stringPropertyNames()) {
             if (key.endsWith(".codegen")) {
                 String bundle = catalog.getProperty(key);
-                try (var modules = Files.walk(EXTENSIONS, 2)) {
-                    assertTrue(modules.anyMatch(p -> p.getFileName().toString().equals(bundle)),
-                            key + " names " + bundle + ", which is no module of " + EXTENSIONS);
-                }
+                assertTrue(ReactorExtensions.projects(EXTENSIONS).stream()
+                                .anyMatch(p -> p.getFileName().toString().equals(bundle)),
+                        key + " names " + bundle + ", which is no project of " + EXTENSIONS);
             }
         }
     }
@@ -149,10 +148,7 @@ class ExtensionCatalogTest {
     }
 
     private static Path pomOf(String artifactId) throws IOException {
-        try (var modules = Files.walk(EXTENSIONS, 2)) {
-            return modules.filter(p -> p.getFileName().toString().equals(artifactId)).findFirst().orElseThrow()
-                    .resolve("pom.xml");
-        }
+        return ReactorExtensions.project(EXTENSIONS, artifactId).resolve("pom.xml");
     }
 
     /** Vidocq/vidocq#353: the CLI lists the catalog by family, so no extension may leave it out. */
@@ -177,11 +173,15 @@ class ExtensionCatalogTest {
     static String render(Path extensions) throws IOException {
         Map<String, Map<String, String>> entries = new TreeMap<>();
         Path source = Path.of("src", "main", "resources", KnownExtensions.DESCRIPTOR);
+        List<Path> projects = ReactorExtensions.projects(extensions);
         try (var descriptors = Files.walk(extensions, 8)) {
             for (Path descriptor : descriptors.filter(p -> p.endsWith(source)).sorted().toList()) {
                 Path module = descriptor;
                 for (int i = 0; i < source.getNameCount(); i++) {
                     module = module.getParent();
+                }
+                if (!projects.contains(module)) {
+                    continue;
                 }
                 Properties props = new Properties();
                 try (InputStream in = Files.newInputStream(descriptor)) {
