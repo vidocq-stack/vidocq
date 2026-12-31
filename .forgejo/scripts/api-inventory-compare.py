@@ -464,7 +464,10 @@ def main(argv, get=central_get, out=sys.stdout):
     parser.add_argument("--touches", action="store_true")
     args = parser.parse_args(argv[1:])
     if args.touches:
-        print("touches=" + str(touches(line for line in sys.stdin if line.strip())).lower(), file=out)
+        # Read every path before answering: leaving at the first touching one breaks the pipe of the writer (git diff),
+        # and a change set larger than the pipe buffer then fails the step under pipefail with 141.
+        paths = [line for line in sys.stdin.read().splitlines() if line.strip()]
+        print("touches=" + str(touches(paths)).lower(), file=out)
         return 0
     root = pathlib.Path(args.root)
     current_file = pathlib.Path(args.current) if args.current else root / CURRENT

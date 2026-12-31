@@ -7,6 +7,8 @@ import importlib.util
 import io
 import json
 import pathlib
+import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -368,6 +370,17 @@ class TouchesTest(unittest.TestCase):
             "vidocq-components/vidocq-components-transport/chappe/chappe-http/src/main/java/X.java",
             "vidocq-runtime/docs/api-inventory-design.md", "BUG.md", ".forgejo/scripts/liberty-its.py"]))
         self.assertFalse(compare.touches([]))
+
+    def test_a_large_change_set_does_not_break_the_pipe(self):
+        # pr.yml pipes `git diff --name-only` into --touches under `set -o pipefail`. A change set of a few thousand
+        # paths (#1480: 8,620, 1.4 MB) outgrows the pipe buffer: if the script answers at the first touching path and
+        # leaves, the writer gets SIGPIPE, the pipeline exits 141 and the producer job fails after a green build.
+        writer = "import sys\nprint('pom.xml')\nfor i in range(100000):\n    print('a/f%d.java' % i)\n"
+        pipeline = "set -o pipefail; %s -c %s | %s -I -B %s --touches" % (
+            shlex.quote(sys.executable), shlex.quote(writer), shlex.quote(sys.executable),
+            shlex.quote(str(HERE / "api-inventory-compare.py")))
+        run = subprocess.run(["bash", "-c", pipeline], capture_output=True, text=True, timeout=60)
+        self.assertEqual((0, "touches=true\n"), (run.returncode, run.stdout), run.stderr)
 
 
 if __name__ == "__main__":
