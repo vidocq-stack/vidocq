@@ -89,6 +89,8 @@
 
     <modules>
         <module>huygens-core</module>
+        <module>huygens-processor</module>
+        <module>huygens-module-it</module>
     </modules>
 
     <dependencyManagement>
