@@ -54,8 +54,22 @@ class ResourceDefinitionFileTest {
     void readsBackWhatItWrote() throws IOException {
         var first = new ResourceDefinition("datasource", "java:app/a", "@X",
                 Map.of("password", "é#=: \n\\"), Map.of("a.b=c", ""));
-        var second = new ResourceDefinition("executor", "java:app/b", "@Y", Map.of(), Map.of());
+        var second = new ResourceDefinition("datasource", "java:app/b", "@Y", Map.of(), Map.of());
         assertEquals(List.of(first, second), read(ResourceDefinitionFile.write(List.of(second, first))));
+    }
+
+    @Test
+    void onePathPerType() {
+        assertEquals("META-INF/vidocq/resource-definitions/datasource.properties", ResourceDefinitionFile.path("datasource"));
+        assertThrows(IllegalArgumentException.class, () -> ResourceDefinitionFile.path("../x"));
+    }
+
+    @Test
+    void oneFileHoldsOneType() {
+        List<ResourceDefinition> mixed = List.of(
+                new ResourceDefinition("datasource", "java:app/a", "@X", Map.of(), Map.of()),
+                new ResourceDefinition("executor", "java:app/b", "@X", Map.of(), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> ResourceDefinitionFile.write(mixed));
     }
 
     @Test

@@ -29,9 +29,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 /**
- * The file of the resource definitions a deployment declares, {@value #PATH}. Written by hand,
+ * The file of the resource definitions of one type a deployment declares, at {@link #path(String)}: one file holds
+ * one type. Written by hand,
  * one {@code key=value} line per entry with the keys sorted: {@link Properties#store} dates the file, and the same
  * definitions must give the same bytes. Keys and values are escaped as {@link Properties} reads them, in ASCII. Each
  * definition is a series of keys under one index: {@code <i>.type}, {@code <i>.name}, {@code <i>.origin},
@@ -41,7 +43,7 @@ import java.util.TreeMap;
  */
 public final class ResourceDefinitionFile {
 
-    public static final String PATH = "META-INF/vidocq/resource-definitions.properties";
+    private static final Pattern TYPE_PATTERN = Pattern.compile("[a-z][a-z0-9-]*");
 
     private static final String TYPE = "type";
     private static final String NAME = "name";
@@ -53,8 +55,24 @@ public final class ResourceDefinitionFile {
     private ResourceDefinitionFile() {
     }
 
+    /** The path of the file of the definitions of the given type, in the application. */
+    public static String path(String type) {
+        if (!TYPE_PATTERN.matcher(type).matches()) {
+            throw new IllegalArgumentException("Not a resource type: " + type);
+        }
+        return "META-INF/vidocq/resource-definitions/" + type + ".properties";
+    }
+
     public static String write(Collection<ResourceDefinition> definitions) {
         List<ResourceDefinition> distinct = DefinitionMerge.distinct(definitions);
+        String type = null;
+        for (ResourceDefinition definition : distinct) {
+            if (type == null) {
+                type = definition.type();
+            } else if (!type.equals(definition.type())) {
+                throw new IllegalArgumentException("One file holds one type: " + type + " and " + definition.type());
+            }
+        }
         Map<String, String> lines = new TreeMap<>();
         for (int i = 0; i < distinct.size(); i++) {
             ResourceDefinition definition = distinct.get(i);

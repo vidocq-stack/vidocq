@@ -56,16 +56,25 @@ public final class ResourceDefinitions {
         return of(type, application, providers);
     }
 
-    static List<ResourceDefinition> of(String type, ClassLoader application, List<ResourceDeclarations> providers) {
+    /**
+     * The definitions of the given type that the application declares, from its files and from the given providers,
+     * for a caller that has its providers already.
+     *
+     * @param type        the resource type to keep ({@code datasource}, {@code pool}, ...)
+     * @param application the application class loader, or {@code null} to ask the providers only
+     * @param providers   the providers to ask, already loaded by the caller
+     * @return the definitions of the type, sorted by name
+     */
+    public static List<ResourceDefinition> of(String type, ClassLoader application, List<ResourceDeclarations> providers) {
         List<ResourceDefinition> fromFiles = new ArrayList<>();
         if (application != null) {
             try {
-                Enumeration<URL> resources = application.getResources(ResourceDefinitionFile.PATH);
+                Enumeration<URL> resources = application.getResources(ResourceDefinitionFile.path(type));
                 while (resources.hasMoreElements()) {
                     readFile(resources.nextElement(), fromFiles);
                 }
             } catch (IOException e) {
-                LOGGER.log(System.Logger.Level.WARNING, "Cannot list " + ResourceDefinitionFile.PATH, e);
+                LOGGER.log(System.Logger.Level.WARNING, "Cannot list " + ResourceDefinitionFile.path(type), e);
             }
         }
         List<ResourceDefinition> fromProviders = new ArrayList<>();

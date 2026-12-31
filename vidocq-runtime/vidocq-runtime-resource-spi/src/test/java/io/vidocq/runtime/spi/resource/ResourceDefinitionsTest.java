@@ -35,8 +35,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ResourceDefinitionsTest {
 
-    private static ClassLoader jar(Path root, String text) throws IOException {
-        Path file = root.resolve(ResourceDefinitionFile.PATH);
+    private static ClassLoader jar(Path root, String type, String text) throws IOException {
+        Path file = root.resolve(ResourceDefinitionFile.path(type));
         Files.createDirectories(file.getParent());
         Files.writeString(file, text);
         return new URLClassLoader(new URL[] {root.toUri().toURL()}, null);
@@ -55,33 +55,36 @@ class ResourceDefinitionsTest {
     @Test
     void givesOnlyTheAskedType() throws IOException {
         var source = of("datasource", "java:app/a", "u");
-        ClassLoader loader = jar(one, ResourceDefinitionFile.write(List.of(source, of("executor", "java:app/b", "u"))));
+        jar(one, "datasource", ResourceDefinitionFile.write(List.of(source)));
+        ClassLoader loader = jar(one, "executor",
+                ResourceDefinitionFile.write(List.of(of("executor", "java:app/b", "u"))));
         assertEquals(List.of(source), ResourceDefinitions.of("datasource", loader, List.of()));
     }
 
     @Test
     void theSameFileTwiceIsOneDefinition() throws IOException {
         String text = ResourceDefinitionFile.write(List.of(of("datasource", "java:app/a", "u")));
-        jar(one, text);
-        jar(two, text);
+        jar(one, "datasource", text);
+        jar(two, "datasource", text);
         var loader = new URLClassLoader(new URL[] {one.toUri().toURL(), two.toUri().toURL()}, null);
         assertEquals(1, ResourceDefinitions.of("datasource", loader, List.of()).size());
     }
 
     @Test
     void aProviderReplacesTheFile() throws IOException {
-        ClassLoader loader = jar(one, ResourceDefinitionFile.write(List.of(of("datasource", "java:app/a", "old"))));
+        ClassLoader loader = jar(one, "datasource",
+                ResourceDefinitionFile.write(List.of(of("datasource", "java:app/a", "old"))));
         var declared = of("datasource", "java:app/a", "new");
         assertEquals(List.of(declared), ResourceDefinitions.of("datasource", loader, List.of(_ -> List.of(declared))));
     }
 
     @Test
     void namesTheBrokenFile() throws IOException {
-        ClassLoader loader = jar(one, "nodot=1\n");
+        ClassLoader loader = jar(one, "datasource", "nodot=1\n");
         List<ResourceDeclarations> noProviders = List.of();
         var failure = assertThrows(IllegalStateException.class,
                 () -> ResourceDefinitions.of("datasource", loader, noProviders));
-        assertTrue(failure.getMessage().contains("resource-definitions.properties"));
+        assertTrue(failure.getMessage().contains(ResourceDefinitionFile.path("datasource")));
     }
 
     @Test
