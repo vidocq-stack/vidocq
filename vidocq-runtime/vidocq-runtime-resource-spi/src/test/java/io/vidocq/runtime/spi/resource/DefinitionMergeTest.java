@@ -41,8 +41,9 @@ class DefinitionMergeTest {
 
     @Test
     void twoDifferentDefinitionsOfOneNameFail() {
-        var failure = assertThrows(IllegalStateException.class, () -> DefinitionMerge.distinct(
-                List.of(of("java:app/a", "@X", "s3cret"), of("java:app/a", "@Y", "other"))));
+        List<ResourceDefinition> definitions = List.of(
+                of("java:app/a", "@X", "s3cret"), of("java:app/a", "@Y", "other"));
+        var failure = assertThrows(IllegalStateException.class, () -> DefinitionMerge.distinct(definitions));
         assertTrue(failure.getMessage().contains("java:app/a"));
         assertTrue(failure.getMessage().contains("@X") && failure.getMessage().contains("@Y"));
         assertFalse(failure.getMessage().contains("s3cret"));
@@ -58,7 +59,9 @@ class DefinitionMergeTest {
 
     @Test
     void twoDifferentDeclaredDefinitionsFail() {
-        assertThrows(IllegalStateException.class, () -> DefinitionMerge.merge(List.of(),
-                List.of(of("java:app/a", "<data-source>", "1"), of("java:app/a", "<data-source>", "2"))));
+        List<ResourceDefinition> annotated = List.of();
+        List<ResourceDefinition> declared = List.of(
+                of("java:app/a", "<data-source>", "1"), of("java:app/a", "<data-source>", "2"));
+        assertThrows(IllegalStateException.class, () -> DefinitionMerge.merge(annotated, declared));
     }
 }

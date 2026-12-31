@@ -43,6 +43,13 @@ public final class ResourceDefinitionFile {
 
     public static final String PATH = "META-INF/vidocq/resource-definitions.properties";
 
+    private static final String TYPE = "type";
+    private static final String NAME = "name";
+    private static final String ORIGIN = "origin";
+    private static final String SETTING_PREFIX = "setting.";
+    private static final String PROPERTY_PREFIX = "property.";
+    private static final String END = "end";
+
     private ResourceDefinitionFile() {
     }
 
@@ -52,68 +59,76 @@ public final class ResourceDefinitionFile {
         for (int i = 0; i < distinct.size(); i++) {
             ResourceDefinition definition = distinct.get(i);
             String prefix = i + ".";
-            lines.put(escaped(prefix + "type"), escaped(definition.type()));
-            lines.put(escaped(prefix + "name"), escaped(definition.name()));
-            lines.put(escaped(prefix + "origin"), escaped(definition.origin()));
+            lines.put(escaped(prefix + TYPE), escaped(definition.type()));
+            lines.put(escaped(prefix + NAME), escaped(definition.name()));
+            lines.put(escaped(prefix + ORIGIN), escaped(definition.origin()));
             definition.settings().forEach((member, value) ->
-                    lines.put(escaped(prefix + "setting." + member), escaped(value)));
+                    lines.put(escaped(prefix + SETTING_PREFIX + member), escaped(value)));
             definition.properties().forEach((key, value) ->
-                    lines.put(escaped(prefix + "property." + key), escaped(value)));
+                    lines.put(escaped(prefix + PROPERTY_PREFIX + key), escaped(value)));
         }
         StringBuilder out = new StringBuilder();
         lines.forEach((key, value) -> out.append(key).append('=').append(value).append('\n'));
-        out.append("end=").append(distinct.size()).append('\n');
+        out.append(END).append('=').append(distinct.size()).append('\n');
         return out.toString();
     }
 
     public static List<ResourceDefinition> read(InputStream in) throws IOException {
         Properties properties = new Properties();
         properties.load(in);
-        String end = properties.getProperty("end");
+        String end = properties.getProperty(END);
         Map<Integer, Map<String, String>> byIndex = new TreeMap<>();
         for (String key : properties.stringPropertyNames()) {
-            if (key.equals("end")) {
+            if (key.equals(END)) {
                 continue;
             }
-            int dot = key.indexOf('.');
-            if (dot < 0) {
-                throw new IllegalArgumentException("No dot in the key " + key);
-            }
-            int index;
-            try {
-                index = Integer.parseInt(key.substring(0, dot));
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException("No index in the key " + key);
-            }
-            String member = key.substring(dot + 1);
-            boolean simple = member.equals("type") || member.equals("name") || member.equals("origin");
-            boolean named = (member.startsWith("setting.") && member.length() > "setting.".length())
-                    || (member.startsWith("property.") && member.length() > "property.".length());
-            if (!simple && !named) {
-                throw new IllegalArgumentException("Unknown member in the key " + key);
-            }
-            byIndex.computeIfAbsent(index, i -> new HashMap<>()).put(member, properties.getProperty(key));
+            addKey(byIndex, properties, key);
         }
         List<ResourceDefinition> definitions = new ArrayList<>();
         for (Map.Entry<Integer, Map<String, String>> entry : byIndex.entrySet()) {
-            int index = entry.getKey();
-            Map<String, String> fields = entry.getValue();
-            Map<String, String> settings = new HashMap<>();
-            Map<String, String> propertiesOf = new HashMap<>();
-            fields.forEach((member, value) -> {
-                if (member.startsWith("setting.")) {
-                    settings.put(member.substring("setting.".length()), value);
-                } else if (member.startsWith("property.")) {
-                    propertiesOf.put(member.substring("property.".length()), value);
-                }
-            });
-            definitions.add(new ResourceDefinition(required(fields, index, "type"), required(fields, index, "name"),
-                    required(fields, index, "origin"), settings, propertiesOf));
+            definitions.add(definitionOf(entry.getKey(), entry.getValue()));
         }
         if (end == null || !end.equals(Integer.toString(definitions.size()))) {
             throw new IllegalArgumentException("Missing or wrong end line");
         }
         return definitions;
+    }
+
+    /** Checks one key of the file and puts its member and value into the map of its index. */
+    private static void addKey(Map<Integer, Map<String, String>> byIndex, Properties properties, String key) {
+        int dot = key.indexOf('.');
+        if (dot < 0) {
+            throw new IllegalArgumentException("No dot in the key " + key);
+        }
+        int index;
+        try {
+            index = Integer.parseInt(key.substring(0, dot));
+        } catch (NumberFormatException _) {
+            throw new IllegalArgumentException("No index in the key " + key);
+        }
+        String member = key.substring(dot + 1);
+        boolean simple = member.equals(TYPE) || member.equals(NAME) || member.equals(ORIGIN);
+        boolean named = (member.startsWith(SETTING_PREFIX) && member.length() > SETTING_PREFIX.length())
+                || (member.startsWith(PROPERTY_PREFIX) && member.length() > PROPERTY_PREFIX.length());
+        if (!simple && !named) {
+            throw new IllegalArgumentException("Unknown member in the key " + key);
+        }
+        byIndex.computeIfAbsent(index, i -> new HashMap<>()).put(member, properties.getProperty(key));
+    }
+
+    /** Builds the definition of one index from the members of its keys. */
+    private static ResourceDefinition definitionOf(int index, Map<String, String> fields) {
+        Map<String, String> settings = new HashMap<>();
+        Map<String, String> propertiesOf = new HashMap<>();
+        fields.forEach((member, value) -> {
+            if (member.startsWith(SETTING_PREFIX)) {
+                settings.put(member.substring(SETTING_PREFIX.length()), value);
+            } else if (member.startsWith(PROPERTY_PREFIX)) {
+                propertiesOf.put(member.substring(PROPERTY_PREFIX.length()), value);
+            }
+        });
+        return new ResourceDefinition(required(fields, index, TYPE), required(fields, index, NAME),
+                required(fields, index, ORIGIN), settings, propertiesOf);
     }
 
     private static String required(Map<String, String> fields, int index, String member) {

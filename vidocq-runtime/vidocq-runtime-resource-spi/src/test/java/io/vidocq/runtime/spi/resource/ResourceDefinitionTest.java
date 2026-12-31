@@ -38,14 +38,16 @@ class ResourceDefinitionTest {
         ResourceDefinition definition = of("datasource", "java:app/a", settings);
         settings.put("url", "changed");
         assertEquals("u", definition.settings().get("url"));
-        assertThrows(UnsupportedOperationException.class, () -> definition.properties().put("a", "b"));
+        Map<String, String> properties = definition.properties();
+        assertThrows(UnsupportedOperationException.class, () -> properties.put("a", "b"));
     }
 
     @Test
     void refusesARelativeNameAndABlankType() {
-        assertThrows(IllegalArgumentException.class, () -> of("datasource", "jdbc/a", Map.of()));
-        assertThrows(IllegalArgumentException.class, () -> of(" ", "java:app/a", Map.of()));
-        assertThrows(NullPointerException.class, () -> of("datasource", null, Map.of()));
+        Map<String, String> noSettings = Map.of();
+        assertThrows(IllegalArgumentException.class, () -> of("datasource", "jdbc/a", noSettings));
+        assertThrows(IllegalArgumentException.class, () -> of(" ", "java:app/a", noSettings));
+        assertThrows(NullPointerException.class, () -> of("datasource", null, noSettings));
     }
 
     @Test

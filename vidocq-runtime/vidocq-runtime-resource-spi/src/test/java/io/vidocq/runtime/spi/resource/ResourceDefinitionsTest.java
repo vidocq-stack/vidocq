@@ -78,8 +78,9 @@ class ResourceDefinitionsTest {
     @Test
     void namesTheBrokenFile() throws IOException {
         ClassLoader loader = jar(one, "nodot=1\n");
+        List<ResourceDeclarations> noProviders = List.of();
         var failure = assertThrows(IllegalStateException.class,
-                () -> ResourceDefinitions.of("datasource", loader, List.of()));
+                () -> ResourceDefinitions.of("datasource", loader, noProviders));
         assertTrue(failure.getMessage().contains("resource-definitions.properties"));
     }
 

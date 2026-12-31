@@ -62,20 +62,7 @@ public final class ResourceDefinitions {
             try {
                 Enumeration<URL> resources = application.getResources(ResourceDefinitionFile.PATH);
                 while (resources.hasMoreElements()) {
-                    URL url = resources.nextElement();
-                    try {
-                        URLConnection connection = url.openConnection();
-                        connection.setUseCaches(false);
-                        try (InputStream in = connection.getInputStream()) {
-                            fromFiles.addAll(ResourceDefinitionFile.read(in));
-                        }
-                    } catch (IllegalArgumentException e) {
-                        throw new IllegalStateException(
-                                url + " is not a list of resource definitions the build wrote: build the application again",
-                                e);
-                    } catch (IOException e) {
-                        LOGGER.log(System.Logger.Level.WARNING, "Cannot read " + url, e);
-                    }
+                    readFile(resources.nextElement(), fromFiles);
                 }
             } catch (IOException e) {
                 LOGGER.log(System.Logger.Level.WARNING, "Cannot list " + ResourceDefinitionFile.PATH, e);
@@ -88,5 +75,22 @@ public final class ResourceDefinitions {
         return DefinitionMerge.merge(fromFiles, fromProviders).stream()
                 .filter(definition -> definition.type().equals(type))
                 .toList();
+    }
+
+    /** Opens one file and reads its definitions into {@code fromFiles}; an unreadable file is logged and skipped. */
+    private static void readFile(URL url, List<ResourceDefinition> fromFiles) {
+        try {
+            URLConnection connection = url.openConnection();
+            connection.setUseCaches(false);
+            try (InputStream in = connection.getInputStream()) {
+                fromFiles.addAll(ResourceDefinitionFile.read(in));
+            }
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException(
+                    url + " is not a list of resource definitions the build wrote: build the application again",
+                    e);
+        } catch (IOException e) {
+            LOGGER.log(System.Logger.Level.WARNING, "Cannot read " + url, e);
+        }
     }
 }
