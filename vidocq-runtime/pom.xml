@@ -52,6 +52,7 @@
         <module>vidocq-runtime-dev-agent</module>
         <module>vidocq-runtime-codegen-commons</module>
         <module>vidocq-runtime-config-keys</module>
+        <module>vidocq-runtime-resource-spi</module>
         <module>vidocq-runtime-tooling</module>
         <module>vidocq-runtime-core</module>
         <module>vidocq-runtime-extensions</module>
@@ -200,6 +201,11 @@
             <dependency>
                 <groupId>io.vidocq.runtime</groupId>
                 <artifactId>vidocq-runtime-config-keys</artifactId>
+                <version>0.6.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-resource-spi</artifactId>
                 <version>0.6.0-SNAPSHOT</version>
             </dependency>
             <dependency>
