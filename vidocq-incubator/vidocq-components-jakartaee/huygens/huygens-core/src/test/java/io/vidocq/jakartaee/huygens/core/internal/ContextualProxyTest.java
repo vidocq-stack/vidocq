@@ -1,0 +1,255 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.jakartaee.huygens.core.internal;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.vidocq.jakartaee.huygens.core.ContextServiceSettings;
+import io.vidocq.jakartaee.huygens.core.spi.ContextRunner;
+import io.vidocq.jakartaee.huygens.core.spi.ContextualProxyProvider;
+import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
+import jakarta.enterprise.concurrent.spi.ThreadContextRestorer;
+import jakarta.enterprise.concurrent.spi.ThreadContextSnapshot;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The contextual proxies of {@link ContextualProxies}: the lookup of a
+ * {@link ContextualProxyProvider}, the {@code reflect.Proxy} fallback, the
+ * context applied on each method call, and the execution properties.
+ */
+class ContextualProxyTest {
+
+    // --- test fixtures -------------------------------------------------------
+
+    interface Greeting {
+        String greet(String name);
+    }
+
+    interface Farewell {
+        String farewell(String name);
+    }
+
+    interface Throwing {
+        String call() throws Exception;
+    }
+
+    static class Greeter implements Greeting, Farewell {
+        @Override
+        public String greet(String name) {
+            return "Hello, " + name;
+        }
+
+        @Override
+    public String farewell(String name) {
+            return "Goodbye, " + name;
+        }
+    }
+
+    static class Thrower implements Throwing {
+        @Override
+        public String call() throws Exception {
+            throw new Exception("checked");
+        }
+    }
+
+    /** A thread context provider under the type "Test", holding a ThreadLocal value. */
+    private static final class TestContext implements ThreadContextProvider {
+        static final String TYPE = "Test";
+        final ThreadLocal<String> value = new ThreadLocal<>();
+
+        @Override
+        public String getThreadContextType() {
+            return TYPE;
+        }
+
+        @Override
+        public ThreadContextSnapshot currentContext(Map<String, String> props) {
+            String captured = value.get();
+            return () -> {
+                String previous = value.get();
+                value.set(captured);
+                return (ThreadContextRestorer) () -> value.set(previous);
+            };
+        }
+
+        @Override
+        public ThreadContextSnapshot clearedContext(Map<String, String> props) {
+            return () -> {
+                String previous = value.get();
+                value.remove();
+                return (ThreadContextRestorer) () -> value.set(previous);
+            };
+        }
+    }
+
+    private static ContextServiceSettings settings() {
+        return ContextServiceSettings.defaults();
+    }
+
+    // --- tests ---------------------------------------------------------------
+
+    @Test
+    void methodRunsInTheCapturedContext() {
+        TestContext testContext = new TestContext();
+        testContext.value.set("captured");
+        Greeter instance = new Greeter() {
+            @Override
+            public String greet(String name) {
+                return testContext.value.get();
+            }
+        };
+        Object proxy = ContextualProxies.createProxy(List.of(testContext), settings(), instance,
+                Map.of(), List.of(Greeting.class), List.of());
+        testContext.value.set("changed");
+
+        String result = ((Greeting) proxy).greet("World");
+
+        assertEquals("captured", result);
+    }
+
+    @Test
+    void severalInterfaces() {
+        Greeter instance = new Greeter();
+        Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
+                Map.of(), List.of(Greeting.class, Farewell.class), List.of());
+
+        assertEquals("Hello, World", ((Greeting) proxy).greet("World"));
+        assertEquals("Goodbye, World", ((Farewell) proxy).farewell("World"));
+    }
+
+    @Test
+    void aClassOrANonImplementedInterfaceIsRefused() {
+        Greeter instance = new Greeter();
+
+        assertThrows(IllegalArgumentException.class, () -> ContextualProxies.createProxy(
+                List.of(), settings(), instance, Map.of(), List.of(String.class), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> ContextualProxies.createProxy(
+                List.of(), settings(), instance, Map.of(), List.of(Greeting.class, Throwing.class), List.of()));
+    }
+
+    @Test
+    void objectMethodsReachTheInstanceWithoutContext() {
+        TestContext testContext = new TestContext();
+        testContext.value.set("captured");
+        Greeter instance = new Greeter();
+        Object proxy = ContextualProxies.createProxy(List.of(testContext), settings(), instance,
+                Map.of(), List.of(Greeting.class), List.of());
+        testContext.value.set("changed");
+
+        // Object methods must reach the instance without entering the captured context.
+        assertEquals(instance.toString(), proxy.toString());
+        assertEquals(instance.hashCode(), proxy.hashCode());
+        assertTrue(proxy.equals(instance));
+        assertNotSame(instance, proxy);
+    }
+
+    @Test
+    void checkedExceptionComesOutUnwrapped() {
+        Thrower instance = new Thrower();
+        Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
+                Map.of(), List.of(Throwing.class), List.of());
+
+        Exception thrown = assertThrows(Exception.class, () -> ((Throwing) proxy).call());
+
+        assertEquals("checked", thrown.getMessage());
+    }
+
+    @Test
+    void executionPropertiesAreReturned() {
+        Greeter instance = new Greeter();
+        Map<String, String> properties = Map.of("vendor_a.key", "value");
+        Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
+                properties, List.of(Greeting.class), List.of());
+
+        Map<String, String> returned = ContextualProxies.getExecutionProperties(proxy);
+
+        assertEquals(properties, returned);
+    }
+
+    @Test
+    void getExecutionPropertiesOfAForeignObjectIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(new Object()));
+        assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(null));
+    }
+
+    @Test
+    void aProviderIsPreferredToTheFallback() {
+        Greeter instance = new Greeter();
+        ContextualProxyProvider provider = (interfaces, target, context) -> {
+            if (interfaces.equals(List.of(Greeting.class))) {
+                return (Greeting) name -> "provided:" + name;
+            }
+            return null;
+        };
+
+        Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
+                Map.of(), List.of(Greeting.class), List.of(provider));
+
+        assertEquals("provided:World", ((Greeting) proxy).greet("World"));
+    }
+
+    @Test
+    void theFallbackWarnsOnce() {
+        System.Logger original = ReflectiveProxy.logger;
+        List<String> messages = new ArrayList<>();
+        ReflectiveProxy.logger = new System.Logger() {
+            @Override
+            public String getName() {
+                return "test";
+            }
+
+            @Override
+            public boolean isLoggable(Level level) {
+                return true;
+            }
+
+            @Override
+            public void log(Level level, java.util.ResourceBundle bundle, String msg, Throwable thrown) {
+                messages.add(level.name() + ":" + msg);
+            }
+
+            @Override
+            public void log(Level level, java.util.ResourceBundle bundle, String msg, Object... params) {
+                messages.add(level.name() + ":" + msg);
+            }
+        };
+        ReflectiveProxy.warned.clear();
+        try {
+            Greeter instance = new Greeter();
+            ContextualProxies.createProxy(List.of(), settings(), instance,
+                    Map.of(), List.of(Greeting.class), List.of());
+            ContextualProxies.createProxy(List.of(), settings(), instance,
+                    Map.of(), List.of(Greeting.class), List.of());
+
+            assertEquals(1, messages.size());
+            assertTrue(messages.get(0).startsWith("WARNING:"), messages.get(0));
+            assertTrue(messages.get(0).contains("Greeting"), messages.get(0));
+        } finally {
+            ReflectiveProxy.logger = original;
+        }
+    }
+}

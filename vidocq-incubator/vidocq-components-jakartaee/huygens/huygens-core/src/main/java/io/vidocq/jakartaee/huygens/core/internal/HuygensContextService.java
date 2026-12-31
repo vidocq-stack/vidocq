@@ -198,31 +198,41 @@ public final class HuygensContextService implements ContextService {
         return withContextCapture(stage.toCompletableFuture());
     }
 
-    // --- not produced yet: the contextual proxies are generated classes -------
+    // --- contextual proxies ---------------------------------------------------
 
     @Override
     public <T> T createContextualProxy(T instance, Class<T> intf) {
-        throw new UnsupportedOperationException("The contextual proxies are generated classes, not created at runtime");
+        Objects.requireNonNull(instance);
+        Objects.requireNonNull(intf);
+        return intf.cast(ContextualProxies.createProxy(providers, settings, instance, Map.of(), List.of(intf)));
     }
 
     @Override
     public Object createContextualProxy(Object instance, Class<?>... interfaces) {
-        throw new UnsupportedOperationException("The contextual proxies are generated classes, not created at runtime");
+        Objects.requireNonNull(instance);
+        Objects.requireNonNull(interfaces);
+        return ContextualProxies.createProxy(providers, settings, instance, Map.of(), List.of(interfaces));
     }
 
     @Override
     public <T> T createContextualProxy(T instance, Map<String, String> executionProperties, Class<T> intf) {
-        throw new UnsupportedOperationException("The contextual proxies are generated classes, not created at runtime");
+        Objects.requireNonNull(instance);
+        Objects.requireNonNull(executionProperties);
+        Objects.requireNonNull(intf);
+        return intf.cast(ContextualProxies.createProxy(providers, settings, instance, executionProperties, List.of(intf)));
     }
 
     @Override
     public Object createContextualProxy(Object instance, Map<String, String> executionProperties, Class<?>... interfaces) {
-        throw new UnsupportedOperationException("The contextual proxies are generated classes, not created at runtime");
+        Objects.requireNonNull(instance);
+        Objects.requireNonNull(executionProperties);
+        Objects.requireNonNull(interfaces);
+        return ContextualProxies.createProxy(providers, settings, instance, executionProperties, List.of(interfaces));
     }
 
     @Override
     public Map<String, String> getExecutionProperties(Object contextualProxy) {
-        throw new UnsupportedOperationException("No execution properties without a contextual proxy");
+        return ContextualProxies.getExecutionProperties(contextualProxy);
     }
 
     // --- internals -----------------------------------------------------------

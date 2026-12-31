@@ -20,6 +20,7 @@
 package io.vidocq.jakartaee.huygens.core.internal;
 
 import io.vidocq.jakartaee.huygens.core.ContextServiceSettings;
+import io.vidocq.jakartaee.huygens.core.spi.ContextRunner;
 import jakarta.enterprise.concurrent.ContextServiceDefinition;
 import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import jakarta.enterprise.concurrent.spi.ThreadContextRestorer;
@@ -95,6 +96,18 @@ public final class ContextCapture {
         } finally {
             endAll(begun);
         }
+    }
+
+    /**
+     * The capture as a {@link ContextRunner}: {@link ContextRunner#enter()} begins
+     * every snapshot and the returned scope ends them, for the generated
+     * contextual proxies and the reflective fallback.
+     */
+    public ContextRunner runner() {
+        return () -> {
+            List<ThreadContextRestorer> begun = begin();
+            return () -> endAll(begun);
+        };
     }
 
     /** Begins every snapshot; a begin that throws ends the ones already begun. */
