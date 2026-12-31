@@ -24,4 +24,5 @@
  */
 module io.vidocq.runtime.spi.resource {
     exports io.vidocq.runtime.spi.resource;
+    uses io.vidocq.runtime.spi.resource.ResourceDeclarations;
 }
