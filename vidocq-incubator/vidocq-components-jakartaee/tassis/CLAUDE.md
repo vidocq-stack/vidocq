@@ -452,8 +452,8 @@ its evaluation, where `null` is SQL's NULL / unknown. A subscription filters at 
 
 ## Conventions
 
-- **Maven groupId**: `io.vidocq.jakartaee.tassis`. Version `0.6.0-SNAPSHOT`, parent
-  `io.vidocq:vidocq-parent:0.6.0-SNAPSHOT`.
+- **Maven groupId**: `io.vidocq.jakartaee.tassis`. Version `1.0.0-SNAPSHOT`, parent
+  `io.vidocq:vidocq-parent:1.0.0-SNAPSHOT`.
 - **Java modules**: `io.vidocq.jakartaee.tassis.api`, `io.vidocq.jakartaee.tassis.core`, `io.vidocq.jakartaee.tassis.amqp`,
   `io.vidocq.jakartaee.tassis.server`, `io.vidocq.jakartaee.tassis.pool`, `io.vidocq.jakartaee.tassis.cdi.vauban`, `io.vidocq.jakartaee.tassis.jta`.
 - **Licence header** on every Java file (`etc/license-header.txt`, checked by the build).

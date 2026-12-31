@@ -19,7 +19,7 @@
 
     <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-validation-tck</artifactId>
-    <version>0.6.0-SNAPSHOT</version>
+    <version>1.0.0-SNAPSHOT</version>
     <packaging>jar</packaging>
 
     <name>Noether :: Validation :: TCK runner</name>

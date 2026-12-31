@@ -340,7 +340,7 @@ A project created before this change declares `central-snapshots` instead: it ke
 
 [source,bash]
 ----
-vidocq create --name my-api -x rest-cassini --vidocq-version 0.6.0-SNAPSHOT
+vidocq create --name my-api -x rest-cassini --vidocq-version 1.0.0-SNAPSHOT
 ----
 
 A CLI installed from a SNAPSHOT (`VIDOCQ_VERSION=snapshot`, see xref:getting-started.adoc[Getting started]) scaffolds with its own SNAPSHOT runtime, so `--vidocq-version` is not needed there. A SNAPSHOT changes with every push to `main`: run `mvn -U package` to pick up the newest one.

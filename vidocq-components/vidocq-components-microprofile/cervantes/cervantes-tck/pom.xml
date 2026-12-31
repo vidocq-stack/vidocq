@@ -19,7 +19,7 @@
     <parent>
         <groupId>io.vidocq.microprofile.cervantes</groupId>
         <artifactId>cervantes-parent</artifactId>
-        <version>0.6.0-SNAPSHOT</version>
+        <version>1.0.0-SNAPSHOT</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
 
@@ -34,11 +34,11 @@
         <maven.compiler.release>25</maven.compiler.release>
         <cervantes.version>${project.version}</cervantes.version>
         <microprofile.jwt.version>2.2.1</microprofile.jwt.version>
-        <vauban.version>0.6.0-SNAPSHOT</vauban.version>
-        <ravel.version>0.6.0-SNAPSHOT</ravel.version>
-        <champollion.version>0.6.0-SNAPSHOT</champollion.version>
-        <cassini.version>0.6.0-SNAPSHOT</cassini.version>
-        <chappe.version>0.6.0-SNAPSHOT</chappe.version>
+        <vauban.version>1.0.0-SNAPSHOT</vauban.version>
+        <ravel.version>1.0.0-SNAPSHOT</ravel.version>
+        <champollion.version>1.0.0-SNAPSHOT</champollion.version>
+        <cassini.version>1.0.0-SNAPSHOT</cassini.version>
+        <chappe.version>1.0.0-SNAPSHOT</chappe.version>
     </properties>
 
     <repositories>

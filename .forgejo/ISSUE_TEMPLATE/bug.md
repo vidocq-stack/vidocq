@@ -30,7 +30,7 @@ What should happen, with the paragraph of the documentation or the specification
 
 ## Versions
 
-- Vidocq: <!-- 0.6.0-SNAPSHOT of <date>, or a release -->
+- Vidocq: <!-- 1.0.0-SNAPSHOT of <date>, or a release -->
 - JDK: <!-- java -version -->
 - OS, and IDE if it matters:
 

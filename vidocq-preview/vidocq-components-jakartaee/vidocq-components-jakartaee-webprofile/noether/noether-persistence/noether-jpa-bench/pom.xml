@@ -6,7 +6,7 @@
     <!-- Deliberately standalone and out of the Noether reactor. -->
     <groupId>io.vidocq.jakartaee.noether</groupId>
     <artifactId>noether-jpa-bench</artifactId>
-    <version>0.6.0-SNAPSHOT</version>
+    <version>1.0.0-SNAPSHOT</version>
     <name>Noether JPA comparative benchmark harness</name>
     <description>Isolated JMH harness; competing providers are benchmark-only dependencies.</description>
 

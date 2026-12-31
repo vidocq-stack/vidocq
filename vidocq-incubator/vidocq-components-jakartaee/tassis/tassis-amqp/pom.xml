@@ -7,7 +7,7 @@
     <parent>
         <groupId>io.vidocq.jakartaee.tassis</groupId>
         <artifactId>tassis-parent</artifactId>
-        <version>0.6.0-SNAPSHOT</version>
+        <version>1.0.0-SNAPSHOT</version>
     </parent>
 
     <artifactId>tassis-amqp</artifactId>

@@ -6,7 +6,7 @@
     <parent>
         <groupId>io.vidocq.jakartaee.vauban</groupId>
         <artifactId>vauban-examples</artifactId>
-        <version>0.6.0-SNAPSHOT</version>
+        <version>1.0.0-SNAPSHOT</version>
     </parent>
     <artifactId>example-cdi1015-lib</artifactId>
     <name>Vauban :: Examples :: cdi#1015 :: Third-party library</name>
