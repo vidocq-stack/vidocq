@@ -26,8 +26,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RunnableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -39,14 +37,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * when it is cancelled before it starts. A listener that throws never breaks
  * the task: its failure is swallowed.
  * <p>
- * The context of the submitting thread is captured at construction. The events
- * fired from {@link #run()} already run in the context the executor applied;
- * the events fired from {@link #cancel(boolean)} apply this capture, so the
- * listener sees the submitting context on whatever thread cancelled the task.
+ * The context of the submitting thread is captured at construction and applied
+ * by {@link #run()} around the task itself: when a snapshot {@code begin()} throws,
+ * the task never runs and the future completes exceptionally with that failure,
+ * so {@code get()} does not hang. The events fired from {@link #cancel(boolean)}
+ * apply this capture, so the listener sees the submitting context on whatever
+ * thread cancelled the task.
  */
-public final class HuygensFutureTask<V> implements RunnableFuture<V> {
+public final class HuygensFutureTask<V> extends FutureTask<V> implements HuygensContextService.Contextual {
 
-    private final FutureTask<V> delegate;
     private final Object task;
     private final ManagedTaskListener listener;
     private final ContextCapture capture;
@@ -54,14 +53,14 @@ public final class HuygensFutureTask<V> implements RunnableFuture<V> {
     private volatile ManagedExecutorService executor;
 
     public HuygensFutureTask(Runnable runnable, V result, HuygensContextService context) {
-        this.delegate = new FutureTask<>(runnable, result);
+        super(runnable, result);
         this.task = runnable;
         this.listener = runnable instanceof ManagedTask managed ? managed.getManagedTaskListener() : null;
         this.capture = context != null ? context.captureContext() : null;
     }
 
     public HuygensFutureTask(java.util.concurrent.Callable<V> callable, HuygensContextService context) {
-        this.delegate = new FutureTask<>(callable);
+        super(callable);
         this.task = callable;
         this.listener = callable instanceof ManagedTask managed ? managed.getManagedTaskListener() : null;
         this.capture = context != null ? context.captureContext() : null;
@@ -81,12 +80,29 @@ public final class HuygensFutureTask<V> implements RunnableFuture<V> {
             // Cancelled before it started: cancel() already fired the events.
             return;
         }
-        if (listener != null) {
-            fire(() -> listener.taskStarting(this, executor, task));
-        }
+        Runnable body = () -> {
+            if (listener != null) {
+                fire(() -> listener.taskStarting(this, executor, task));
+            }
+            try {
+                super.run();
+            } finally {
+                if (listener != null && doneFired.compareAndSet(false, true)) {
+                    Throwable error = failure();
+                    fire(() -> listener.taskDone(this, executor, task, error));
+                }
+            }
+        };
         try {
-            delegate.run();
-        } finally {
+            if (capture != null) {
+                capture.run(body);
+            } else {
+                body.run();
+            }
+        } catch (Throwable t) {
+            // The context could not be applied (a snapshot begin() threw): the task
+            // never ran. Complete the future exceptionally so that get() does not hang.
+            setException(t);
             if (listener != null && doneFired.compareAndSet(false, true)) {
                 Throwable error = failure();
                 fire(() -> listener.taskDone(this, executor, task, error));
@@ -96,7 +112,7 @@ public final class HuygensFutureTask<V> implements RunnableFuture<V> {
 
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
-        boolean cancelled = delegate.cancel(mayInterruptIfRunning);
+        boolean cancelled = super.cancel(mayInterruptIfRunning);
         if (cancelled && listener != null && doneFired.compareAndSet(false, true)) {
             CancellationException cause = new CancellationException();
             if (capture != null) {
@@ -115,7 +131,7 @@ public final class HuygensFutureTask<V> implements RunnableFuture<V> {
     /** The failure of the task, or null when it completed normally. */
     private Throwable failure() {
         try {
-            delegate.get();
+            get();
             return null;
         } catch (ExecutionException e) {
             return e.getCause();
@@ -134,26 +150,5 @@ public final class HuygensFutureTask<V> implements RunnableFuture<V> {
         } catch (Throwable ignored) {
             // A throwing listener must not break the task nor hang the get().
         }
-    }
-
-    @Override
-    public boolean isCancelled() {
-        return delegate.isCancelled();
-    }
-
-    @Override
-    public boolean isDone() {
-        return delegate.isDone();
-    }
-
-    @Override
-    public V get() throws InterruptedException, ExecutionException {
-        return delegate.get();
-    }
-
-    @Override
-    public V get(long timeout, TimeUnit unit)
-            throws InterruptedException, ExecutionException, TimeoutException {
-        return delegate.get(timeout, unit);
     }
 }

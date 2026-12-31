@@ -204,14 +204,14 @@ public final class HuygensContextService implements ContextService {
     public <T> T createContextualProxy(T instance, Class<T> intf) {
         Objects.requireNonNull(instance);
         Objects.requireNonNull(intf);
-        return intf.cast(ContextualProxies.createProxy(providers, settings, instance, Map.of(), List.of(intf)));
+        return intf.cast(ContextualProxies.createProxy(providers, settings, instance, null, List.of(intf)));
     }
 
     @Override
     public Object createContextualProxy(Object instance, Class<?>... interfaces) {
         Objects.requireNonNull(instance);
         Objects.requireNonNull(interfaces);
-        return ContextualProxies.createProxy(providers, settings, instance, Map.of(), List.of(interfaces));
+        return ContextualProxies.createProxy(providers, settings, instance, null, List.of(interfaces));
     }
 
     @Override
@@ -244,7 +244,7 @@ public final class HuygensContextService implements ContextService {
     }
 
     /** Marker of the contextual objects created by this service. */
-    private interface Contextual {
+    interface Contextual {
     }
 
     /**

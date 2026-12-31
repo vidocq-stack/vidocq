@@ -199,17 +199,14 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public CompletableFuture<Void> runAsync(Runnable runnable) {
-        HuygensCompletableFuture<Void> future = new HuygensCompletableFuture<>(this, captureContext());
+        ContextCapture capture = captureContext();
+        HuygensCompletableFuture<Void> future = new HuygensCompletableFuture<>(this, capture);
         track(future);
         try {
-            execute(() -> {
-                try {
-                    runnable.run();
-                    future.complete(null);
-                } catch (Throwable t) {
-                    future.completeExceptionally(t);
-                }
-            });
+            execute(new AsyncTask<>(future, () -> {
+                runnable.run();
+                return null;
+            }, capture));
         } catch (RuntimeException e) {
             future.completeExceptionally(e);
             throw e;
@@ -219,21 +216,46 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public <U> CompletableFuture<U> supplyAsync(Supplier<U> supplier) {
-        HuygensCompletableFuture<U> future = new HuygensCompletableFuture<>(this, captureContext());
+        ContextCapture capture = captureContext();
+        HuygensCompletableFuture<U> future = new HuygensCompletableFuture<>(this, capture);
         track(future);
         try {
-            execute(() -> {
-                try {
-                    future.complete(supplier.get());
-                } catch (Throwable t) {
-                    future.completeExceptionally(t);
-                }
-            });
+            execute(new AsyncTask<>(future, supplier, capture));
         } catch (RuntimeException e) {
             future.completeExceptionally(e);
             throw e;
         }
         return future;
+    }
+
+    /**
+     * A task submitted by {@link #runAsync(Runnable)} or {@link #supplyAsync(Supplier)}:
+     * it applies its own {@link ContextCapture} around the supplier, so a snapshot
+     * {@code begin()} that throws completes the future exceptionally instead of
+     * leaving it hanging. It implements {@link HuygensContextService.Contextual} so
+     * the executor does not wrap it a second time.
+     */
+    private static final class AsyncTask<U> implements Runnable, HuygensContextService.Contextual {
+
+        private final HuygensCompletableFuture<U> future;
+        private final Supplier<U> supplier;
+        private final ContextCapture capture;
+
+        AsyncTask(HuygensCompletableFuture<U> future, Supplier<U> supplier, ContextCapture capture) {
+            this.future = future;
+            this.supplier = supplier;
+            this.capture = capture;
+        }
+
+        @Override
+        public void run() {
+            try {
+                U value = capture != null ? capture.get(supplier) : supplier.get();
+                future.complete(value);
+            } catch (Throwable t) {
+                future.completeExceptionally(t);
+            }
+        }
     }
 
     private void track(CompletableFuture<?> future) {

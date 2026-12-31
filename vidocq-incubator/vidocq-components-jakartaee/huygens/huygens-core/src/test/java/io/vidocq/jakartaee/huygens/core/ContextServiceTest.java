@@ -36,8 +36,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -195,6 +198,113 @@ class ContextServiceTest {
             assertEquals("worker-value", TestThreadContextProvider.VALUE.get());
         });
         assertEquals("worker-value", seen.get());
+    }
+
+    @Test
+    void unnamedTypeIsClearedWhenRemainingIsInNoList() throws Exception {
+        // "Test" is named nowhere and "Remaining" is in no list: it is implicitly
+        // cleared, so the executing thread's value must not leak.
+        ContextService context = Huygens.contextService(
+                new ContextServiceSettings(Set.of(), Set.of(), Set.of()));
+        AtomicReference<String> seen = new AtomicReference<>();
+        TestThreadContextProvider.VALUE.set("submitter-value");
+        Runnable contextual = context.contextualRunnable(() -> seen.set(TestThreadContextProvider.VALUE.get()));
+        runOnWorker(() -> {
+            TestThreadContextProvider.VALUE.set("worker-value");
+            contextual.run();
+        });
+        assertNull(seen.get());
+    }
+
+    @Test
+    void remainingInClearedClearsUnnamedTypes() throws Exception {
+        // "Test" is named nowhere and "Remaining" is in cleared: every unnamed
+        // type is cleared, so the executing thread's value must not leak.
+        ContextService context = Huygens.contextService(
+                new ContextServiceSettings(Set.of(), Set.of("Remaining"), Set.of()));
+        AtomicReference<String> seen = new AtomicReference<>();
+        TestThreadContextProvider.VALUE.set("submitter-value");
+        Runnable contextual = context.contextualRunnable(() -> seen.set(TestThreadContextProvider.VALUE.get()));
+        runOnWorker(() -> {
+            TestThreadContextProvider.VALUE.set("worker-value");
+            contextual.run();
+        });
+        assertNull(seen.get());
+    }
+
+    @Test
+    void remainingInUnchangedLeavesUnnamedTypesAlone() throws Exception {
+        // "Test" is named nowhere and "Remaining" is in unchanged: the executing
+        // thread's value is left alone.
+        ContextService context = Huygens.contextService(
+                new ContextServiceSettings(Set.of(), Set.of(), Set.of("Remaining")));
+        AtomicReference<String> seen = new AtomicReference<>();
+        TestThreadContextProvider.VALUE.set("submitter-value");
+        Runnable contextual = context.contextualRunnable(() -> seen.set(TestThreadContextProvider.VALUE.get()));
+        runOnWorker(() -> {
+            TestThreadContextProvider.VALUE.set("worker-value");
+            contextual.run();
+        });
+        assertEquals("worker-value", seen.get());
+    }
+
+    @Test
+    void submitCompletesExceptionallyWhenBeginThrows() throws Exception {
+        ContextService context = contextService();
+        ManagedExecutorService executor = Huygens.managedExecutorService("fail-begin", ExecutorSettings.defaults(), context);
+        try {
+            // The snapshot captured with the value "fail" refuses to begin.
+            TestThreadContextProvider.VALUE.set("fail");
+            Future<String> future = executor.submit(() -> "should-not-run");
+            ExecutionException thrown = assertThrows(ExecutionException.class,
+                    () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertInstanceOf(IllegalStateException.class, thrown.getCause());
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void supplyAsyncCompletesExceptionallyWhenBeginThrows() throws Exception {
+        ContextService context = contextService();
+        ManagedExecutorService executor = Huygens.managedExecutorService("fail-begin-async", ExecutorSettings.defaults(), context);
+        try {
+            TestThreadContextProvider.VALUE.set("fail");
+            CompletableFuture<String> future = executor.supplyAsync(() -> "should-not-run");
+            ExecutionException thrown = assertThrows(ExecutionException.class,
+                    () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertInstanceOf(IllegalStateException.class, thrown.getCause());
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    void getExecutionPropertiesReturnsNullWhenNoPropertiesGiven() {
+        ContextService context = contextService();
+        Runnable instance = () -> {
+        };
+        Object proxy = context.createContextualProxy(instance, Runnable.class);
+        assertNull(context.getExecutionProperties(proxy));
+    }
+
+    @Test
+    void getExecutionPropertiesReturnsGivenProperties() {
+        ContextService context = contextService();
+        Runnable instance = () -> {
+        };
+        Map<String, String> properties = Map.of("vendor_a.key", "value");
+        Object proxy = context.createContextualProxy(instance, properties, Runnable.class);
+        assertEquals(properties, context.getExecutionProperties(proxy));
+    }
+
+    @Test
+    void getExecutionPropertiesReturnsEmptyMapWhenEmptyPropertiesGiven() {
+        ContextService context = contextService();
+        Runnable instance = () -> {
+        };
+        Object proxy = context.createContextualProxy(instance, Map.of(), Runnable.class);
+        assertEquals(Map.of(), context.getExecutionProperties(proxy));
     }
 
     @Test

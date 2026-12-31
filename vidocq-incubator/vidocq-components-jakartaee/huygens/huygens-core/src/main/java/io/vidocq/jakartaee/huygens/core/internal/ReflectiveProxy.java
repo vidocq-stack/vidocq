@@ -66,7 +66,7 @@ final class ReflectiveProxy {
         ContextualInvocationHandler(Object instance, ContextRunner context, Map<String, String> executionProperties) {
             this.instance = instance;
             this.context = context;
-            this.executionProperties = Map.copyOf(executionProperties);
+            this.executionProperties = executionProperties != null ? Map.copyOf(executionProperties) : null;
         }
 
         Map<String, String> executionProperties() {

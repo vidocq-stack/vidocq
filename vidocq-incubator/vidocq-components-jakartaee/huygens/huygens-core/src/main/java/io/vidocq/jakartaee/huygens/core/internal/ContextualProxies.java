@@ -46,7 +46,9 @@ public final class ContextualProxies {
      * Creates a contextual proxy of {@code instance} implementing exactly
      * {@code interfaces}, with the context of the calling thread captured from
      * the {@code providers} following the {@code settings}. The execution
-     * properties are kept by the fallback proxy.
+     * properties are kept by the fallback proxy; {@code null} means none were
+     * given, and {@link #getExecutionProperties(Object)} returns {@code null}
+     * for such a proxy.
      */
     public static Object createProxy(List<ThreadContextProvider> providers, ContextServiceSettings settings,
             Object instance, Map<String, String> executionProperties, List<Class<?>> interfaces) {
@@ -61,7 +63,6 @@ public final class ContextualProxies {
         Objects.requireNonNull(providers);
         Objects.requireNonNull(settings);
         Objects.requireNonNull(instance);
-        Objects.requireNonNull(executionProperties);
         Objects.requireNonNull(interfaces);
         if (interfaces.isEmpty()) {
             throw new IllegalArgumentException("At least one interface is required");

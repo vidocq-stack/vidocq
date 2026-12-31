@@ -62,26 +62,35 @@ public final class ContextCapture {
      * Captures the current thread context of the providers, following the settings:
      * a type named in propagated is captured from this thread, a type named in
      * cleared yields its empty context, a type named in unchanged is left alone, and
-     * a type named nowhere else is captured when "Remaining" is propagated. The
-     * providers get the {@code executionProperties} of the contextual object being
-     * created.
+     * a type named nowhere else follows "Remaining": it is captured when "Remaining"
+     * is propagated, left alone when "Remaining" is unchanged, and cleared otherwise
+     * ("Remaining" in cleared, or in no list at all, is implicitly cleared).
+     * The providers get the {@code executionProperties} of the contextual object
+     * being created; {@code null} means none were given.
      */
     public static ContextCapture capture(List<ThreadContextProvider> providers, ContextServiceSettings settings,
             Map<String, String> executionProperties) {
         List<ThreadContextSnapshot> snapshots = new ArrayList<>();
+        Map<String, String> props = executionProperties != null ? executionProperties : Map.of();
         for (ThreadContextProvider provider : providers) {
             String type = provider.getThreadContextType();
             if (settings.propagated().contains(type)) {
-                snapshots.add(provider.currentContext(executionProperties));
+                snapshots.add(provider.currentContext(props));
             } else if (settings.cleared().contains(type)) {
-                snapshots.add(provider.clearedContext(executionProperties));
+                snapshots.add(provider.clearedContext(props));
             } else if (settings.unchanged().contains(type)) {
                 // Left alone: the executing thread keeps its own context of this type.
+            } else if (settings.unchanged().contains(ContextServiceDefinition.ALL_REMAINING)) {
+                // "Remaining" is unchanged: the executing thread keeps its own context.
             } else if (settings.propagated().contains(ContextServiceDefinition.ALL_REMAINING)) {
-                snapshots.add(provider.currentContext(executionProperties));
+                snapshots.add(provider.currentContext(props));
+            } else {
+                // "Remaining" is in cleared, or in no list at all (implicitly cleared):
+                // the unnamed type gets its empty context.
+                snapshots.add(provider.clearedContext(props));
             }
         }
-        return new ContextCapture(List.copyOf(snapshots), Map.copyOf(executionProperties));
+        return new ContextCapture(List.copyOf(snapshots), executionProperties);
     }
 
     /** Runs the task with the capture applied. */
@@ -130,7 +139,7 @@ public final class ContextCapture {
 
             @Override
             public Map<String, String> executionProperties() {
-                return executionProperties;
+                return executionProperties != null ? executionProperties : Map.of();
             }
         };
     }
