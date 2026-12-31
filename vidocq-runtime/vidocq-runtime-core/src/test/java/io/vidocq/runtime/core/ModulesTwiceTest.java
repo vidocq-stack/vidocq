@@ -77,7 +77,8 @@ class ModulesTwiceTest {
                 VidocqAppLayer.pluginContext());
         ClassLoader before = Thread.currentThread().getContextClassLoader();
         try {
-            VidocqAppLayer.installTest(testLayer, List.of(dir.resolve("acme.app")));
+            VidocqAppLayer.installTest(testLayer, testLayer.layer().findModule("acme.app").orElseThrow(),
+                    List.of(dir.resolve("acme.app")));
             assertEquals(List.of("acme.app"), VidocqAppLayer.installation().twice());
 
             StartupRecorder recorder = new StartupRecorder();
@@ -103,7 +104,8 @@ class ModulesTwiceTest {
                 VidocqAppLayer.pluginContext());
         ClassLoader before = Thread.currentThread().getContextClassLoader();
         try {
-            VidocqAppLayer.installTest(testLayer, List.of(dir.resolve("acme.app")));
+            VidocqAppLayer.installTest(testLayer, testLayer.layer().findModule("acme.app").orElseThrow(),
+                    List.of(dir.resolve("acme.app")));
             assertEquals(List.of(), VidocqAppLayer.installation().twice());
             StartupRecorder recorder = new StartupRecorder();
             VidocqBootstrap.reportModulesTwice(recorder);

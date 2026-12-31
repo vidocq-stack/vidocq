@@ -20,6 +20,7 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.jakartaee.vauban.classloader.VaubanClassLoader;
+import io.vidocq.runtime.spi.ApplicationLayer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -123,6 +124,31 @@ class TestApplicationLayerTest {
             } finally {
                 layer.deactivate();
             }
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    /**
+     * An extension that declares something for the application by default asks the runtime for the application
+     * module: Noether's unit of the {@code vidocq.persistence.*} keys scans that module for its entities. Under
+     * {@code @VidocqTest} nothing called {@code Vidocq.run} and no property names the module, so the runtime knew none,
+     * and the unit managed no entity (BUG-20261223-02).
+     */
+    @Test
+    @DisplayName("while active, its module is the application module the extensions see")
+    void whileActiveItsModuleIsTheApplicationModule() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try (var layer = layer()) {
+            layer.activate();
+            try {
+                assertSame(layer.module(), ApplicationLayer.applicationModule().orElse(null));
+            } finally {
+                layer.deactivate();
+            }
+
+            assertNotSame(layer.module(), ApplicationLayer.applicationModule().orElse(null),
+                    "a deactivated layer is no longer the application's");
         } finally {
             Thread.currentThread().setContextClassLoader(before);
         }

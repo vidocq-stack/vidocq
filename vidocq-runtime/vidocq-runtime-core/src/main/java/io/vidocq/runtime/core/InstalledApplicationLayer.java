@@ -40,8 +40,14 @@ public final class InstalledApplicationLayer implements ApplicationLayer {
         return Optional.ofNullable(VidocqAppLayer.installedLayer());
     }
 
+    /**
+     * {@link Vidocq#applicationModule()}, else the module of the test layer of a {@code @VidocqTest}: nothing calls
+     * {@code Vidocq.run} there and no property names the module, yet the test layer is made of it alone
+     * (BUG-20261223-02).
+     */
     @Override
     public Optional<Module> module() {
-        return Optional.ofNullable(Vidocq.applicationModule());
+        Module named = Vidocq.applicationModule();
+        return Optional.ofNullable(named != null ? named : VidocqAppLayer.testModule());
     }
 }

@@ -76,6 +76,8 @@ public final class VidocqAppLayer {
     private static final AtomicReference<ClassLoader> PARENT_LOADER_BEFORE_INSTALL = new AtomicReference<>();
     /** How the installed layer was found, for the startup report; {@code null} without a layer. */
     private static final AtomicReference<Installation> INSTALLATION = new AtomicReference<>();
+    /** The application's module in the installed test layer; {@code null} without one. */
+    private static final AtomicReference<Module> TEST_MODULE = new AtomicReference<>();
 
     /**
      * How the application layer was found, as the startup report prints it: strings only, so that the
@@ -166,10 +168,11 @@ public final class VidocqAppLayer {
      * installed layer, the context class loader and the loader of the common pool. A test layer replaces the test layer
      * installed before it without closing it: its owner does.
      *
+     * @param module the application's module in that layer, the one {@link #testModule()} gives while it is installed
      * @param roots the outputs merged into the layer's module, for the startup report
      * @throws IllegalStateException when a layer that is not a test layer is installed
      */
-    static synchronized void installTest(VaubanLayerFactory.AppLayer layer, List<Path> roots) {
+    static synchronized void installTest(VaubanLayerFactory.AppLayer layer, Module module, List<Path> roots) {
         var installed = INSTALLED.get();
         var found = INSTALLATION.get();
         if (installed != null && (found == null || !TEST_LAYER_ORIGIN.equals(found.origin()))) {
@@ -190,6 +193,7 @@ public final class VidocqAppLayer {
                 .toList();
         INSTALLATION.set(new Installation(TEST_LAYER_ORIGIN, roots.stream().map(Path::toString).toList(), false,
                 java.util.Map.of(), twice));
+        TEST_MODULE.set(module);
         Thread.currentThread().setContextClassLoader(layer.loader());
         CommonPoolThreadFactory.useLoader(layer.loader());
     }
@@ -215,6 +219,7 @@ public final class VidocqAppLayer {
             return;
         }
         INSTALLATION.set(null);
+        TEST_MODULE.set(null);
         Thread.currentThread().setContextClassLoader(PARENT_LOADER_BEFORE_INSTALL.get());
         CommonPoolThreadFactory.useLoader(PARENT_LOADER_BEFORE_INSTALL.get());
     }
@@ -479,6 +484,15 @@ public final class VidocqAppLayer {
     /** How the installed application layer was found, or {@code null} when there is none. */
     static Installation installation() {
         return INSTALLED.get() == null ? null : INSTALLATION.get();
+    }
+
+    /**
+     * The application's module in the installed test layer of a {@code @VidocqTest}, made of the test output over the
+     * main output; {@code null} when the installed layer, if any, is not a test layer.
+     */
+    static Module testModule() {
+        var found = installation();
+        return found != null && TEST_LAYER_ORIGIN.equals(found.origin()) ? TEST_MODULE.get() : null;
     }
 
     static boolean alreadyInLayer() {

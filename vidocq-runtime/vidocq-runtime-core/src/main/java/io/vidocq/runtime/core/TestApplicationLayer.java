@@ -118,7 +118,7 @@ public final class TestApplicationLayer implements Closeable {
         if (closed) {
             throw new IllegalStateException("The test application layer of " + module.getName() + " is closed");
         }
-        VidocqAppLayer.installTest(layer, roots);
+        VidocqAppLayer.installTest(layer, module, roots);
     }
 
     /**

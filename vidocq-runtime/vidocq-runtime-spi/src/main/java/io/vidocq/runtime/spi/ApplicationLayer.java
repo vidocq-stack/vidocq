@@ -57,7 +57,8 @@ public interface ApplicationLayer {
     /**
      * The application module, as the startup banner names it: the module of the class that called
      * {@code Vidocq.run}, else the one {@code -Dvidocq.app.main} or {@code -Dvidocq.app.module} names, else the
-     * {@code -m} module. Never guessed among the application's archives.
+     * {@code -m} module, else, under {@code @VidocqTest}, the module of its test layer. Never guessed among the
+     * application's archives.
      *
      * @return the module; empty by default, for an implementation that does not know it
      */

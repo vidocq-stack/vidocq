@@ -43,13 +43,17 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   - 2026-12-23: re-run on current `main` (build into a scratch repository): `@VidocqTest` red with the message above,
     `@VidocqIntegrationTest` green. The same application with the unit declared by keys instead reports
     BUG-20261223-02.
+  - 2027-01-01: still red with the fix of BUG-20261223-02 (branch `fix/noether-units-entities-under-vidocqtest`): an
+    application `vidocq create` wrote, its keys replaced by the `persistence.xml` above, fails at start with `declared
+    2 times`. Another cause: that fix names the application module, this bug reads one file twice.
 
 ## BUG-20261223-02 — A persistence unit declared by keys manages 0 entities under `@VidocqTest`
 
 - **Date**: 2026-12-23
-- **Status**: OPEN
-- **Affected module**: `noether-jpa-core` (`NoetherPersistenceProvider.mapping`, `ManagedAccessProvider` lookup), with
-  `vidocq-runtime-junit` (the test layer)
+- **Status**: FIXED on branch `fix/noether-units-entities-under-vidocqtest`
+- **Affected module**: `vidocq-runtime-core` (`InstalledApplicationLayer.module`, the test layer of `@VidocqTest`), seen
+  through `vidocq-runtime-noether-persistence-extension` (`ApplicationModules.application`); first suspected in
+  `noether-jpa-core`, which is not at fault
 - **Symptom**: a unit declared by `vidocq.persistence.default.*` keys, with no `classes` or `packages` key (the
   documented way for one unit), reports `noether-persistence  1 persistence unit, 0 entities` under `@VidocqTest`,
   and the first `persist` throws `java.lang.IllegalArgumentException: com.acme.mini.Thing is not an entity of
@@ -62,15 +66,34 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   then `./mvnw test`: `IllegalArgumentException: com.acme.mini.Thing is not an entity of persistence unit default`.
   Workaround: `@VidocqTest(properties = "vidocq.persistence.default.classes=com.acme.mini.Thing")` gives `1 entity`
   and a green test.
-- **Suspected cause (hypothesis, not investigated)**: the entities of a unit with no list come from the accesses the
-  processor generated (`_NoetherJpaAccess`, handed over through `ServiceLoader.load(ManagedAccessProvider.class, loader)`
-  and the class-file source), read from the module the loader holds. In the test layer the loader is not the one of
-  the packaged application, and the provider or the entity classes are not found there. The compilation of the tests
-  writes its own provider (`_NoetherJpaAccessTests`, BUG-20261222-32), which may be related. Probably the same family
-  as BUG-20261223-01 (both come with the test layer).
+- **First hypothesis (wrong)**: the accesses the processor generated (`_NoetherJpaAccess`, found through
+  `ServiceLoader.load(ManagedAccessProvider.class, loader)`) are not found from the test layer's loader. They only map
+  the entities a unit already has: the list of a unit with no `classes` comes from a scan of its root
+  (`ManagedClasses.of`), and that root was missing.
+- **Cause**: a unit the keys declare takes as its root the root of the application module (`UnitKeys.unit`,
+  `ModuleRoots.application`). The Noether extension asks the runtime for that module (`ApplicationModules`, through
+  `ApplicationLayer.applicationModule()`), and the runtime answered `Vidocq.applicationModule()` alone: the module of
+  the class that called `Vidocq.run`, of `vidocq.app.main` or `vidocq.app.module`, or the `-m` module. Under
+  `@VidocqTest` none of them exists: `InProcessApplications` calls `VidocqBootstrap.create()` from
+  `io.vidocq.runtime.junit` and sets no property, so the runtime named no module, the unit had no root, the scan found
+  nothing, and the unit started with 0 entities. Packaged, `Vidocq.run` names the module; `@VidocqIntegrationTest`
+  passes `-Dvidocq.app.module`. Proof before the fix: the probe application, `mvn test -Dvidocq.app.module=<its
+  module>`, gives `1 persistence unit, 1 entity` and a green test with no `classes` key. BUG-20261223-01 is another
+  cause (the `persistence.xml` read twice), not fixed by this one.
+- **Fix**: `TestApplicationLayer.activate()` hands its module to `VidocqAppLayer.installTest`, and
+  `InstalledApplicationLayer.module()` answers it, while that test layer is installed, when `Vidocq.applicationModule()`
+  knows none. Only what extensions read through `ApplicationLayer.applicationModule()` changes: the start checks and
+  the banner, which read `Vidocq.applicationModule()`, still see no module under `@VidocqTest`.
+  Tests: `TestApplicationLayerTest.whileActiveItsModuleIsTheApplicationModule` (vidocq-runtime-core) and
+  `KeysUnitInProcessTest` (new project `vidocq-runtime-it-noether-inprocess`: an entity in no list, a unit of the keys
+  alone, `@VidocqTest`), both red before the fix (`expected: <module acme.app> but was: <null>`; `0 entities` and
+  `Book is not an entity of persistence unit default`).
 - **Investigations**:
   - 2026-12-23: re-run on current `main`: 0 entities and the exception above under `@VidocqTest`, 1 entity with the
     `classes` key, 1 entity packaged.
+  - 2027-01-01: reproduced on `origin/main` (`ffee25c8cc`) with an application `vidocq create` (1.0.0-SNAPSHOT) wrote;
+    root cause found as above; fixed on the branch, the same application green with `1 persistence unit, 1 entity`
+    and no `classes` key.
 
 ## BUG-20261222-32 — Eclipse refused the provider a test compilation wrote, `_NoetherJpaAccess` being already defined
 
