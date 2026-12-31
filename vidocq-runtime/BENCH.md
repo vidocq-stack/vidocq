@@ -6,6 +6,31 @@
 
 ---
 
+## BENCH-20261231-01 — 30 min soak on a Clever Cloud task, the first one there (#272)
+
+- **Date**: 2026-12-31 20:29:31 to 20:59:48 UTC
+- **Commit**: `8250b9f13b` on `main` (1.0.0-SNAPSHOT)
+- **Hardware**: Clever Cloud virtual machine, size XL (8 vCPU, 16 GB); CPU model not recorded; Docker 29.10.2 (amd64)
+- **JVM**: the options of `compose.yml`, unchanged (`-Xms256m -Xmx256m`, G1, `AlwaysPreTouch`), 768 MiB for the container.
+  **A full GC is forced every 120 s**
+- **Load**: 32 users, 50 ms think time, HTTP/1.1, HTTPS and HTTP/2, the driver on the same machine
+- **Command**: `soak/clever/task.sh` with `SOAK_DURATION=PT30M`, which runs `./run.sh 8250b9f13b PT30M <results>`
+- **Results**: **PASSED** with the nightly margins (RSS +10 % + 48 MiB, live heap +10 % + 8 MiB). 1,649,928 requests,
+  0 errors, 0 restarts, no error line in the log of the application.
+
+  | Measure (median) | First third | Last third |
+  |---|---|---|
+  | live heap, B | 12,692,384 | 10,620,776 |
+  | RSS, kB | 533,544 | 533,940 |
+  | threads | 38 | 38 |
+  | descriptors | 56 | 56 |
+  | sockets | 37 | 37 |
+  | classes | 6847 | 6848 |
+  | direct buffers, B | 1,490,944 | 1,490,944 |
+  | p99, µs | 1482 | 1655 |
+
+- **Delta**: none. The earlier soaks ran on `macuntu`, another machine: this is the first reference of this machine size.
+
 ## BENCH-20261228-03 — Foy WebSocket: cost of the CDI request context of each callback (Vidocq/vidocq#65)
 
 Every callback of a WebSocket endpoint now runs in a CDI request context of its own. What does it cost on small messages?
