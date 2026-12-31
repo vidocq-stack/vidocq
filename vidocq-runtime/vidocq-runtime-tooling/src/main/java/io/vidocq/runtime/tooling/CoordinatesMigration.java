@@ -69,7 +69,7 @@ final class CoordinatesMigration {
     }
 
     /** The failure of a project that holds the names of 0.5, {@code renames}; {@code --fix} repairs it. */
-    static Diagnostic check(Map<String, String> renames) {
+    static Diagnostic diagnostic(Map<String, String> renames) {
         String names = renames.entrySet().stream().map(e -> e.getKey() + " → " + e.getValue())
                 .collect(Collectors.joining(", "));
         return Diagnostic.fail(CHECK, "names of Vidocq 0.5: " + names,

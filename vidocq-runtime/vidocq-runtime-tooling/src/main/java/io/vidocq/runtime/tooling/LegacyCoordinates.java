@@ -54,6 +54,9 @@ final class LegacyCoordinates {
             "io.vidocq.vauban.weaver.attached", "io.vidocq.vauban.weaver.startup");
 
     private static final String SEPARATOR = "(\\\\{0,2}[./])";
+    /** The dotted prefix every Vidocq name starts with. */
+    private static final String PREFIX = "io.vidocq.";
+    private static final Pattern DOT = Pattern.compile("\\.");
     private static final Pattern NAME = Pattern.compile("(?<!\\w)(L?)io" + SEPARATOR + "vidocq\\2("
             + String.join("|", FAMILY.keySet()) + ")\\b((?:\\.[\\w$-]+)*)");
     private static final Pattern EXTENSIONS = Pattern.compile("(?<!\\w)(L?)io" + SEPARATOR
@@ -83,7 +86,7 @@ final class LegacyCoordinates {
         while (names.find()) {
             if (!kept(names)) {
                 String brick = names.group(3);
-                renames.putIfAbsent("io.vidocq." + brick, "io.vidocq." + FAMILY.get(brick) + "." + brick);
+                renames.putIfAbsent(PREFIX + brick, PREFIX + FAMILY.get(brick) + "." + brick);
             }
         }
         return Collections.unmodifiableMap(renames);
@@ -100,7 +103,7 @@ final class LegacyCoordinates {
 
     /** A configuration key keeps its name: only a dotted name can be one. */
     private static boolean kept(MatchResult m) {
-        return ".".equals(m.group(2)) && isKey("io.vidocq." + m.group(3) + m.group(4), m.group(4));
+        return ".".equals(m.group(2)) && isKey(PREFIX + m.group(3) + m.group(4), m.group(4));
     }
 
     /** A configuration key: a segment in camelCase or with a hyphen, before any class name. */
@@ -108,7 +111,7 @@ final class LegacyCoordinates {
         if (KEYS.contains(whole)) {
             return true;
         }
-        String[] segments = tail.split("\\.");
+        String[] segments = DOT.split(tail);
         for (int i = 1; i < segments.length; i++) {
             String segment = segments[i];
             if (segment.isEmpty() || Character.isUpperCase(segment.charAt(0)) || "_$".indexOf(segment.charAt(0)) >= 0) {

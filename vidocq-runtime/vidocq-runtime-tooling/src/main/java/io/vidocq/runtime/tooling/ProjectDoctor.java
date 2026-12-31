@@ -161,7 +161,7 @@ public final class ProjectDoctor {
         }
         List<Diagnostic> diagnostics = new ArrayList<>();
         if (!project.legacyNames().isEmpty()) {
-            diagnostics.add(CoordinatesMigration.check(project.legacyNames()));
+            diagnostics.add(CoordinatesMigration.diagnostic(project.legacyNames()));
         }
         // The other checks read the project as the fix leaves it: an extension under its name of 0.5 is declared.
         Facts facts = migrated(project);
