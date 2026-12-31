@@ -1,6 +1,7 @@
 # The fuzzing as a Clever Cloud task
 
-State: a trial (Vidocq/vidocq#271). Nothing runs it on a schedule, and `fuzz-nightly.yml` still fuzzes every night.
+State on 2026-12-31 (Vidocq/vidocq#271): tried by hand, all the targets pass, no schedule yet. `fuzz-nightly.yml` keeps
+fuzzing every night until both have run side by side for a week.
 
 A Clever Cloud task starts a virtual machine, runs the image of this folder and stops the machine. `task.sh` clones the
 monorepo, runs `etc/fuzz/run.sh`, and keeps what it found in a Cellar bucket:
@@ -33,3 +34,8 @@ are described at the top of `task.sh`.
 ## Run it again
 
 `clever restart --alias fuzz` fuzzes the current state of `FUZZ_REF`. `clever stop --alias fuzz` stops a run.
+
+## When a package is renamed
+
+Jazzer files the corpus under the full name of the test class: after a rename, the old inputs are no longer read, without
+a message. Move the directories inside `corpus.tar.gz` (`corpus/<module>/<package.Class>/`) to the new names.
