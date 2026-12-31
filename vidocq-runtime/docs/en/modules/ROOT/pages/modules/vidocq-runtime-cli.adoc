@@ -951,6 +951,7 @@ read what the pom and `module-info.java` declare.
 |===
 | Check | Meaning
 
+| **Coordinates** | [.tag-new]#NEW# Shown only when the pom, `module-info.java`, a source of `src/main/java` or `src/test/java`, or a `META-INF/services` file holds a name of Vidocq 0.5: ✘ with each old name and its new one, `io.vidocq.cassini → io.vidocq.jakartaee.cassini`, `io.vidocq.runtime.extensions.jakartaee.core → io.vidocq.runtime.extensions.jakartaee`. Maven stops on `version is missing` before any goal of such a pom runs, so `mvn vidocq:doctor` cannot report it: run the CLI. `--fix` moves those files and renames the service files named after a brick interface; the configuration keys keep their names. The other checks read the project as the fix leaves it (xref:migration.adoc#coordinates-by-family[the bricks take the family of their specification]).
 | **Maven plugin** | ✔ `vidocq-runtime-maven-plugin` is in the `<build><plugins>` of the pom or of a parent; ✘ it is not, or only in `<pluginManagement>`: `vidocq dev` and `vidocq run` fail with `No plugin found for prefix 'vidocq'`, and the build generates no code.
 | **Main module** | ✔ the module the application starts: `vidocq.mainModule`, or `<mainModule>` in the configuration of the plugin; ✘ neither is set.
 | **Runtime core** | ✔ `vidocq-runtime-core` is in the runtime dependencies, declared or through another one; ✘ it is not, and the start fails with `Module io.vidocq.runtime.core not found`; ⚠ it is not declared, and Maven could not resolve the dependencies.
@@ -987,6 +988,10 @@ compared with, and what is not checked.
 
 A fixable ✘ or ⚠ is followed by `↳ Fix: vidocq doctor --fix`. `--fix` first repairs, then reports:
 
+* it moves the names of Vidocq 0.5 first [.tag-new]#NEW#: the coordinates of the pom, the `requires` of
+  `module-info.java`, the imports and names of `src/main/java` and `src/test/java`, and the `META-INF/services` files
+  named after a brick interface, read and written byte for byte, so a source in another encoding than UTF-8 keeps its
+  bytes (xref:migration.adoc#coordinates-by-family[the bricks take the family of their specification]);
 * it writes what the project needs to start (<<doctor-existing>>);
 * it wires the missing codegen bundles and removes those whose extension is gone, without a `<version>` when the BOM
   versions them; under a parent that wires them, it adds none;
