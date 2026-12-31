@@ -88,6 +88,10 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:testing.adoc#in-process[*`@VidocqTest` starts the application in the JVM of the test*] [.tag-new]#NEW#, as
   `@QuarkusTest` does: the test class is a bean, `@Inject` and `@ConfigProperty` work in it, and the classes with the
   same `properties` share one start. Its attributes `module` and `startupTimeoutSeconds` are gone.
+* *A persistence unit declared by keys finds its entities under `@VidocqTest`*: a unit of the
+  `vidocq.persistence.<unit>.*` keys that lists no `classes` nor `packages` started with `0 entities` in a test, and the
+  first `persist` failed with `... is not an entity of persistence unit <unit>`, though the packaged application found
+  them. The runtime now names the module of the test layer as the application module (BUG-20261223-02).
 * xref:migration.adoc#tests-on-the-class-path[*Behaviour change: the tests run on the class path.*]
   `vidocq-runtime-parent` and the parentless build run Surefire with `surefire.useModulePath=false`, and
   `vidocq:test-path` gives the test JVM the module path of the libraries, without `target/classes`: under the in-process

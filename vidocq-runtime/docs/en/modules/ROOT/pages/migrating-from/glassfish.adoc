@@ -224,9 +224,9 @@ explained where it belongs, and listed here so that you look for it in your code
 | Check the input by hand.
 | <<validation>>, Vidocq/vidocq#64 (1.1.0)
 
-| A test with `@VidocqTest` cannot hold a persistence unit: the start fails, or the unit has no entity.
-| `@VidocqIntegrationTest`.
-| <<tests>>, BUG-20261223-01, BUG-20261223-02
+| A test with `@VidocqTest` cannot hold a persistence unit of a `persistence.xml`: the start fails.
+| Declare the unit by keys, or use `@VidocqIntegrationTest`.
+| <<tests>>, BUG-20261223-01
 
 | `@ConfigProperty` on a parameter of a producer method fails at the first call.
 | Put it on a field.
@@ -1117,17 +1117,15 @@ class ShopTest {
 }
 ----
 
-*A `@VidocqTest` cannot hold a Noether unit on this snapshot.* The tests that inject beans into the test class are the
-ones people write first, and they are `@VidocqTest`. Two known bugs stop them on a persistence unit:
+*A `@VidocqTest` cannot hold the unit of a `persistence.xml` on this snapshot.* The tests that inject beans into the
+test class are the ones people write first, and they are `@VidocqTest`. With a `META-INF/persistence.xml` in the
+application module, the start fails with _Persistence unit default is declared 2 times_, in `target/classes` and in
+`target/vidocq-test-layer` (BUG-20261223-01). A unit declared by keys works under `@VidocqTest`: it finds the entities
+of the application module, as the packaged application does (BUG-20261223-02, fixed on the 1.0.0 line).
 
-* With a `META-INF/persistence.xml` in the application module, the start fails with _Persistence unit default is
-  declared 2 times_, in `target/classes` and in `target/vidocq-test-layer` (BUG-20261223-01).
-* With a unit declared by keys, the test fails with `<the entity class> is not an entity of persistence unit default`,
-  and the startup report says `1 persistence unit, 0 entities` (BUG-20261223-02).
-
-`@VidocqIntegrationTest` runs the same application correctly: use it, and read the effects through HTTP, as the sample
-does with a resource of its own that reports what the test needs. A test of an application with no persistence unit is
-not concerned.
+For a `persistence.xml`, `@VidocqIntegrationTest` runs the same application correctly: use it, and read the effects
+through HTTP, as the sample does with a resource of its own that reports what the test needs. A test of an application
+with no persistence unit is not concerned.
 
 [#build]
 == Build and run
@@ -1209,10 +1207,6 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `@VidocqTest` with a `persistence.xml`
 | `@VidocqIntegrationTest` (<<tests>>).
 | BUG-20261223-01
-
-| `@VidocqTest` with a unit declared by keys
-| `@VidocqIntegrationTest` (<<tests>>).
-| BUG-20261223-02
 
 | A record that checks in its constructor, in a module with a REST resource
 | Fixed on `main`; the entities of a type that holds such a record keep the reflective JSON-B mapping (<<jersey>>).

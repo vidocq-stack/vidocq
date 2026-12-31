@@ -746,11 +746,11 @@ class OrdersTest {
 }
 ----
 
-NOTE: A test that injects beans with `@VidocqTest` cannot hold a persistence unit today. With a
-`META-INF/persistence.xml` the start fails with _Persistence unit ... is declared 2 times_ (BUG-20261223-01), and a
-unit declared by keys reports `0 entities` and fails at the first query (BUG-20261223-02). Both come with the test
-layer of `@VidocqTest`: the same application works packaged and under `@VidocqIntegrationTest`. Use
-`@VidocqIntegrationTest` for a test of an application with a persistence unit, and read the effects through HTTP.
+NOTE: A test that injects beans with `@VidocqTest` cannot hold the unit of a `META-INF/persistence.xml` today: the
+start fails with _Persistence unit ... is declared 2 times_ (BUG-20261223-01). It comes with the test layer of
+`@VidocqTest`: the same application works packaged and under `@VidocqIntegrationTest`. Declare the unit by keys, which
+`@VidocqTest` reads as the packaged application does (BUG-20261223-02, fixed on the 1.0.0 line), or use
+`@VidocqIntegrationTest` and read the effects through HTTP.
 
 There is no micro-deployment: the test runs the application as it ships. Its dependencies are
 `vidocq-runtime-junit` and `junit-jupiter`, at `test` scope.

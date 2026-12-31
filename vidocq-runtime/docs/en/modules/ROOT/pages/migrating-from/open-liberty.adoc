@@ -124,9 +124,8 @@ explained where it belongs, and listed here so that you look for it in your code
 | `<welcome-file-list>`.
 | <<web>>
 
-| Under `@VidocqTest`, a `persistence.xml` stops the start (`declared 2 times`, BUG-20261223-01), and a unit
-  declared by keys finds no entity (`0 entities`, BUG-20261223-02).
-| Test a `persistence.xml` with `@VidocqIntegrationTest`; name the entities by key in a `@VidocqTest`.
+| Under `@VidocqTest`, a `persistence.xml` stops the start (`declared 2 times`, BUG-20261223-01).
+| Test a `persistence.xml` with `@VidocqIntegrationTest`, or declare the unit by keys.
 | <<tests>>
 
 | The `Dockerfile` of `vidocq:docker` says `EXPOSE 8080` whatever `vidocq.http.port` says (BUG-20261223-07).
@@ -827,17 +826,14 @@ class OrdersTest {
 }
 ----
 
-Three things to know:
+Two things to know:
 
 * *Dev services.* `vidocq create` wires dev services into the pom for the extensions that have one (a PostgreSQL
   container for the pool, a Keycloak one for JWT: xref:dev-services.adoc[Dev services]). A migration that moves its
   Testcontainers PostgreSQL keeps them; a test that must stay offline removes them and uses H2.
 * *A `persistence.xml` and `@VidocqTest`* do not go together (BUG-20261223-01, <<persistence>>): use
-  `@VidocqIntegrationTest`.
-* *A unit declared by keys under `@VidocqTest`* reads `0 entities` in the startup report, and the first query fails with
-  `... is not an entity of persistence unit default` (BUG-20261223-02). Naming the entity by key works:
-  `@VidocqTest(properties = "vidocq.persistence.default.classes=com.acme.orders.Order")`. The same sources, packaged,
-  find the entity with no key.
+  `@VidocqIntegrationTest`, or declare the unit by keys: `@VidocqTest` finds its entities with no key that lists them,
+  as the packaged application does (BUG-20261223-02, fixed on the 1.0.0 line).
 
 [#reverse]
 == What the bricks learned on Liberty
@@ -914,9 +910,9 @@ xref:{page-component-version}@noether::reference.adoc#server-deployment[Noether'
   up.
 | Vidocq/vidocq#1291
 
-| `persistence.xml` under `@VidocqTest`; the entity scan of a unit declared by keys under `@VidocqTest`
-| `@VidocqIntegrationTest`; `vidocq.persistence.<unit>.classes`.
-| BUG-20261223-01, BUG-20261223-02
+| `persistence.xml` under `@VidocqTest`
+| `@VidocqIntegrationTest`, or a unit declared by keys.
+| BUG-20261223-01
 
 | `EXPOSE` of the generated `Dockerfile`
 | `-Dvidocq.docker.exposedPort`.

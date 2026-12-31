@@ -171,9 +171,8 @@ defect.
 | <<elytron>>
 
 | `persistence.xml` in the application and `@VidocqTest`: every test class stops at start with `Persistence unit
-  orders is declared 2 times` (BUG-20261223-01). A unit declared by keys manages no entity in a test unless the test
-  lists them (BUG-20261223-02).
-| Declare the unit by keys, and give the test `vidocq.persistence.<unit>.classes`.
+  orders is declared 2 times` (BUG-20261223-01).
+| Declare the unit by keys: `@VidocqTest` finds its entities as the packaged application does.
 | <<tests>>
 
 | A module with JSP pages that `requires` a library that is an automatic module: `vidocq:generate` stops
@@ -1859,14 +1858,13 @@ use it, with these WildFly-specific points:
   resources next to `target/classes`. The same `persistence.xml` in the packaged application starts with `1 persistence
   unit, 3 entities` and serves the requests (checked on `main` of 2026-12-23). Until the bug is fixed, declare the unit
   by keys.
-* *A unit declared by keys manages no entity in a test* (BUG-20261223-02): "1 persistence unit, 0 entities" in the
-  startup report, and the first request fails with `PurchaseOrder is not an entity of persistence unit orders`. The same
-  keys in a packaged application find the entities. The sample lists them for the tests only:
+* *A unit declared by keys finds its entities in a test* as it does packaged: the test lists none (BUG-20261223-02,
+  fixed on the 1.0.0 line; before it, the startup report said "1 persistence unit, 0 entities" and the test had to
+  name them in `vidocq.persistence.<unit>.classes`).
 
 [source,java]
 ----
-@VidocqTest(properties = "vidocq.persistence.orders.classes=com.acme.orders.PurchaseOrder,"
-        + "com.acme.orders.AuditEntry,com.acme.orders.AppUser")
+@VidocqTest
 class OrdersTest {
     @Inject
     OrderService orders;
@@ -1992,10 +1990,6 @@ What Vidocq does not do today, and where it is tracked. *No ticket yet* is a gap
 | `persistence.xml` in `@VidocqTest`
 | BUG-20261223-01
 | Declare the unit by keys (<<tests>>).
-
-| A unit declared by keys in `@VidocqTest` has no entity
-| BUG-20261223-02
-| `vidocq.persistence.<unit>.classes` in the test (<<tests>>).
 
 | Automated rewrites
 | Vidocq/vidocq#1432 (1.0.x)
