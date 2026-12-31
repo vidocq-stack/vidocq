@@ -19,6 +19,8 @@
  */
 package io.vidocq.jakartaee.huygens.core.spi;
 
+import java.util.Map;
+
 /**
  * Enters the context a captured task must run in. Exported for the code the
  * build generates, not for applications.
@@ -26,6 +28,15 @@ package io.vidocq.jakartaee.huygens.core.spi;
 public interface ContextRunner {
 
     Scope enter();
+
+    /**
+     * The execution properties of the call a contextual proxy answers, or an empty
+     * map when none were given. The generated proxies expose them through
+     * {@link ContextualProxyInfo}.
+     */
+    default Map<String, String> executionProperties() {
+        return Map.of();
+    }
 
     interface Scope extends AutoCloseable {
         @Override

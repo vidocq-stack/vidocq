@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.jakartaee.huygens.core.ContextServiceSettings;
 import io.vidocq.jakartaee.huygens.core.spi.ContextRunner;
+import io.vidocq.jakartaee.huygens.core.spi.ContextualProxyInfo;
 import io.vidocq.jakartaee.huygens.core.spi.ContextualProxyProvider;
 import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import jakarta.enterprise.concurrent.spi.ThreadContextRestorer;
@@ -34,6 +35,7 @@ import jakarta.enterprise.concurrent.spi.ThreadContextSnapshot;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -108,6 +110,36 @@ class ContextualProxyTest {
 
     private static ContextServiceSettings settings() {
         return ContextServiceSettings.defaults();
+    }
+
+    /** A provider that records the properties it is given, under the type {@code type}. */
+    private static final class RecordingContext implements ThreadContextProvider {
+        private final String type;
+        Map<String, String> currentProps;
+        Map<String, String> clearedProps;
+
+        RecordingContext(String type) {
+            this.type = type;
+        }
+
+        @Override
+        public String getThreadContextType() {
+            return type;
+        }
+
+        @Override
+        public ThreadContextSnapshot currentContext(Map<String, String> props) {
+            currentProps = props;
+            return () -> () -> {
+            };
+        }
+
+        @Override
+        public ThreadContextSnapshot clearedContext(Map<String, String> props) {
+            clearedProps = props;
+            return () -> () -> {
+            };
+        }
     }
 
     // --- tests ---------------------------------------------------------------
@@ -194,6 +226,59 @@ class ContextualProxyTest {
     void getExecutionPropertiesOfAForeignObjectIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(new Object()));
         assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(null));
+    }
+
+    @Test
+    void executionPropertiesReachTheThreadContextProvidersOfAProxy() {
+        RecordingContext propagated = new RecordingContext("Propagated");
+        RecordingContext cleared = new RecordingContext("Cleared");
+        ContextServiceSettings settings = new ContextServiceSettings(Set.of("Propagated"), Set.of("Cleared"), Set.of());
+        Greeter instance = new Greeter();
+        Map<String, String> properties = Map.of("vendor_a.key", "value");
+
+        ContextualProxies.createProxy(List.of(propagated, cleared), settings, instance,
+                properties, List.of(Greeting.class), List.of());
+
+        assertEquals(properties, propagated.currentProps);
+        assertEquals(properties, cleared.clearedProps);
+    }
+
+    @Test
+    void theRunnerGivenToAProviderCarriesTheExecutionProperties() {
+        Greeter instance = new Greeter();
+        Map<String, String> properties = Map.of("vendor_a.key", "value");
+        List<ContextRunner> runners = new ArrayList<>();
+        ContextualProxyProvider provider = (interfaces, target, context) -> {
+            runners.add(context);
+            return null;
+        };
+
+        ContextualProxies.createProxy(List.of(), settings(), instance,
+                properties, List.of(Greeting.class), List.of(provider));
+
+        assertEquals(1, runners.size());
+        assertEquals(properties, runners.get(0).executionProperties());
+    }
+
+    @Test
+    void theDefaultExecutionPropertiesOfARunnerAreEmpty() {
+        ContextRunner runner = () -> () -> {
+        };
+
+        assertEquals(Map.of(), runner.executionProperties());
+    }
+
+    @Test
+    void getExecutionPropertiesAcceptsAContextualProxyInfo() {
+        Greeter instance = new Greeter();
+        Map<String, String> properties = Map.of("vendor_a.key", "value");
+        // The shape of a generated proxy: a ContextualProxyInfo carrying the properties of the call.
+        ContextualProxyProvider provider = (interfaces, target, context) -> (ContextualProxyInfo) () -> properties;
+
+        Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
+                properties, List.of(Greeting.class), List.of(provider));
+
+        assertEquals(properties, ContextualProxies.getExecutionProperties(proxy));
     }
 
     @Test

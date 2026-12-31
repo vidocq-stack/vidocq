@@ -21,6 +21,7 @@ package io.vidocq.jakartaee.huygens.core.internal;
 
 import io.vidocq.jakartaee.huygens.core.ContextServiceSettings;
 import io.vidocq.jakartaee.huygens.core.spi.ContextRunner;
+import io.vidocq.jakartaee.huygens.core.spi.ContextualProxyInfo;
 import io.vidocq.jakartaee.huygens.core.spi.ContextualProxyProvider;
 import jakarta.enterprise.concurrent.spi.ThreadContextProvider;
 import java.lang.reflect.Proxy;
@@ -73,7 +74,7 @@ public final class ContextualProxies {
                 throw new IllegalArgumentException("The instance does not implement " + intf);
             }
         }
-        ContextCapture capture = ContextCapture.capture(providers, settings);
+        ContextCapture capture = ContextCapture.capture(providers, settings, executionProperties);
         ContextRunner context = capture.runner();
         for (ContextualProxyProvider provider : proxyProviders) {
             Object proxy = provider.create(interfaces, instance, context);
@@ -86,9 +87,15 @@ public final class ContextualProxies {
 
     /**
      * The execution properties of a contextual proxy created by this brick, or
-     * {@code null} when none were given. A foreign object is refused.
+     * {@code null} when none were given. A foreign object is refused. Both kinds of
+     * proxy are accepted: the generated ones, which carry a
+     * {@link io.vidocq.jakartaee.huygens.core.spi.ContextualProxyInfo}, and the
+     * {@link Proxy} fallback.
      */
     public static Map<String, String> getExecutionProperties(Object contextualProxy) {
+        if (contextualProxy instanceof ContextualProxyInfo info) {
+            return info.executionProperties();
+        }
         if (contextualProxy != null && Proxy.isProxyClass(contextualProxy.getClass())) {
             var handler = Proxy.getInvocationHandler(contextualProxy);
             if (handler instanceof ReflectiveProxy.ContextualInvocationHandler contextual) {

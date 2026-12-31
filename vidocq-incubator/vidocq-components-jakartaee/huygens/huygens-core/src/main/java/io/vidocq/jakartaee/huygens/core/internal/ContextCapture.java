@@ -40,32 +40,48 @@ import java.util.function.Supplier;
 public final class ContextCapture {
 
     private final List<ThreadContextSnapshot> snapshots;
+    private final Map<String, String> executionProperties;
 
-    private ContextCapture(List<ThreadContextSnapshot> snapshots) {
+    private ContextCapture(List<ThreadContextSnapshot> snapshots, Map<String, String> executionProperties) {
         this.snapshots = snapshots;
+        this.executionProperties = executionProperties;
     }
 
     /**
      * Captures the current thread context of the providers, following the settings:
      * a type named in propagated is captured from this thread, a type named in
      * cleared yields its empty context, a type named in unchanged is left alone, and
-     * a type named nowhere else is captured when "Remaining" is propagated.
+     * a type named nowhere else is captured when "Remaining" is propagated. The
+     * providers get an empty property map.
      */
     public static ContextCapture capture(List<ThreadContextProvider> providers, ContextServiceSettings settings) {
+        return capture(providers, settings, Map.of());
+    }
+
+    /**
+     * Captures the current thread context of the providers, following the settings:
+     * a type named in propagated is captured from this thread, a type named in
+     * cleared yields its empty context, a type named in unchanged is left alone, and
+     * a type named nowhere else is captured when "Remaining" is propagated. The
+     * providers get the {@code executionProperties} of the contextual object being
+     * created.
+     */
+    public static ContextCapture capture(List<ThreadContextProvider> providers, ContextServiceSettings settings,
+            Map<String, String> executionProperties) {
         List<ThreadContextSnapshot> snapshots = new ArrayList<>();
         for (ThreadContextProvider provider : providers) {
             String type = provider.getThreadContextType();
             if (settings.propagated().contains(type)) {
-                snapshots.add(provider.currentContext(Map.of()));
+                snapshots.add(provider.currentContext(executionProperties));
             } else if (settings.cleared().contains(type)) {
-                snapshots.add(provider.clearedContext(Map.of()));
+                snapshots.add(provider.clearedContext(executionProperties));
             } else if (settings.unchanged().contains(type)) {
                 // Left alone: the executing thread keeps its own context of this type.
             } else if (settings.propagated().contains(ContextServiceDefinition.ALL_REMAINING)) {
-                snapshots.add(provider.currentContext(Map.of()));
+                snapshots.add(provider.currentContext(executionProperties));
             }
         }
-        return new ContextCapture(List.copyOf(snapshots));
+        return new ContextCapture(List.copyOf(snapshots), Map.copyOf(executionProperties));
     }
 
     /** Runs the task with the capture applied. */
@@ -101,12 +117,21 @@ public final class ContextCapture {
     /**
      * The capture as a {@link ContextRunner}: {@link ContextRunner#enter()} begins
      * every snapshot and the returned scope ends them, for the generated
-     * contextual proxies and the reflective fallback.
+     * contextual proxies and the reflective fallback. The runner also carries the
+     * execution properties of the contextual object being created.
      */
     public ContextRunner runner() {
-        return () -> {
-            List<ThreadContextRestorer> begun = begin();
-            return () -> endAll(begun);
+        return new ContextRunner() {
+            @Override
+            public Scope enter() {
+                List<ThreadContextRestorer> begun = begin();
+                return () -> endAll(begun);
+            }
+
+            @Override
+            public Map<String, String> executionProperties() {
+                return executionProperties;
+            }
         };
     }
 
