@@ -19,8 +19,8 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml;
 
-import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations;
-import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations.Declaration;
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDeclarations;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -71,7 +71,7 @@ class WebXmlPoolsTest {
         loader.close();
     }
 
-    private List<Declaration> declared(String... elements) throws IOException {
+    private List<ResourceDefinition> declared(String... elements) throws IOException {
         Files.writeString(application.resolve("web.xml"), "<web-app xmlns=\"https://jakarta.ee/xml/ns/jakartaee\""
                 + " version=\"6.1\">" + String.join("", elements) + "</web-app>");
         return pools.declared(loader);
@@ -87,7 +87,7 @@ class WebXmlPoolsTest {
 
     @Test
     void eachMemberIsTheSettingOfThePool() throws IOException {
-        List<Declaration> declared = declared(dataSource("java:app/jdbc/orders",
+        List<ResourceDefinition> declared = declared(dataSource("java:app/jdbc/orders",
                 "<class-name>org.h2.jdbcx.JdbcDataSource</class-name>", URL_ORDERS, "<user>sa</user>",
                 "<password>" + SECRET + "</password>",
                 "<property><name>MODE</name><value>PostgreSQL</value></property>",
@@ -95,7 +95,7 @@ class WebXmlPoolsTest {
                 "<max-pool-size>4</max-pool-size>", "<min-pool-size>1</min-pool-size>",
                 "<max-idle-time>60</max-idle-time>"));
 
-        assertEquals(List.of(new Declaration("<data-source>", "java:app/jdbc/orders",
+        assertEquals(List.of(new ResourceDefinition("datasource", "java:app/jdbc/orders", "<data-source>",
                 Map.of("url", "jdbc:h2:mem:orders", "user", "sa", "password", SECRET, "maxPoolSize", "4",
                         "minPoolSize", "1", "maxIdleTime", "60"),
                 Map.of("MODE", "PostgreSQL", "EMPTY", ""))), declared);
@@ -109,7 +109,7 @@ class WebXmlPoolsTest {
     @Test
     void anEmptyMemberIsNotSet() throws IOException {
         assertEquals(Map.of(), declared(dataSource("jdbc/orders", "<url/>", "<user> </user>",
-                "<max-pool-size/>")).getFirst().values());
+                "<max-pool-size/>")).getFirst().settings());
     }
 
     @Test
@@ -118,11 +118,11 @@ class WebXmlPoolsTest {
                 + dataSource("jdbc/library", "<url>jdbc:h2:mem:library</url>")
                 + dataSource("jdbc/orders", "<url>jdbc:h2:mem:theirs</url>") + "</web-fragment>");
 
-        List<Declaration> declared = declared(dataSource("jdbc/orders", URL_ORDERS));
+        List<ResourceDefinition> declared = declared(dataSource("jdbc/orders", URL_ORDERS));
 
         assertEquals(List.of("java:comp/env/jdbc/orders", "java:comp/env/jdbc/library"),
-                declared.stream().map(Declaration::name).toList());
-        assertEquals("jdbc:h2:mem:orders", declared.getFirst().values().get("url"), "web.xml wins over a fragment");
+                declared.stream().map(ResourceDefinition::name).toList());
+        assertEquals("jdbc:h2:mem:orders", declared.getFirst().settings().get("url"), "web.xml wins over a fragment");
     }
 
     @Test
@@ -197,7 +197,7 @@ class WebXmlPoolsTest {
     @Test
     void theClassPathFindsItToo() throws IOException {
         try (var in = WebXmlPools.class.getResourceAsStream(
-                "/META-INF/services/" + PoolDeclarations.class.getName())) {
+                "/META-INF/services/" + ResourceDeclarations.class.getName())) {
             assertEquals(WebXmlPools.class.getName(), new String(in.readAllBytes(), StandardCharsets.UTF_8).strip());
         }
     }

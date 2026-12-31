@@ -23,6 +23,11 @@
             <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
             <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
         </dependency>
+        <!-- The resource definitions this module declares. -->
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-resource-spi</artifactId>
+        </dependency>
         <!-- Reads web.xml and the web fragments. -->
         <dependency>
             <groupId>io.vidocq.foy</groupId>

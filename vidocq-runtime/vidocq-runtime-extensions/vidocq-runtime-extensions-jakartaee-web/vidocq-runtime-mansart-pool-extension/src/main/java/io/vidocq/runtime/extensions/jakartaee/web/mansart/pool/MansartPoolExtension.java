@@ -34,6 +34,9 @@ import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.runtime.spi.report.Verbosity;
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDeclarations;
+import io.vidocq.runtime.spi.resource.ResourceDefinitions;
 import jakarta.enterprise.inject.literal.NamedLiteral;
 import jakarta.enterprise.inject.spi.BeanManager;
 
@@ -47,7 +50,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicReference;
@@ -110,7 +112,7 @@ import java.util.stream.Collectors;
  * <p><b>{@code @DataSourceDefinition}.</b> The codegen lists the ones of the application ({@link DefinedDataSources}):
  * each is a named pool, {@code jdbc/orders} for {@code java:app/jdbc/orders}, which the keys of that pool complete or
  * replace one by one. A configured {@code url} leaves the definition out whole. So are the pools another extension
- * declares ({@link PoolDeclarations}), the {@code <data-source>}s of {@code web.xml} for one, which replace the
+ * declares ({@link ResourceDeclarations}), the {@code <data-source>}s of {@code web.xml} for one, which replace the
  * annotation of the same pool.</p>
  *
  * <p><b>Startup report and dev console.</b> The extension writes its {@code mansart-pool} section of the
@@ -167,15 +169,15 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private Map<String, PoolConfig> namedConfigs = Map.of();
     /** The named datasources the application declared at build time, kept for a restore. */
     private Set<String> declared = Set.of();
-    /** The {@code @DataSourceDefinition}s and {@link PoolDeclarations} of the application by pool name, kept for a restore. */
+    /** The {@code @DataSourceDefinition}s and the {@link ResourceDeclarations} of the application by pool name, kept for a restore. */
     private Map<String, PoolDefinition> definitions = Map.of();
     /** Open named pools, keyed by datasource name. */
     private final Map<String, MansartDataSource> namedPools = new LinkedHashMap<>();
     /** The dev service that provided a pool's URL, keyed by the pool's key prefix, {@code vidocq.pool[.<name>].}. */
     private Map<String, String> devServices = Map.of();
     private boolean suspended;
-    /** What gives the pools other extensions declare, at each start. */
-    private final Supplier<List<PoolDeclarations>> declarations;
+    /** What gives the resource definitions of the application, at each start. */
+    private final Function<ClassLoader, List<ResourceDefinition>> resourceDefinitions;
     /** Kept to read the settings again at a restore: the environment of the restored process can differ. */
     private VidocqConfig configuration;
 
@@ -207,15 +209,15 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private record PoolView(String label, boolean isDefault, MansartDataSource pool, String safeUrl, String kind,
                             boolean urlCredentials, String devService) {}
 
-    /** The extension, with the pools the {@link PoolDeclarations} providers of the application declare. */
+    /** The extension, with the resource definitions of the application: the files the build wrote and the
+     * {@link ResourceDeclarations} providers the runtime loads. */
     public MansartPoolExtension() {
-        this(() -> ServiceLoader.load(PoolDeclarations.class, PoolDeclarations.class.getClassLoader()).stream()
-                .map(ServiceLoader.Provider::get).toList());
+        this.resourceDefinitions = loader -> ResourceDefinitions.of("datasource", loader);
     }
 
     /** For the tests, where the module's own {@code provides} is not read. */
-    MansartPoolExtension(Supplier<List<PoolDeclarations>> declarations) {
-        this.declarations = declarations;
+    MansartPoolExtension(Supplier<List<ResourceDeclarations>> declarations) {
+        this.resourceDefinitions = loader -> ResourceDefinitions.of("datasource", loader, declarations.get());
     }
 
     @Override
@@ -242,9 +244,10 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     public void configure(VidocqConfig vidocqConfig) {
         this.configuration = vidocqConfig;
         this.declared     = DeclaredDataSources.names(Thread.currentThread().getContextClassLoader());
-        this.definitions  = DefinedDataSources.read(Thread.currentThread().getContextClassLoader(), declarations.get());
+        this.definitions  = DefinedDataSources.byPool(
+                resourceDefinitions.apply(Thread.currentThread().getContextClassLoader()));
         this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX, null);   // @Default (null if no url)
-        // vidocq.pool.<name>.*, the @DataSourceDefinitions and the PoolDeclarations
+        // vidocq.pool.<name>.*, the @DataSourceDefinitions and the declarations
         this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared, definitions);
         this.devServices  = devServices(vidocqConfig);               // vidocq.dev.provided.vidocq.pool[.<name>].url
         PoolKeys.ignored(vidocqConfig.getPropertyNames()).forEach(key -> LOG.log(System.Logger.Level.WARNING, key));

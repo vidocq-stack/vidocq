@@ -22,7 +22,8 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml;
 import io.vidocq.foy.internal.boot.ApplicationSources;
 import io.vidocq.foy.internal.webxml.EnvironmentElement;
 import io.vidocq.foy.internal.webxml.EnvironmentElement.Child;
-import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations;
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDeclarations;
 import jakarta.servlet.ServletException;
 
 import java.util.HashMap;
@@ -41,7 +42,7 @@ import java.util.regex.Pattern;
  * <p>{@code VidocqDataSourcesProcessor} knows this class by its name: it generates the beans of these pools only when
  * the compilation sees it.
  */
-public final class WebXmlPools implements PoolDeclarations {
+public final class WebXmlPools implements ResourceDeclarations {
 
     private static final System.Logger LOG = System.getLogger(WebXmlPools.class.getName());
 
@@ -75,20 +76,20 @@ public final class WebXmlPools implements PoolDeclarations {
     }
 
     @Override
-    public List<Declaration> declared(ClassLoader application) {
+    public List<ResourceDefinition> declared(ClassLoader application) {
         if (application == null) {
             return List.of();
         }
         try {
             return ApplicationSources.environment(application).stream()
-                    .filter(element -> element.element().equals(ELEMENT)).map(this::declaration).toList();
+                    .filter(element -> element.element().equals(ELEMENT)).map(this::definition).toList();
         } catch (ServletException unreadable) {
             throw new IllegalStateException("The <data-source>s of the web descriptors cannot be read: "
                     + unreadable.getMessage(), unreadable);
         }
     }
 
-    private Declaration declaration(EnvironmentElement element) {
+    private ResourceDefinition definition(EnvironmentElement element) {
         String name = element.name().startsWith("java:") ? element.name() : ENVIRONMENT + element.name();
         String pool = NAMESPACES.stream().filter(space -> name.startsWith(space) && !name.endsWith("/")).map(space -> name.substring(space.length()))
                 .findFirst().orElse("");
@@ -117,7 +118,7 @@ public final class WebXmlPools implements PoolDeclarations {
             warnings.accept(written(name) + " has a password, which the packaged application holds in clear: set"
                     + " vidocq.pool." + pool + "." + PASSWORD + " in the configuration instead");
         }
-        return new Declaration(ORIGIN, name, values, properties);
+        return new ResourceDefinition("datasource", name, ORIGIN, values, properties);
     }
 
     private static void put(Map<String, String> values, String key, String value) {

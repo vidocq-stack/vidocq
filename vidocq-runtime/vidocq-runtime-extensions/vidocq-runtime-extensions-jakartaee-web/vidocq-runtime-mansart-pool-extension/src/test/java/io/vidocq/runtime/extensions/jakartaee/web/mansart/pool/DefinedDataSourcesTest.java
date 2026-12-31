@@ -22,6 +22,9 @@ package io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
 import io.vidocq.mansart.pool.PoolConfig;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.TestContexts.ReportContext;
 import io.vidocq.runtime.spi.report.LaunchMode;
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
+import io.vidocq.runtime.spi.resource.ResourceDefinitions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,8 +52,9 @@ class DefinedDataSourcesTest {
     private static final String POOL = "jdbc/orders";
     private static final String PASSWORD = "pw-0rders-1";
     private static final String PROPERTY = "pr0perty-1";
-    private static final String[] ORDERS = {"1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:defined-orders",
-            "1.user=sa", "1.password=" + PASSWORD, "1.maxPoolSize=4", "1.property.DB_CLOSE_DELAY=-1"};
+    private static final ResourceDefinition ORDERS = annotation("java:app/jdbc/orders",
+            Map.of("url", "jdbc:h2:mem:defined-orders", "user", "sa", "password", PASSWORD, "maxPoolSize", "4"),
+            Map.of("DB_CLOSE_DELAY", "-1"));
 
     @TempDir
     private Path application;
@@ -74,11 +78,17 @@ class DefinedDataSourcesTest {
         deployment.close();
     }
 
+    /** A {@code @DataSourceDefinition} as the build's processor writes it. */
+    private static ResourceDefinition annotation(String name, Map<String, String> values,
+            Map<String, String> properties) {
+        return new ResourceDefinition("datasource", name, "@DataSourceDefinition", values, properties);
+    }
+
     /** What the processor writes when it compiles a module with a definition. */
-    private static void define(Path module, String... lines) throws IOException {
-        Path file = module.resolve("META-INF/vidocq/datasource-definitions.properties");
+    private static void define(Path module, ResourceDefinition definition) throws IOException {
+        Path file = module.resolve(ResourceDefinitionFile.path("datasource"));
         Files.createDirectories(file.getParent());
-        Files.write(file, List.of(lines));
+        Files.writeString(file, ResourceDefinitionFile.write(List.of(definition)));
     }
 
     private PoolConfig configured(String... keysAndValues) {
@@ -128,7 +138,7 @@ class DefinedDataSourcesTest {
         assertNull(report().value("jdbc/orders defined by"), "the configuration gives the pool");
         extension.onStop();
 
-        define(application, "1.name=java:app/jdbc/orders");
+        define(application, annotation("java:app/jdbc/orders", Map.of(), Map.of()));
         configured();
         extension.onStop();
         assertEquals(List.of(), report().anomalies(), "a stopped extension reports nothing");
@@ -155,7 +165,7 @@ class DefinedDataSourcesTest {
 
     @Test
     void aDefinitionWithoutAUrlOpensNothingAndSaysWhichKeyToSet() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.user=sa");
+        define(application, annotation("java:app/jdbc/orders", Map.of("user", "sa"), Map.of()));
 
         assertNull(configured());
         extension.beforeStart(new VaubanCustomizer());
@@ -167,8 +177,8 @@ class DefinedDataSourcesTest {
     /** What a server accepts must not be refused because of a default of Mansart. */
     @Test
     void aDefaultOfThePoolGivesWayToTheDefinition() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.minPoolSize=20",
-                "1.maxIdleTime=7200");
+        define(application, annotation("java:app/jdbc/orders",
+                Map.of("url", "jdbc:h2:mem:o", "minPoolSize", "20", "maxIdleTime", "7200"), Map.of()));
         PoolConfig config = configured();
 
         assertEquals(20, config.minIdle());
@@ -179,8 +189,8 @@ class DefinedDataSourcesTest {
 
     @Test
     void aSizeOrATimeThatMeansNothingIsTheDefault() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.minPoolSize=-5",
-                "1.maxPoolSize=0", "1.maxIdleTime=0");
+        define(application, annotation("java:app/jdbc/orders",
+                Map.of("url", "jdbc:h2:mem:o", "minPoolSize", "-5", "maxPoolSize", "0", "maxIdleTime", "0"), Map.of()));
         PoolConfig config = configured();
 
         assertEquals(0, config.minIdle());
@@ -215,7 +225,7 @@ class DefinedDataSourcesTest {
     @Test
     void twoDefinitionsOfOnePoolRefuseTheStart() throws IOException {
         define(application, ORDERS);
-        define(library, "1.name=java:comp/env/jdbc/orders", "1.url=jdbc:h2:mem:s3cret-url");
+        define(library, annotation("java:comp/env/jdbc/orders", Map.of("url", "jdbc:h2:mem:s3cret-url"), Map.of()));
         var configuration = TestContexts.config();
 
         String message = assertThrows(IllegalStateException.class, () -> extension.configure(configuration)).getMessage();
@@ -224,16 +234,31 @@ class DefinedDataSourcesTest {
         assertFalse(message.contains(PASSWORD) || message.contains("s3cret-url"), message);
     }
 
+    /** A descriptor's data source replaces the annotation of the same pool, even under another name. */
+    @Test
+    void aDeclaredDataSourceReplacesTheAnnotationOfTheSamePool() {
+        Map<String, PoolDefinition> pools = DefinedDataSources.byPool(List.of(
+                annotation("java:app/jdbc/orders", Map.of("url", "jdbc:h2:mem:annotated", "user", "sa"), Map.of()),
+                new ResourceDefinition("datasource", "java:comp/env/jdbc/orders", "<data-source>",
+                        Map.of("url", "jdbc:h2:mem:declared"), Map.of())));
+
+        assertEquals(Set.of(POOL), pools.keySet());
+        PoolDefinition pool = pools.get(POOL);
+        assertEquals("jdbc:h2:mem:declared", pool.settings().get("url"));
+        assertFalse(pool.settings().containsKey("username"), pool.toString());
+    }
+
     @Test
     void noSecretIsShown() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:postgresql://u:s3cret-url@db/o",
-                "1.password=" + PASSWORD, "1.property.sslpassword=" + PROPERTY);
+        define(application, annotation("java:app/jdbc/orders",
+                Map.of("url", "jdbc:postgresql://u:s3cret-url@db/o"),
+                Map.of("password", PASSWORD, "sslpassword", PROPERTY)));
         configured();
         extension.beforeStart(new VaubanCustomizer());
 
         RecordedSection section = report();
         String shown = section.rows() + " " + section.summary() + section.anomalies()
-                + DefinedDataSources.read(deployment);
+                + DefinedDataSources.byPool(ResourceDefinitions.of("datasource", deployment));
         for (String secret : List.of(PASSWORD, PROPERTY, "s3cret-url")) {
             assertFalse(shown.contains(secret), shown);
         }
@@ -243,8 +268,8 @@ class DefinedDataSourcesTest {
     /** The driver takes its properties after the user and the password: the configured ones must win. */
     @Test
     void theCredentialsAmongThePropertiesAreTheCredentials() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.property.user=sa",
-                "1.property.password=" + PASSWORD, "1.property.MODE=PostgreSQL");
+        define(application, annotation("java:app/jdbc/orders", Map.of("url", "jdbc:h2:mem:o"),
+                Map.of("user", "sa", "password", PASSWORD, "MODE", "PostgreSQL")));
 
         PoolConfig config = configured();
         assertEquals("sa", config.username());
@@ -259,8 +284,9 @@ class DefinedDataSourcesTest {
     /** One configured bound moves the other one of the definition. */
     @Test
     void aConfiguredBoundWinsOverTheOtherBoundOfTheDefinition() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.minPoolSize=20",
-                "1.maxPoolSize=30", "1.maxIdleTime=3600");
+        define(application, annotation("java:app/jdbc/orders",
+                Map.of("url", "jdbc:h2:mem:o", "minPoolSize", "20", "maxPoolSize", "30", "maxIdleTime", "3600"),
+                Map.of()));
 
         PoolConfig config = configured("vidocq.pool.jdbc/orders.maxSize", "5",
                 "vidocq.pool.jdbc/orders.maxLifetime", "PT20M");
@@ -275,8 +301,8 @@ class DefinedDataSourcesTest {
 
     @Test
     void aDefinitionThePoolRefusesIsNamed() throws IOException {
-        define(application, "1.name=java:app/jdbc/orders", "1.url=jdbc:h2:mem:o", "1.minPoolSize=9",
-                "1.maxPoolSize=3");
+        define(application, annotation("java:app/jdbc/orders",
+                Map.of("url", "jdbc:h2:mem:o", "minPoolSize", "9", "maxPoolSize", "3"), Map.of()));
         var configuration = TestContexts.config();
 
         String message = assertThrows(IllegalArgumentException.class, () -> extension.configure(configuration))
@@ -288,12 +314,18 @@ class DefinedDataSourcesTest {
     @Test
     void aListTheBuildDidNotWriteSoAsksForABuild() throws IOException {
         var configuration = TestContexts.config();
-        for (String line : List.of("nodot=x", "1.url=jdbc:h2:mem:o", "1.maxPoolSize=many")) {
-            define(application, line.startsWith("1.max") ? "1.name=java:app/a" : "", line);
+        Path file = application.resolve(ResourceDefinitionFile.path("datasource"));
+        Files.createDirectories(file.getParent());
+        for (String content : List.of(
+                "nodot=x\n",
+                "0.type=datasource\n0.name=java:app/a\n0.origin=@DataSourceDefinition\n",
+                "0.type=datasource\n0.name=java:app/a\n0.origin=@DataSourceDefinition\n0.maxPoolSize=many\nend=1\n")) {
+            Files.writeString(file, content);
 
             String message = assertThrows(IllegalStateException.class, () -> extension.configure(configuration))
                     .getMessage();
-            assertTrue(message.contains("datasource-definitions.properties") && message.contains("build"), message);
+            assertTrue(message.contains(ResourceDefinitionFile.path("datasource")) && message.contains("build"),
+                    message);
         }
     }
 }

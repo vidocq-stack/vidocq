@@ -23,6 +23,8 @@ import io.vidocq.mansart.pool.PoolConfig;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.TestContexts.ReportContext;
 import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.TestContexts.StartContext;
 import io.vidocq.runtime.spi.report.LaunchMode;
+import io.vidocq.runtime.spi.resource.ResourceDefinition;
+import io.vidocq.runtime.spi.resource.ResourceDefinitionFile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,13 +53,13 @@ class PoolDeclarationsTest {
     private static final String NAME = "java:app/jdbc/orders";
     private static final String ELEMENT = "<data-source>";
     private static final String PASSWORD = "pw-0rders-2";
-    private static final PoolDeclarations.Declaration ORDERS = declaration(NAME, Map.of("url",
+    private static final ResourceDefinition ORDERS = declaration(NAME, Map.of("url",
             "jdbc:h2:mem:declared-orders", "user", "sa", "password", PASSWORD, "maxPoolSize", "4"));
 
     @TempDir
     private Path application;
 
-    private final List<PoolDeclarations.Declaration> declared = new ArrayList<>();
+    private final List<ResourceDefinition> declared = new ArrayList<>();
     private final MansartPoolExtension extension = new MansartPoolExtension(() -> List.of(loader -> {
         assertSame(Thread.currentThread().getContextClassLoader(), loader);
         return declared;
@@ -65,8 +67,8 @@ class PoolDeclarationsTest {
     private final ClassLoader before = Thread.currentThread().getContextClassLoader();
     private URLClassLoader deployment;
 
-    private static PoolDeclarations.Declaration declaration(String name, Map<String, String> values) {
-        return new PoolDeclarations.Declaration(ELEMENT, name, values, Map.of("DB_CLOSE_DELAY", "-1"));
+    private static ResourceDefinition declaration(String name, Map<String, String> values) {
+        return new ResourceDefinition("datasource", name, ELEMENT, values, Map.of("DB_CLOSE_DELAY", "-1"));
     }
 
     @BeforeEach
@@ -95,10 +97,11 @@ class PoolDeclarationsTest {
 
     /** The {@code @DataSourceDefinition} of the same pool, with a user the declaration does not have. */
     private void annotate() throws IOException {
-        Path file = application.resolve("META-INF/vidocq/datasource-definitions.properties");
+        Path file = application.resolve(ResourceDefinitionFile.path("datasource"));
         Files.createDirectories(file.getParent());
-        Files.write(file, List.of("1.name=" + NAME, "1.url=jdbc:h2:mem:annotated", "1.user=annotated",
-                "1.password=annotated-pw", "1.minPoolSize=2"));
+        Files.writeString(file, ResourceDefinitionFile.write(List.of(new ResourceDefinition("datasource", NAME,
+                "@DataSourceDefinition", Map.of("url", "jdbc:h2:mem:annotated", "user", "annotated",
+                        "password", "annotated-pw", "minPoolSize", "2"), Map.of()))));
     }
 
     @Test

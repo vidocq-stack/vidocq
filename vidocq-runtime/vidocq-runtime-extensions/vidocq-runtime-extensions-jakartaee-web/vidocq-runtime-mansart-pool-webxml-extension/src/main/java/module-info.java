@@ -25,8 +25,9 @@
  */
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml {
     requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
+    requires io.vidocq.runtime.spi.resource;
     requires io.vidocq.foy.core;
 
-    provides io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations
+    provides io.vidocq.runtime.spi.resource.ResourceDeclarations
             with io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.webxml.WebXmlPools;
 }

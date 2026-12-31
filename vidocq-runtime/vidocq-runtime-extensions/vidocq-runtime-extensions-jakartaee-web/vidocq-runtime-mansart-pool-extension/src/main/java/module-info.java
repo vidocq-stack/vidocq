@@ -28,6 +28,7 @@
 @io.vidocq.vauban.api.HostBeans(javax.sql.DataSource.class)
 module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool {
     requires transitive io.vidocq.runtime.spi;
+    requires io.vidocq.runtime.spi.resource;
     requires io.vidocq.vauban.core;
     // Re-exported: the application reads the pool API (Vidocq/vidocq#1241).
     requires transitive io.vidocq.mansart.pool.api;
@@ -47,9 +48,6 @@ module io.vidocq.runtime.extensions.jakartaee.web.mansart.pool {
 
     // Connection decorators, a telemetry glue module's JDBC spans for one (BUG-20261030-25).
     uses io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.JdbcConnectionDecorator;
-
-    // The pools another extension declares, such as the <data-source>s of web.xml.
-    uses io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.PoolDeclarations;
 
     provides io.vidocq.runtime.spi.VidocqExtension
             with io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.MansartPoolExtension;
