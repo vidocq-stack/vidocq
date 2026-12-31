@@ -42,6 +42,8 @@ import java.util.function.UnaryOperator;
 final class MigrationRun {
 
     private static final System.Logger LOG = System.getLogger(MigrationRun.class.getName());
+    /** The start of every line this class logs. */
+    private static final String LOG_PREFIX = "vdsmlt: ";
     private static final int STATEMENT_EXCERPT = 200;
 
     private final MigrationTarget target;
@@ -250,7 +252,7 @@ final class MigrationRun {
             Script script = scriptOf(row.version()).orElseThrow();
             table.setChecksum(work, row.rank(), script.checksum());
             work.commit();
-            LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " recorded the checksum of V"
+            LOG.log(System.Logger.Level.INFO, LOG_PREFIX + target.dataSourceName() + " recorded the checksum of V"
                     + row.version() + " (" + script.path() + ")");
         }
         return pending;
@@ -297,7 +299,7 @@ final class MigrationRun {
             restoreSchema(work, schema);
             table.write(work, rank, script, millis, true);
             work.commit();
-            LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " applied V" + script.version()
+            LOG.log(System.Logger.Level.INFO, LOG_PREFIX + target.dataSourceName() + " applied V" + script.version()
                     + " (" + script.description() + ") in " + millis + " ms");
             return true;
         } catch (SQLException e) {
@@ -336,7 +338,7 @@ final class MigrationRun {
             failure.addSuppressed(rollbackFailed);
             return false;
         }
-        LOG.log(System.Logger.Level.INFO, "vdsmlt: " + target.dataSourceName() + " V" + script.version() + " ("
+        LOG.log(System.Logger.Level.INFO, LOG_PREFIX + target.dataSourceName() + " V" + script.version() + " ("
                 + script.path() + ") waits for a lock another session holds: " + failure.getMessage()
                 + ". Nothing of it ran; it starts again in " + retryEvery.toMillis() + " ms");
         return true;
