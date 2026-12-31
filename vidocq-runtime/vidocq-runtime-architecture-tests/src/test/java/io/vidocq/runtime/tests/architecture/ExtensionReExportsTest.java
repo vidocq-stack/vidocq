@@ -70,21 +70,21 @@ class ExtensionReExportsTest {
 
     /** The Vidocq modules an application of each extension used to require, by the extension's folder. */
     private static final Map<String, Set<String>> BROUGHT = Map.ofEntries(
-            entry("jakartaee-core/vidocq-runtime-cassini-rest-extension", "io.vidocq.jakartaee.cassini.api"),
-            entry("jakartaee-web/vidocq-runtime-noether-persistence-extension", "io.vidocq.jakartaee.noether.jpa.core"),
-            entry("jakartaee-core/vidocq-runtime-peano-el-extension", "io.vidocq.jakartaee.peano.api"),
-            entry("jakartaee-web/vidocq-runtime-ibarra-pages-extension", "io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.peano.api"),
-            entry("jakartaee-web/vidocq-runtime-bodoni-jstl-extension", "io.vidocq.jakartaee.bodoni.core", "io.vidocq.jakartaee.ibarra.api",
+            entry("jakartaee/vidocq-runtime-cassini-rest-extension", "io.vidocq.jakartaee.cassini.api"),
+            entry("jakartaee/vidocq-runtime-noether-persistence-extension", "io.vidocq.jakartaee.noether.jpa.core"),
+            entry("jakartaee/vidocq-runtime-peano-el-extension", "io.vidocq.jakartaee.peano.api"),
+            entry("jakartaee/vidocq-runtime-ibarra-pages-extension", "io.vidocq.jakartaee.ibarra.api", "io.vidocq.jakartaee.peano.api"),
+            entry("jakartaee/vidocq-runtime-bodoni-jstl-extension", "io.vidocq.jakartaee.bodoni.core", "io.vidocq.jakartaee.ibarra.api",
                     "io.vidocq.jakartaee.peano.api"),
-            entry("jakartaee-web/vidocq-runtime-mansart-pool-extension", "io.vidocq.jakartaee.mansart.pool.api"),
-            entry("jakartaee-web/vidocq-runtime-mansart-data-extension", "io.vidocq.jakartaee.mansart.data.core", "jakarta.data"),
-            entry("jakartaee-web/vidocq-runtime-mansart-transactions-extension", "jakarta.transaction"),
+            entry("jakartaee/vidocq-runtime-mansart-pool-extension", "io.vidocq.jakartaee.mansart.pool.api"),
+            entry("jakartaee/vidocq-runtime-mansart-data-extension", "io.vidocq.jakartaee.mansart.data.core", "jakarta.data"),
+            entry("jakartaee/vidocq-runtime-mansart-transactions-extension", "jakarta.transaction"),
             entry("essentials/vidocq-runtime-chappe-webserver-extension", "io.vidocq.transport.chappe.api",
                     "io.vidocq.transport.chappe.websocket"),
-            entry("jakartaee-web/vidocq-runtime-foy-servlet-extension", "io.vidocq.jakartaee.foy.api"),
-            entry("jakartaee-web/vidocq-runtime-foy-websocket-extension", "io.vidocq.transport.chappe.websocket"));
+            entry("jakartaee/vidocq-runtime-foy-servlet-extension", "io.vidocq.jakartaee.foy.api"),
+            entry("jakartaee/vidocq-runtime-foy-websocket-extension", "io.vidocq.transport.chappe.websocket"));
 
-    /** The group folder of the extension (essentials, jakartaee-core or jakartaee-web) and its folder. */
+    /** The group folder of the extension (essentials or jakartaee) and its folder. */
     private static Map.Entry<String, Set<String>> entry(String folder, String... modules) {
         return Map.entry("vidocq-runtime-extensions-" + folder, Set.of(modules));
     }

@@ -277,16 +277,22 @@ public record StartupIdentity(BuildInfo vidocq, String javaVersion, String javaV
                 && Integer.parseInt(b.group(3)) < Integer.parseInt(r.group(3));
     }
 
-    /** {@code io.vidocq.<brick>.*} gives {@code <brick>}; the runtime itself and VidocqTools applications give {@code null}. */
+    /**
+     * The brick of a Java module: the segment after its family, {@code io.vidocq.jakartaee.<brick>.*},
+     * {@code io.vidocq.microprofile.<brick>.*} or {@code io.vidocq.transport.<brick>.*}. A brick up to 0.5 has no
+     * family: {@code io.vidocq.<brick>.*}. The runtime itself and VidocqTools applications give {@code null}.
+     */
     static String brickOf(String moduleName) {
         if (!moduleName.startsWith("io.vidocq.")) {
             return null;
         }
         String[] parts = moduleName.split("\\.", -1);
-        if (parts.length < 3 || parts[2].equals("runtime") || parts[2].equals("tools")) {
-            return null;
-        }
-        return parts[2];
+        int brick = switch (parts[2]) {
+            case "runtime", "tools" -> parts.length;
+            case "jakartaee", "microprofile", "transport" -> 3;
+            default -> 2;
+        };
+        return brick < parts.length ? parts[brick] : null;
     }
 
     private static void addWithParents(ModuleLayer layer, Set<ModuleLayer> layers) {

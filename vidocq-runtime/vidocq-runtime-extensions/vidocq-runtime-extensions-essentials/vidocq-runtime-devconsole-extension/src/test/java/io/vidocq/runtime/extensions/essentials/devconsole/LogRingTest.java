@@ -234,7 +234,7 @@ class LogRingTest {
 
     @Test
     void aLoggerNameIsShortenedToItsPackageInitialsAndItsClass() {
-        assertEquals("i.v.c.CassiniExtension", LogRing.shortName("io.vidocq.jakartaee.cassini.CassiniExtension"));
+        assertEquals("i.v.j.c.CassiniExtension", LogRing.shortName("io.vidocq.jakartaee.cassini.CassiniExtension"));
         assertEquals("i.v.devconsole", LogRing.shortName("io.vidocq.devconsole"));
         assertEquals("orders", LogRing.shortName("orders"));
         assertEquals("(root)", LogRing.shortName(""));

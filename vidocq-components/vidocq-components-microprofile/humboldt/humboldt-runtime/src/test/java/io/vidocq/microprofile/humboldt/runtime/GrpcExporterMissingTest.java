@@ -72,7 +72,7 @@ class GrpcExporterMissingTest {
     @Test
     void the_module_path_is_filtered_on_the_artifacts_not_on_the_checkout() {
         String checkout = String.join(File.separator, "", "work", "fix", "chappe-h2-hardening", "humboldt");
-        String repository = String.join(File.separator, "", "m2", "io", "vidocq", "chappe", "chappe-core", "1");
+        String repository = String.join(File.separator, "", "m2", "io", "vidocq", "transport", "chappe", "chappe-core", "1");
         String modulePath = String.join(File.pathSeparator,
                 Path.of(checkout, "humboldt-runtime", "target", "classes").toString(),
                 Path.of(checkout, "humboldt-exporter-otlp-grpc", "target", "classes").toString(),

@@ -62,14 +62,14 @@ class ClientProxyClassTest {
     static class Made {
     }
 
-    static final class Made$$39b65daf_ClientProxy extends Made {
+    static final class Made$$b9ba70b_ClientProxy extends Made {
     }
 
     /** A producer's proxy past a final method of the produced class: it extends a class above, which it names not. */
     static class Top {
     }
 
-    static final class Made$$39b65daf$Past_ClientProxy extends Top {
+    static final class Made$$b9ba70b$Past_ClientProxy extends Top {
     }
 
     /** Named like a proxy, but no class goes by the name it is made from, and it extends Object. */
@@ -110,12 +110,12 @@ class ClientProxyClassTest {
 
     @Test
     void theProxyOfAProducer() {
-        assertEquals(Optional.of(Made.class), ClientProxyClass.beanClassOf(Made$$39b65daf_ClientProxy.class));
+        assertEquals(Optional.of(Made.class), ClientProxyClass.beanClassOf(Made$$b9ba70b_ClientProxy.class));
     }
 
     @Test
     void theProxyOfAProducerPastAFinalMethodNamesNothing() {
-        assertEquals(Optional.empty(), ClientProxyClass.beanClassOf(Made$$39b65daf$Past_ClientProxy.class));
+        assertEquals(Optional.empty(), ClientProxyClass.beanClassOf(Made$$b9ba70b$Past_ClientProxy.class));
     }
 
     @Test

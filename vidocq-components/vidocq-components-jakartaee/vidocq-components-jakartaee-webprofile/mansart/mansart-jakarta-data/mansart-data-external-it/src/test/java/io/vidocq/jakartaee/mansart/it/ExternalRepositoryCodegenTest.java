@@ -49,9 +49,9 @@ class ExternalRepositoryCodegenTest {
 
     // Names are deterministic: targetPackage (it.gen) + mangled source FQN. See ExternalRepositoryCodegen.
     private static final String IMPL_FQN =
-            "it.gen.io_vidocq_mansart_it_lib_GadgetRepositoryImpl";
+            "it.gen.io_vidocq_jakartaee_mansart_it_lib_GadgetRepositoryImpl";
     private static final String METAMODEL_FQN =
-            "it.gen._io_vidocq_mansart_it_lib_Gadget";
+            "it.gen._io_vidocq_jakartaee_mansart_it_lib_Gadget";
 
     private static DataSource dataSource;
     private static RepositoryRuntime runtime;
