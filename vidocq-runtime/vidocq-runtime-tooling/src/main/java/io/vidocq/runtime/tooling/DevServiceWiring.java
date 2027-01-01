@@ -64,9 +64,11 @@ public final class DevServiceWiring {
     private static final String RUNTIME = "runtime";
     private static final String PARENT_VERSION = "${project.parent.version}";
 
+    private static final String POSTGRESQL = "postgresql";
+
     /** The JDBC drivers a project may declare: one of them other than the dev service's says another database. */
     private static final List<ExtensionCoordinate> JDBC_DRIVERS = List.of(
-            new ExtensionCoordinate("org.postgresql", "postgresql"),
+            new ExtensionCoordinate("org.postgresql", POSTGRESQL),
             new ExtensionCoordinate("com.h2database", "h2"),
             new ExtensionCoordinate("org.hsqldb", "hsqldb"),
             new ExtensionCoordinate("org.mariadb.jdbc", "mariadb-java-client"),
@@ -84,7 +86,6 @@ public final class DevServiceWiring {
             "src/main/resources/application.properties", "conf/vidocq.properties");
     /** The names of the other datasources the PostgreSQL dev service starts a database for. */
     private static final String NAMED_DATASOURCES = "vidocq.dev.postgres.datasources";
-    private static final String POSTGRESQL = "postgresql";
     private static final Pattern JDBC_NAME = Pattern.compile("[a-z0-9_-]+");
 
     private static final Pattern BOM_VERSION = Pattern.compile(
