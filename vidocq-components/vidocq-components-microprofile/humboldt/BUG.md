@@ -229,6 +229,20 @@
 - **Cause**: `OtlpHttpSender.exportTo` appended `endpoint.getRawPath()`.
 - **Fix**: the message names the origin only. The gRPC exporters share the method and are unchanged (their endpoint has
   no path).
+## BUG-20270101-257 — The message and stack trace of a request-entity read failure were recorded on the exported server span
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-entity-read-span)
+- **Severity**: low
+- **Module**: humboldt-rest
+- **Symptom**: `HumboldtEntityReadInterceptor` recorded a failure to read a request entity with `Span.recordException`,
+  which stores `exception.message` and the printed stack trace. The message of a reader may quote the value it refused (JSON
+  binding does), so what a client sent went to every reader of the tracing backend, although the span finalizer keeps that
+  message out of the log for the same reason.
+- **Minimal repro**: `ServerSpanFailureTest.the_span_records_the_type_of_a_read_failure_and_nothing_a_request_body_could_have_put_in_it`.
+- **Cause**: the event was recorded whole whatever caused the failure.
+- **Fix**: a failure the client caused (and a `WebApplicationException`) is recorded as an `exception` event with
+  `exception.type` only; a failure on the server's side (linkage, module access, reflection) is recorded whole, as before.
 
 ## BUG-20260712-01 — hardcoded implementation version constant in the published api artifact
 

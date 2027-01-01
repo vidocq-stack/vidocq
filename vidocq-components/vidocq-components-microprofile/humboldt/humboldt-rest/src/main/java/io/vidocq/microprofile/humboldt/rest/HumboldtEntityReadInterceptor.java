@@ -19,6 +19,8 @@
  */
 package io.vidocq.microprofile.humboldt.rest;
 
+import io.opentelemetry.api.common.AttributeKey;
+import io.opentelemetry.api.common.Attributes;
 import io.opentelemetry.api.trace.Span;
 import jakarta.annotation.Priority;
 import jakarta.ws.rs.ConstrainedTo;
@@ -56,6 +58,8 @@ import java.util.WeakHashMap;
 @jakarta.enterprise.context.Dependent
 public class HumboldtEntityReadInterceptor implements ReaderInterceptor {
 
+    private static final AttributeKey<String> EXCEPTION_TYPE = AttributeKey.stringKey("exception.type");
+
     /** How many causes are inspected. */
     private static final int MAX_CAUSES = 16;
 
@@ -91,12 +95,25 @@ public class HumboldtEntityReadInterceptor implements ReaderInterceptor {
         } catch (IOException | RuntimeException e) {
             Span span = context.getProperty(HumboldtServerRequestFilter.SPAN_PROPERTY) instanceof Span s
                     ? s : Span.current();
-            span.recordException(e);
+            boolean serverSide = isServerSide(e);
+            if (serverSide) {
+                span.recordException(e);
+            } else {
+                // What the client sent is not in the event: the message of a reader may quote the value it refused,
+                // and a span goes to everyone who reads the traces. The type tells what failed.
+                span.addEvent("exception", Attributes.of(EXCEPTION_TYPE, typeOf(e)));
+            }
             if (!(e instanceof WebApplicationException)) {
-                remember(e, !isServerSide(e));
+                remember(e, !serverSide);
             }
             throw e;
         }
+    }
+
+    /** The canonical name of the class of {@code failure}, as an {@code exception.type} is written, else its name. */
+    private static String typeOf(Throwable failure) {
+        String canonical = failure.getClass().getCanonicalName();
+        return canonical != null ? canonical : failure.getClass().getName();
     }
 
     private static void remember(Throwable failure, boolean client) {

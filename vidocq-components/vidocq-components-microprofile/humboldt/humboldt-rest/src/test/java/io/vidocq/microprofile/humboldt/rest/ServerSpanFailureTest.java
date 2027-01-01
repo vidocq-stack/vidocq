@@ -81,7 +81,7 @@ class ServerSpanFailureTest {
     /** A JSON body, read by {@link JsonReader}. */
     public record Order(String text) { }
 
-    /** Reads an {@link Order} from a JSON object, and fails on anything else as a JSON parser does. */
+    /** Reads an {@link Order} from a JSON object, and fails on anything else as a JSON parser does, quoting the value. */
     @Provider
     @Consumes(MediaType.APPLICATION_JSON)
     public static final class JsonReader implements MessageBodyReader<Order> {
@@ -95,7 +95,7 @@ class ServerSpanFailureTest {
                               MultivaluedMap<String, String> httpHeaders, InputStream entityStream) throws IOException {
             String text = new String(entityStream.readAllBytes(), StandardCharsets.UTF_8).strip();
             if (!text.startsWith("{") || !text.endsWith("}")) {
-                throw new MalformedJsonException("Unexpected character at offset 0");
+                throw new MalformedJsonException("Unexpected character at offset 0: " + text); // a binder quotes the value
             }
             return new Order(text);
         }
@@ -293,6 +293,21 @@ class ServerSpanFailureTest {
         assertEquals(1, exceptions.size(), span.events()::toString);
         assertEquals(MalformedJsonException.class.getCanonicalName(),
                 exceptions.getFirst().attributes().get(EXCEPTION_TYPE));
+    }
+
+    @Test
+    void the_span_records_the_type_of_a_read_failure_and_nothing_a_request_body_could_have_put_in_it() throws Exception {
+        Reply reply = call("POST", "orders", "not s3cr3t json");
+
+        assertEquals(400, reply.status(), reply::body);
+        SpanData span = onlySpan();
+        List<EventData> exceptions = exceptionEvents(span);
+        assertEquals(1, exceptions.size(), span.events()::toString);
+        io.opentelemetry.api.common.Attributes recorded = exceptions.getFirst().attributes();
+        org.junit.jupiter.api.Assertions.assertNotNull(recorded.get(EXCEPTION_TYPE), recorded::toString);
+        org.junit.jupiter.api.Assertions.assertNull(recorded.get(AttributeKey.stringKey("exception.message")), recorded::toString);
+        org.junit.jupiter.api.Assertions.assertNull(recorded.get(AttributeKey.stringKey("exception.stacktrace")), recorded::toString);
+        assertTrue(!span.events().toString().contains("s3cr3t"), span.events()::toString);
     }
 
     @Test
