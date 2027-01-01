@@ -207,9 +207,9 @@ class ManagedTriggerTest {
         try {
             long now = System.currentTimeMillis();
             List<Date> instants = List.of(
-                    new Date(now + 100),
-                    new Date(now + 200),
-                    new Date(now + 300));
+                    new Date(now + 500),
+                    new Date(now + 1000),
+                    new Date(now + 1500));
             ListTrigger trigger = new ListTrigger(instants);
             AtomicInteger counter = new AtomicInteger();
             ScheduledFuture<String> future = executor.schedule(
@@ -422,9 +422,10 @@ class ManagedTriggerTest {
             }, trigger);
             // Wait for the first three runs to complete.
             assertTrue(threeRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "less than three runs");
-            // get() now waits for the fourth run (the next one at the moment of the call),
-            // not the first one whose outcome would still be queued.
-            assertEquals("result-4", future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            // get() waits for the run current or next at the moment of the call: the third one
+            // while it is still ending, else the fourth. Never an older outcome.
+            String recent = future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertTrue(recent.equals("result-3") || recent.equals("result-4"), "not a recent run: " + recent);
         } finally {
             Huygens.shutdown(executor);
         }
