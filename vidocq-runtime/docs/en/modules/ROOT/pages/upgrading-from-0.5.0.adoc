@@ -1,0 +1,123 @@
+= Upgrading from 0.5.0
+:description: The steps that take an application of Vidocq 0.5.0 to the 1.0.0 line, in order: what the tools do, and what is left to you.
+
+[.lead]
+This page takes an application of 0.5.0 to the 1.0.0 line, in the order that works: the tools first, then what only
+you can decide. Each step names the section of xref:migration.adoc[Migration] that explains it. The path was tried on
+two applications of 0.5.0: the library of the tutorial, with Flyway, and an application made by `vidocq create` of
+0.5.0 with REST, Servlet, Config, Health, Persistence, the pool, the transactions and H2.
+
+== 1. Use the CLI of the new version
+
+Run the steps with the `vidocq` CLI of the version you move to, not with `mvn vidocq:...`: the BOM of 1.0.0 manages
+the new coordinates only, so a pom of 0.5.0 stops on `version is missing` before any goal of the plugin runs
+(xref:migration.adoc#coordinates-by-family[The bricks take the family of their specification]). Installing the CLI:
+xref:modules/vidocq-runtime-cli.adoc[vidocq-runtime-cli].
+
+Commit or save your work first: the fixes below edit the pom, `module-info.java`, the sources and the service files
+in place.
+
+== 2. Move the version and the coordinates of the pom
+
+[source,shell]
+----
+vidocq pom upgrade --to 1.0.0-RC1   # or --release for the latest release, --snapshot for the development line
+----
+
+It sets the version, moves the groupIds of 0.5.0 to those of 1.0.0, and the repackaged H2 artifact to its new name
+(xref:migration.adoc#h2-repackaged-renamed[The repackaged H2 artifacts lose the word `module`]). It says to run
+`vidocq doctor --fix` for the rest.
+
+== 3. Let the doctor fix what it can
+
+[source,shell]
+----
+vidocq doctor         # what is wrong, check by check
+vidocq doctor --fix   # what the tools can change, then the count of the lines and files it changed
+vidocq doctor         # what is left: the steps below
+----
+
+`--fix` moves the `requires` and the imports to the new Java modules and packages, in `src/main/java`,
+`src/test/java` and the `META-INF/services` files; adds `config-ravel` when the application has no implementation of
+MicroProfile Config (xref:migration.adoc#microprofile-extensions-bring-no-ravel[A MicroProfile extension requires an
+implementation of MicroProfile Config]); and removes a `requires` of a Java module that 1.0.0 no longer publishes.
+
+== 4. Replace Flyway or Liquibase
+
+1.0.0 no longer publishes the Flyway and Liquibase extensions: the doctor fails on its *Removed extensions* check, and
+`--fix` does not replace them, since only you know which databases they migrated. VDSMLT runs the same
+`V<version>__<description>.sql` scripts, with a history of its own:
+
+* on a database Flyway already migrated, give VDSMLT its history first, or its first start runs every script again
+  (xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway]);
+* then swap the extensions:
++
+[source,shell]
+----
+vidocq extension remove migration-flyway    # or migration-liquibase; also takes its requires away
+vidocq extension add migration-vdsmlt
+----
+
+A Liquibase changelog becomes versioned SQL scripts in `db/migration`
+(xref:schema-migration.adoc#liquibase-removed[Removed: the Liquibase extension]). The scripts and
+`opens db.migration;` stay.
+
+== 5. Clean `module-info.java`
+
+Two kinds of lines are no longer needed. The build passes with or without them, so remove them when you are ready:
+
+* the `opens` of the application's packages for Vidocq, such as `opens com.acme.api; // vidocq:rest-cassini`. Keep
+  `opens db.migration;` for VDSMLT (xref:migration.adoc#no-opens[An application needs no `opens` for Vidocq]);
+* the `requires jakarta.*` your extensions already give, such as `jakarta.cdi`, `jakarta.inject`, `jakarta.ws.rs` and
+  `jakarta.json.bind` with `rest-cassini` (xref:java-modules.adoc#requires[An application requires its extensions]).
+
+== 6. Check what changed in behaviour
+
+The tools cannot decide these; read the ones your application meets:
+
+[cols="2,3"]
+|===
+| If your application... | Read
+
+| reads `vidocq.*` keys with empty values, booleans other than `true`, or lists
+| xref:migration.adoc#one-configuration-engine[One configuration engine]: an empty value is no value, and the start
+  reports a key that is set and empty (`VIDOCQ-CFG-004`)
+
+| kept a `vidocq.properties` in the `conf/` folder of the JDK
+| xref:configuration.adoc#external-file-explained[`conf/vidocq.properties` of the JDK is no longer read]
+
+| has several `restful` mounts with `include-packages` or `exclude-packages`
+| xref:migration.adoc#restful-mount-providers[The packages of a `restful` mount no longer leave providers out]
+
+| serves REST through the Servlet extension and also declares a `restful` mount
+| xref:migration.adoc#restful-mount-servlet-mode[A `restful` mount of the application's resources stops the start in
+  servlet mode]
+
+| opens WebSockets across schemes (an `http` page to a `wss` socket, say)
+| xref:modules/vidocq-runtime-extensions.adoc#chappe-websocket-origins[`vidocq.websocket.require-same-scheme` is `true`
+  by default]
+
+| has tests
+| xref:migration.adoc#tests-on-the-class-path[The tests run on the class path]; the `module` and
+  `startupTimeoutSeconds` attributes of `@VidocqTest` are gone (xref:testing.adoc#in-process[`@VidocqTest`]). A
+  `persistence.xml` still stops the start of a `@VidocqTest` (BUG-20261223-01): declare the unit by keys, or use
+  `@VidocqIntegrationTest`
+|===
+
+An application that ships its own Vidocq extension also reads
+xref:migration.adoc#configuration-view-removed[Removed: `VidocqConfiguration`],
+xref:migration.adoc#spi-without-vauban[The extension SPI no longer names Vauban] and
+xref:migration.adoc#dev-companion-descriptor[The `-dev` companion descriptor is `META-INF/vidocq/dev-companion`].
+
+== 7. Build, test and start
+
+[source,shell]
+----
+vidocq doctor    # every check ok
+./mvnw verify
+vidocq run       # then read the startup report
+----
+
+The startup report names the extensions, the persistence units with their entities, and the migrations applied; a
+warning with a `VIDOCQ-` code says what to change. Everything the 1.0.0 line brings is in xref:whats-new.adoc[What's
+new].

@@ -1,6 +1,9 @@
 = Migration
 :description: From Quarkus, Helidon, Spring Boot, Open Liberty, Payara Micro.
 
+TIP: Moving an application of Vidocq 0.5.0 to the 1.0.0 line? Follow xref:upgrading-from-0.5.0.adoc[Upgrading from
+0.5.0], which runs the tools first and points to the sections of this page in the order you need them.
+
 == Side-by-side comparison
 
 [cols="2,1,1,1,1,1,1"]
@@ -579,7 +582,7 @@ Foy].
 
 On the module path, REST as a Servlet now serves the resources in the tests too: the class index of the test
 compilation no longer hides the application's classes from `cassini-servlet` (BUG-20261210-123). The application's
-module exports the package of its `@ApplicationPath` class to `io.vidocq.cassini.servlet`, which creates it by
+module exports the package of its `@ApplicationPath` class to `io.vidocq.jakartaee.cassini.servlet`, which creates it by
 reflection: without it the start stops, naming the line to add (BUG-20261211-72), where the Servlet answered `500` to
 every request. Without such a class at all, the start logs a WARNING, where it said the resources were served as a
 Servlet (BUG-20261211-71). See xref:modules/vidocq-runtime-extensions.adoc#rest-as-servlet-needs[what REST as a Servlet
@@ -611,9 +614,11 @@ specification's API alone and brings no implementation: the application declares
 * The sources are in xref:configuration.adoc#sources[one table]. The external `vidocq.properties`,
   `vidocq.properties`, `application.properties` and `vidocq.profile` are read as before.
 * The extensions read `VidocqConfig`, a facade over the same configuration.
-* Every application has Ravel's build compatible extension, which `vidocq:generate` freezes: the startup report of
-  every packaged application says `cdi extensions  N extensions frozen at build`, also for an application whose
-  extensions all ran at compile before and that had no such row.
+* Every application has Ravel's build compatible extension, which `vidocq:generate` freezes: the detailed startup
+  report of every packaged application (`VIDOCQ_STARTUP_REPORT=detailed`, or the first start of `vidocq dev`) says
+  `cdi extensions  N extensions frozen at build`, also for an application whose extensions all ran at compile before
+  and that had no such row. The summary report, the default elsewhere, has no such row
+  (xref:configuration.adoc#startup-report-explained[What `auto` gives]).
 
 *What changes in how a value is read.* It changes in every application for the keys the runtime and its extensions
 read, `vidocq.*`: up to 0.5.0 the runtime's own engine read them, also in an application that declared `config-ravel`
@@ -780,7 +785,7 @@ run under a 0.5.x plugin gets no live panel there, as the 0.5.x plugin reads `de
 From 1.0.0 `vidocq-runtime-spi` names no type of the container (Vidocq/vidocq#1175): the container Vidocq
 starts is an implementation detail, outside the compatibility promise of the 1.x SPI. Up to 0.5.0 the SPI re-exported
 `io.vidocq.vauban.core`, so every extension, and every application that required one, read the container's
-implementation. It now re-exports the Jakarta CDI API and Vauban's public API, `io.vidocq.vauban.api`, which the
+implementation. It now re-exports the Jakarta CDI API and Vauban's public API, `io.vidocq.jakartaee.vauban.api`, which the
 classes Vauban generates for the beans implement: an application still requires its extensions only. This is not binary compatible for an extension: it compiles again with the changes
 below.
 
@@ -799,7 +804,7 @@ below.
 | `container.addSyntheticArchiveClass(type)`
 
 | any other method of the builder
-| `container.engine(VaubanContainerBuilder.class).orElseThrow()`, and `requires io.vidocq.vauban.core` in the
+| `container.engine(VaubanContainerBuilder.class).orElseThrow()`, and `requires io.vidocq.jakartaee.vauban.core` in the
 extension's `module-info.java`
 
 | `context.container().getBeanManager()`
@@ -809,23 +814,23 @@ extension's `module-info.java`
 | `context.beanManager().createInstance().select(type).get()`
 
 | `context.container()`, to hand the container to an engine adapter or read its bean model
-| `context.engine(VaubanContainer.class).orElseThrow()`, and `requires io.vidocq.vauban.core`
+| `context.engine(VaubanContainer.class).orElseThrow()`, and `requires io.vidocq.jakartaee.vauban.core`
 
 | a test double of `ExtensionContext` implements `container()`
 | it implements `beanManager()`, which is abstract now; `engine(Class)` answers empty unless it overrides it
 |===
 
-A module that asks `engine(Class)` for a Vauban type declares `requires io.vidocq.vauban.core` itself, never
+A module that asks `engine(Class)` for a Vauban type declares `requires io.vidocq.jakartaee.vauban.core` itself, never
 `requires transitive`: its application must not read the container through it. The types it gets that way change
 with Vauban, and the API compatibility checks of the 1.x line leave `vauban-core` out
 (xref:modules/vidocq-runtime-spi.adoc#reaching-the-container[Reaching the container]).
 
 *An application requires its extensions, and no Vauban module, for the classes Vauban generates for its beans.* The
-extensions that give `io.vidocq.vauban.api` give it as before, now through the SPI; `vidocq create` and
-`vidocq doctor --fix` still write `requires io.vidocq.vauban.api` for an application whose extensions do not give it.
+extensions that give `io.vidocq.jakartaee.vauban.api` give it as before, now through the SPI; `vidocq create` and
+`vidocq doctor --fix` still write `requires io.vidocq.jakartaee.vauban.api` for an application whose extensions do not give it.
 
-*A `requires io.vidocq.vauban.core` an application wrote for its intercepted beans* can go. The class Vauban
-generates for such a bean, `<Bean>$$Intercepted`, calls Vauban's API, `io.vidocq.vauban.api.InterceptionDriver`, and
+*A `requires io.vidocq.jakartaee.vauban.core` an application wrote for its intercepted beans* can go. The class Vauban
+generates for such a bean, `<Bean>$$Intercepted`, calls Vauban's API, `io.vidocq.jakartaee.vauban.api.InterceptionDriver`, and
 no longer the container's interceptor manager (Vidocq/vidocq#1275): the application reads neither Vauban module.
 An application compiled with an earlier Vauban is compiled again.
 
@@ -843,6 +848,19 @@ the `opens` `vidocq:check-module-info` names (xref:java-modules.adoc[Java module
 
 *Remove the `requires jakarta.*` lines your extensions already give*: the tooling no longer writes them
 (xref:java-modules.adoc#requires[An application requires its extensions]).
+
+[#migration-tools-removed]
+== Flyway and Liquibase are no longer published
+
+From 1.0.0 the Flyway and Liquibase extensions are gone: VDSMLT, which runs versioned SQL scripts with no third-party
+library, is the schema migration tool of Vidocq. A pom that still names `vidocq-runtime-flyway-migration-extension`
+or `vidocq-runtime-liquibase-migration-extension` cannot resolve it: `vidocq doctor` fails on its *Removed
+extensions* check and names the steps, and `vidocq extension remove migration-flyway` (or `migration-liquibase`)
+takes the extension and its `requires` away. `vidocq doctor --fix` does not swap them for VDSMLT, since VDSMLT keeps a
+history of its own: on a database Flyway already migrated, give VDSMLT its history first, or its first start runs every
+script again (xref:schema-migration.adoc#vdsmlt-from-flyway[From Flyway],
+xref:schema-migration.adoc#flyway-removed[Removed: the Flyway extension],
+xref:schema-migration.adoc#liquibase-removed[Removed: the Liquibase extension]).
 
 [#coordinates-by-family]
 == The bricks take the family of their specification

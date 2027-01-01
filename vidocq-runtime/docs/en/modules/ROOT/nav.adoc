@@ -19,6 +19,7 @@
 ** xref:tck.adoc[TCK]
 ** xref:whats-new.adoc[What's new]
 ** xref:migration.adoc[Migration]
+*** xref:upgrading-from-0.5.0.adoc[From Vidocq 0.5.0]
 *** xref:migrating-from-spring-boot.adoc[From Spring Boot]
 *** xref:migrating-from-quarkus.adoc[From Quarkus]
 // Migrating from a Jakarta EE application server (Vidocq/vidocq#1402)
