@@ -2380,3 +2380,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: a provider singleton that another replaces under the same key is given back and registered for itself, as
   the providers given to the builder are; a replaced resource instance is logged as a warning, the last one being
   served as before.
+## BUG-20270101-158 — A Feature a DynamicFeature registers was dropped and its method marked configured
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-dynamic-feature-components)
+- **Severity**: medium (the checks a feature was to install missing from the method)
+- **Symptom**: a component that a `DynamicFeature` registers and that is neither a filter nor an interceptor (a
+  `Feature`, for one) was dropped with no error and no warning, and the resource method was marked configured: it was
+  served without the checks that component was to bring.
+- **Minimal repro**: `DynamicFeatureComponentsTest`.
+- **Cause**: `FilterRegistry.registerDynamic` binds filters and interceptors and ignores anything else.
+- **Fix**: a `Feature` is configured for the method, and what it registers is bound to it; its failure fails the
+  configuration as any other feature failure does. A component of any other kind is logged as a warning naming it and
+  the method, not dropped in silence.

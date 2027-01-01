@@ -53,6 +53,8 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 public final class FilterRegistry {
 
+    private static final System.Logger LOG = System.getLogger(FilterRegistry.class.getName());
+
     private final List<FilterEntry<ContainerRequestFilter>> requestFilters = new CopyOnWriteArrayList<>();
     /** The pre-matching and post-matching request filters, read several times per request: rebuilt
      *  when a request filter is registered, never on a read. Unmodifiable lists: a request that reads one while a
@@ -218,7 +220,38 @@ public final class FilterRegistry {
             }
             registered.addAll(context.registered());
         }
-        registered.forEach(component -> registerDynamic(component, c, m));
+        for (Object component : withFeaturesConfigured(registered, c, m)) registerDynamic(component, c, m);
+    }
+
+    /**
+     * The components of {@code registered} that bind to a method: the filters and interceptors themselves, and what
+     * each {@code Feature} among them registers once configured for the method (§6.5.5). A component of any other kind
+     * (a reader, a writer, an exception mapper) has no method to bind to: it is logged, not dropped in silence, as it
+     * brings no check the method could rely on.
+     */
+    private static List<Object> withFeaturesConfigured(List<Object> registered, Class<?> c, Method m) {
+        List<Object> bound = new ArrayList<>();
+        for (Object component : registered) {
+            if (component instanceof jakarta.ws.rs.core.Feature feature) {
+                var context = new CassiniDynamicFeatureContext();
+                try {
+                    feature.configure(context);
+                } catch (RuntimeException e) {
+                    throw new IllegalStateException("The feature " + feature.getClass().getName() + " a dynamic feature"
+                            + " registered failed for " + c.getName() + "#" + m.getName()
+                            + ": the method is not served until it runs without failing", e);
+                }
+                bound.addAll(withFeaturesConfigured(context.registered(), c, m));
+            } else if (component instanceof ContainerRequestFilter || component instanceof ContainerResponseFilter
+                    || component instanceof ReaderInterceptor || component instanceof WriterInterceptor) {
+                bound.add(component);
+            } else {
+                LOG.log(System.Logger.Level.WARNING, "The component " + component.getClass().getName()
+                        + " registered by a dynamic feature for " + c.getName() + "#" + m.getName() + " is neither a"
+                        + " filter, an interceptor nor a feature: it is not applied to the method");
+            }
+        }
+        return bound;
     }
 
     public void addContextResolver(ContextResolver<?> r) { contextResolvers.add(r); }
