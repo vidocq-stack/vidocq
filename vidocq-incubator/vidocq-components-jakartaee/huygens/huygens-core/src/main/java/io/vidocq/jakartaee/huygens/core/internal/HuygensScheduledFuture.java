@@ -25,15 +25,18 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * The {@link ScheduledFuture} of a one-shot task scheduled on the managed
- * scheduled executor service of Huygens: a {@link HuygensFutureTask} that the
- * timer of {@link HuygensScheduledExecutor} dispatches when its delay elapses.
- * The delay is read from the future the timer holds for the dispatch;
- * cancelling this future cancels the timer's too, so a cancelled task is never
- * dispatched. The task itself keeps the context of the scheduling thread, applied
- * by {@link HuygensFutureTask#run()} when the executor runs it.
+ * The {@link ScheduledFuture} of a task scheduled on the managed scheduled executor
+ * service of Huygens: a {@link HuygensFutureTask} that the timer of
+ * {@link HuygensScheduledExecutor} dispatches when its delay elapses. The delay is read
+ * from the future the timer holds for the dispatch; cancelling this future cancels the
+ * timer's too, so a cancelled task is never dispatched. The task itself keeps the
+ * context of the scheduling thread, applied by {@link HuygensFutureTask#run()} when the
+ * executor runs it.
+ * <p>
+ * Non-sealed: the periodic task of Huygens extends it ({@link HuygensPeriodicFuture}).
  */
-public final class HuygensScheduledFuture<V> extends HuygensFutureTask<V> implements ScheduledFuture<V> {
+public sealed class HuygensScheduledFuture<V> extends HuygensFutureTask<V> implements ScheduledFuture<V>
+        permits HuygensPeriodicFuture {
 
     private final HuygensScheduledExecutor owner;
     // The future of the timer holding the dispatch, for the delay. Set by the
@@ -54,6 +57,11 @@ public final class HuygensScheduledFuture<V> extends HuygensFutureTask<V> implem
     /** The future of the timer, set by the executor when the dispatch is scheduled. */
     void timerFuture(ScheduledFuture<?> timerFuture) {
         this.timerFuture = timerFuture;
+    }
+
+    /** The executor that owns this future. */
+    final HuygensScheduledExecutor owner() {
+        return owner;
     }
 
     @Override

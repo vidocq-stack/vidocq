@@ -32,11 +32,11 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * The {@link ManagedScheduledExecutorService} of Huygens: a {@link HuygensExecutor}
- * that also schedules one-shot tasks. A single virtual thread, the timer, holds the
- * delayed tasks and dispatches each of them to the executor when its delay elapses:
- * the task itself never runs on the timer thread, runs on one of the executor's
- * threads with the context of the scheduling thread, and takes no permit of the
- * maxAsync bound. The periodic and the trigger-based tasks are not implemented yet.
+ * that also schedules one-shot and periodic tasks. A single virtual thread, the timer,
+ * holds the delayed tasks and dispatches each of them to the executor when its delay
+ * elapses: the task itself never runs on the timer thread, runs on one of the
+ * executor's threads with the context of the scheduling thread, and takes no permit of
+ * the maxAsync bound. The trigger-based tasks are not implemented yet.
  */
 public final class HuygensScheduledExecutor extends HuygensExecutor implements ManagedScheduledExecutorService {
 
@@ -75,12 +75,48 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
 
     @Override
     public ScheduledFuture<?> scheduleAtFixedRate(Runnable command, long initialDelay, long period, TimeUnit unit) {
-        throw new UnsupportedOperationException("Periodic tasks are not implemented yet");
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(unit);
+        if (period <= 0) {
+            throw new IllegalArgumentException("period must be greater than zero: " + period);
+        }
+        return startPeriodic(command, unit.toNanos(initialDelay), unit.toNanos(period), true);
     }
 
     @Override
     public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command, long initialDelay, long delay, TimeUnit unit) {
-        throw new UnsupportedOperationException("Periodic tasks are not implemented yet");
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(unit);
+        if (delay <= 0) {
+            throw new IllegalArgumentException("delay must be greater than zero: " + delay);
+        }
+        return startPeriodic(command, unit.toNanos(initialDelay), unit.toNanos(delay), false);
+    }
+
+    /**
+     * Starts a periodic task: the submission is notified, the future is tracked so the
+     * shutdown cancels it, and the timer is armed for the first run.
+     */
+    private ScheduledFuture<?> startPeriodic(Runnable command, long initialDelayNanos, long periodNanos,
+            boolean fixedRate) {
+        checkRunning();
+        HuygensPeriodicFuture schedule = new HuygensPeriodicFuture(command, huygensContext(), this, fixedRate, periodNanos);
+        schedule.taskSubmitted(this);
+        trackTask(schedule);
+        try {
+            schedule.start(initialDelayNanos);
+        } catch (RuntimeException e) {
+            // The timer is stopped: the executor was shut down while scheduling.
+            untrackTask(schedule);
+            schedule.cancel(false);
+            throw e;
+        }
+        return schedule;
+    }
+
+    /** Arms a dispatch on the timer; the delay is in nanoseconds. */
+    ScheduledFuture<?> armTimer(Runnable dispatch, long delayNanos) {
+        return timer.schedule(dispatch, delayNanos, TimeUnit.NANOSECONDS);
     }
 
     /**
