@@ -22,6 +22,7 @@ package io.vidocq.jakartaee.huygens.core.internal;
 import jakarta.enterprise.concurrent.ManagedTask;
 import jakarta.enterprise.concurrent.ManagedTaskListener;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -165,6 +166,24 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
             action.run();
         } catch (Throwable _) {
             // A throwing listener must not break the task nor hang the get().
+        }
+    }
+
+    @Override
+    protected void fireCancelEvents() {
+        // Shares the per-run guard with the taskDone of the run in flight: whichever
+        // fires first claims the done of the run, the cancellation is then silent.
+        if (listener != null && runDoneFired.compareAndSet(false, true)) {
+            CancellationException cause = new CancellationException();
+            if (capture != null) {
+                capture.run(() -> {
+                    fire(() -> listener.taskAborted(this, owner(), task, cause));
+                    fire(() -> listener.taskDone(this, owner(), task, cause));
+                });
+            } else {
+                fire(() -> listener.taskAborted(this, owner(), task, cause));
+                fire(() -> listener.taskDone(this, owner(), task, cause));
+            }
         }
     }
 

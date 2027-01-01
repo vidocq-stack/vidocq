@@ -58,6 +58,11 @@ public sealed class HuygensScheduledFuture<V> extends HuygensFutureTask<V> imple
     /** The future of the timer, set by the executor when the dispatch is scheduled. */
     void timerFuture(ScheduledFuture<?> timerFuture) {
         this.timerFuture = timerFuture;
+        if (isDone()) {
+            // Cancelled between the arming and the setting of the timer future: cancel
+            // the timer entry at once so it does not stay queued until it fires.
+            timerFuture.cancel(false);
+        }
     }
 
     /** The executor that owns this future. */

@@ -106,10 +106,20 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
 
     /** Arms the timer for the given run time. */
     private void arm(Date next) {
+        if (isDone()) {
+            // Cancelled while the trigger computed the next run time: the series is stopped.
+            return;
+        }
         scheduledInstant = next;
         long delayMillis = next.getTime() - System.currentTimeMillis();
         long delayNanos = TimeUnit.MILLISECONDS.toNanos(Math.max(0, delayMillis));
         dueNanos = System.nanoTime() + delayNanos;
+        // A fresh slot for this run: a cancellation before its start notifies
+        // taskAborted and taskDone, and no submission is notified once the series is done.
+        runDoneFired.set(false);
+        if (isDone()) {
+            return;
+        }
         taskSubmitted(owner());
         armTimer(delayNanos);
     }

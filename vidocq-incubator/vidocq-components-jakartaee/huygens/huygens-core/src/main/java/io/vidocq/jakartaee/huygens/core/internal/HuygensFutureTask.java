@@ -121,7 +121,20 @@ public sealed class HuygensFutureTask<V> extends FutureTask<V> implements Huygen
     @Override
     public boolean cancel(boolean mayInterruptIfRunning) {
         boolean cancelled = super.cancel(mayInterruptIfRunning);
-        if (cancelled && listener != null && doneFired.compareAndSet(false, true)) {
+        if (cancelled) {
+            fireCancelEvents();
+        }
+        return cancelled;
+    }
+
+    /**
+     * Fires {@code taskAborted} and {@code taskDone}, once, when the task is
+     * cancelled. The recurring tasks override this to share their per-run guard
+     * with the {@code taskDone} of the run in flight, so a cancellation landing
+     * while a run is ending does not fire a second {@code taskDone}.
+     */
+    protected void fireCancelEvents() {
+        if (listener != null && doneFired.compareAndSet(false, true)) {
             CancellationException cause = new CancellationException();
             if (capture != null) {
                 capture.run(() -> {
@@ -133,7 +146,6 @@ public sealed class HuygensFutureTask<V> extends FutureTask<V> implements Huygen
                 fire(() -> listener.taskDone(this, executor.get(), task, cause));
             }
         }
-        return cancelled;
     }
 
     /** The failure of the task, or null when it completed normally. */

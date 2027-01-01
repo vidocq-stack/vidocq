@@ -100,7 +100,18 @@ public final class HuygensPeriodicFuture extends HuygensRecurringFuture<Void> {
      * fixed-rate run starts at once.
      */
     private void armNext() {
+        // A fresh slot for the next run: a cancellation before its start notifies
+        // taskAborted and taskDone, and the run in flight does not fire a second taskDone.
+        runDoneFired.set(false);
+        if (isDone()) {
+            // Cancelled between the end of the run and the submission of the next one.
+            return;
+        }
         taskSubmitted(owner());
+        if (isDone()) {
+            // Cancelled during the submission notification: the timer is not armed.
+            return;
+        }
         long now = System.nanoTime();
         long nextDue = fixedRate ? dueNanos + periodNanos : now + periodNanos;
         long delay = nextDue - now;
