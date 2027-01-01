@@ -132,11 +132,9 @@ class HuygensMinimalStageTest {
     }
 
     @Test
-    void everyDependentStageMethodDelegatesWithTheCapturedContext() throws Exception {
+    void applyAndAcceptMethodsDelegateWithTheCapturedContext() throws Exception {
         HuygensCompletableFuture<String> future = new HuygensCompletableFuture<>(null, context);
         CompletionStage<String> minimal = future.minimalCompletionStage();
-        CompletableFuture<String> other = CompletableFuture.completedFuture("!");
-        CompletableFuture<String> pending = new CompletableFuture<>();
 
         CompletionStage<Integer> thenApply = register(() -> minimal.thenApply(t -> {
             assertContext();
@@ -183,6 +181,30 @@ class HuygensMinimalStageTest {
             ranRunExplicit.set(true);
         }, async));
 
+        future.complete("hello");
+
+        assertEquals(5, thenApply.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(5, thenApplyAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(5, thenApplyExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        thenAccept.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        thenAcceptAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        thenAcceptExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertEquals("hello", seenAccept.get());
+        assertEquals("hello", seenAcceptAsync.get());
+        assertEquals("hello", seenAcceptExplicit.get());
+        thenRun.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        thenRunAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        thenRunExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertTrue(ranRun.get());
+        assertTrue(ranRunAsync.get());
+        assertTrue(ranRunExplicit.get());
+    }
+
+    @Test
+    void composeHandleAndWhenCompleteDelegateWithTheCapturedContext() throws Exception {
+        HuygensCompletableFuture<String> future = new HuygensCompletableFuture<>(null, context);
+        CompletionStage<String> minimal = future.minimalCompletionStage();
+
         CompletionStage<Integer> thenCompose = register(() -> minimal.thenCompose(t -> {
             assertContext();
             return CompletableFuture.completedFuture(t.length());
@@ -224,6 +246,28 @@ class HuygensMinimalStageTest {
             assertContext();
             seenWhenExplicit.set(t);
         }, async));
+
+        future.complete("hello");
+
+        assertEquals(5, thenCompose.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(5, thenComposeAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals(5, thenComposeExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals("hello", handle.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals("hello", handleAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals("hello", handleExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        whenComplete.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        whenCompleteAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        whenCompleteExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertEquals("hello", seenWhen.get());
+        assertEquals("hello", seenWhenAsync.get());
+        assertEquals("hello", seenWhenExplicit.get());
+    }
+
+    @Test
+    void combineMethodsDelegateWithTheCapturedContext() throws Exception {
+        HuygensCompletableFuture<String> future = new HuygensCompletableFuture<>(null, context);
+        CompletionStage<String> minimal = future.minimalCompletionStage();
+        CompletableFuture<String> other = CompletableFuture.completedFuture("!");
 
         CompletionStage<String> thenCombine = register(() -> minimal.thenCombine(other, (t, u) -> {
             assertContext();
@@ -269,6 +313,31 @@ class HuygensMinimalStageTest {
             assertContext();
             ranBothExplicit.set(true);
         }, async));
+
+        future.complete("hello");
+
+        assertEquals("hello!", thenCombine.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals("hello!", thenCombineAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        assertEquals("hello!", thenCombineExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+        thenAcceptBoth.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        thenAcceptBothAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        thenAcceptBothExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertEquals("hello!", seenBoth.get());
+        assertEquals("hello!", seenBothAsync.get());
+        assertEquals("hello!", seenBothExplicit.get());
+        runAfterBoth.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        runAfterBothAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        runAfterBothExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        assertTrue(ranBoth.get());
+        assertTrue(ranBothAsync.get());
+        assertTrue(ranBothExplicit.get());
+    }
+
+    @Test
+    void eitherMethodsDelegateWithTheCapturedContext() throws Exception {
+        HuygensCompletableFuture<String> future = new HuygensCompletableFuture<>(null, context);
+        CompletionStage<String> minimal = future.minimalCompletionStage();
+        CompletableFuture<String> pending = new CompletableFuture<>();
 
         CompletionStage<Integer> applyToEither = register(() -> minimal.applyToEither(pending, t -> {
             assertContext();
@@ -317,48 +386,6 @@ class HuygensMinimalStageTest {
 
         future.complete("hello");
 
-        assertEquals(5, thenApply.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals(5, thenApplyAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals(5, thenApplyExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        thenAccept.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        thenAcceptAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        thenAcceptExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertEquals("hello", seenAccept.get());
-        assertEquals("hello", seenAcceptAsync.get());
-        assertEquals("hello", seenAcceptExplicit.get());
-        thenRun.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        thenRunAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        thenRunExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertTrue(ranRun.get());
-        assertTrue(ranRunAsync.get());
-        assertTrue(ranRunExplicit.get());
-        assertEquals(5, thenCompose.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals(5, thenComposeAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals(5, thenComposeExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals("hello", handle.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals("hello", handleAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals("hello", handleExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        whenComplete.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        whenCompleteAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        whenCompleteExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertEquals("hello", seenWhen.get());
-        assertEquals("hello", seenWhenAsync.get());
-        assertEquals("hello", seenWhenExplicit.get());
-        assertEquals("hello!", thenCombine.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals("hello!", thenCombineAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        assertEquals("hello!", thenCombineExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        thenAcceptBoth.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        thenAcceptBothAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        thenAcceptBothExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertEquals("hello!", seenBoth.get());
-        assertEquals("hello!", seenBothAsync.get());
-        assertEquals("hello!", seenBothExplicit.get());
-        runAfterBoth.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        runAfterBothAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        runAfterBothExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        assertTrue(ranBoth.get());
-        assertTrue(ranBothAsync.get());
-        assertTrue(ranBothExplicit.get());
         assertEquals(5, applyToEither.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
         assertEquals(5, applyToEitherAsync.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
         assertEquals(5, applyToEitherExplicit.toCompletableFuture().get(TIMEOUT_SECONDS, TimeUnit.SECONDS));

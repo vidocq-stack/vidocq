@@ -151,7 +151,7 @@ final class ProxySource {
     private static void appendFields(StringBuilder source, String instanceField, String contextField) {
         source.append("    private final Object ").append(instanceField).append(";\n");
         source.append("    private final io.vidocq.jakartaee.huygens.core.spi.ContextRunner ")
-                .append(contextField).append(";\n\n");
+                .append(contextField).append(PACKAGE_END);
     }
 
     private static void appendConstructor(StringBuilder source, String className, String instanceField,
@@ -407,6 +407,32 @@ final class ProxySource {
             }
             return signature.append(')').toString();
         }
+
+        private String typeParameters(ExecutableElement method) {
+            if (method.getTypeParameters().isEmpty()) {
+                return "";
+            }
+            StringBuilder declaration = new StringBuilder("<");
+            boolean first = true;
+            for (TypeParameterElement parameter : method.getTypeParameters()) {
+                if (!first) {
+                    declaration.append(COMMA);
+                }
+                first = false;
+                declaration.append(parameter.getSimpleName());
+                List<? extends TypeMirror> bounds = parameter.getBounds();
+                if (bounds.size() != 1 || !bounds.get(0).toString().equals("java.lang.Object")) {
+                    declaration.append(" extends ");
+                    for (int i = 0; i < bounds.size(); i++) {
+                        if (i > 0) {
+                            declaration.append(" & ");
+                        }
+                        declaration.append(bounds.get(i));
+                    }
+                }
+            }
+            return declaration.append('>').toString();
+        }
     }
 
     /** A generated identifier that no parameter of the proxy uses. */
@@ -422,32 +448,6 @@ final class ProxySource {
     private static boolean sameSignature(MethodModel a, MethodModel b) {
         return a.returnType().equals(b.returnType()) && a.parameterTypes().equals(b.parameterTypes())
                 && a.thrownTypes().equals(b.thrownTypes());
-    }
-
-    private String typeParameters(ExecutableElement method) {
-        if (method.getTypeParameters().isEmpty()) {
-            return "";
-        }
-        StringBuilder declaration = new StringBuilder("<");
-        boolean first = true;
-        for (TypeParameterElement parameter : method.getTypeParameters()) {
-            if (!first) {
-                declaration.append(COMMA);
-            }
-            first = false;
-            declaration.append(parameter.getSimpleName());
-            List<? extends TypeMirror> bounds = parameter.getBounds();
-            if (bounds.size() != 1 || !bounds.get(0).toString().equals("java.lang.Object")) {
-                declaration.append(" extends ");
-                for (int i = 0; i < bounds.size(); i++) {
-                    if (i > 0) {
-                        declaration.append(" & ");
-                    }
-                    declaration.append(bounds.get(i));
-                }
-            }
-        }
-        return declaration.append('>').toString();
     }
 
     /** The erased signature of a method as declared, for the methods of Object. */

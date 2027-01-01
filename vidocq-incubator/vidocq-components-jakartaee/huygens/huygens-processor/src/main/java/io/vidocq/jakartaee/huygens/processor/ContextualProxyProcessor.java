@@ -197,11 +197,11 @@ public class ContextualProxyProcessor extends AbstractProcessor {
             return;
         }
         List<? extends ExpressionTree> interfaceArguments = interfaceArguments(node, method, interfaceParameter);
-        if (interfaceArguments == null || interfaceArguments.isEmpty()) {
+        if (interfaceArguments.isEmpty()) {
             return;
         }
         List<TypeElement> resolved = resolveInterfaces(interfaceArguments, invocationPath, packageName);
-        if (resolved == null) {
+        if (resolved.isEmpty()) {
             return;
         }
         List<String> names = resolved.stream().map(type -> type.getQualifiedName().toString()).toList();
@@ -232,7 +232,7 @@ public class ContextualProxyProcessor extends AbstractProcessor {
         return result;
     }
 
-    /** The actual arguments of the interface parameter, or null for an erroneous call. */
+    /** The actual arguments of the interface parameter, or empty for an erroneous call. */
     private List<? extends ExpressionTree> interfaceArguments(MethodInvocationTree node, ExecutableElement method,
             int interfaceParameter) {
         List<? extends VariableElement> parameters = method.getParameters();
@@ -240,21 +240,21 @@ public class ContextualProxyProcessor extends AbstractProcessor {
         boolean varArgs = method.isVarArgs() && interfaceParameter == parameters.size() - 1;
         if ((!varArgs && arguments.size() != parameters.size())
                 || (varArgs && arguments.size() < parameters.size() - 1)) {
-            return null; // An erroneous call: javac reports it.
+            return List.of(); // An erroneous call: javac reports it.
         }
         return varArgs
                 ? arguments.subList(interfaceParameter, arguments.size())
                 : List.of(arguments.get(interfaceParameter));
     }
 
-    /** Resolves the interface class literals, or null when any of them cannot be proxied. */
+    /** Resolves the interface class literals, or empty when any of them cannot be proxied. */
     private List<TypeElement> resolveInterfaces(List<? extends ExpressionTree> interfaceArguments,
             TreePath invocationPath, String packageName) {
         List<TypeElement> resolved = new ArrayList<>();
         for (ExpressionTree argument : interfaceArguments) {
             TypeElement interfaceType = resolveInterface(argument, invocationPath, packageName);
             if (interfaceType == null) {
-                return null;
+                return List.of();
             }
             resolved.add(interfaceType);
         }

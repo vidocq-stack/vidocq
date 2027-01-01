@@ -176,8 +176,7 @@ class HuygensThreadFactoryTest {
     void theForkJoinWorkersRunInTheCapturedContext() throws Exception {
         HuygensThreadFactory factory = register(
                 () -> new HuygensThreadFactory("forkjoin", context, Thread.NORM_PRIORITY, false));
-        ForkJoinPool pool = new ForkJoinPool(2, factory, null, false);
-        try {
+        try (ForkJoinPool pool = new ForkJoinPool(2, factory, null, false)) {
             List<Callable<ClassLoader>> tasks = List.of(
                     () -> Thread.currentThread().getContextClassLoader(),
                     () -> Thread.currentThread().getContextClassLoader());
@@ -185,20 +184,15 @@ class HuygensThreadFactoryTest {
             for (Future<ClassLoader> result : results) {
                 assertSame(marker, result.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             }
-        } finally {
-            pool.shutdownNow();
         }
     }
 
     @Test
     void theForkJoinWorkersOfAFactoryWithoutContextRunPlainly() throws Exception {
         HuygensThreadFactory factory = new HuygensThreadFactory("forkjoin-plain", null, Thread.NORM_PRIORITY, false);
-        ForkJoinPool pool = new ForkJoinPool(1, factory, null, false);
-        try {
+        try (ForkJoinPool pool = new ForkJoinPool(1, factory, null, false)) {
             Future<String> result = pool.submit(() -> "done");
             assertEquals("done", result.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-        } finally {
-            pool.shutdownNow();
         }
     }
 }

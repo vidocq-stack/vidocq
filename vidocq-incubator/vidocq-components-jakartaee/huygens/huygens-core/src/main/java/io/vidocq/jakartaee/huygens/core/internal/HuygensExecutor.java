@@ -162,6 +162,8 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         return invokeFirst(tasks, true, unit.toNanos(timeout));
     }
 
+    // awaiting is generic over one exception type, so the three are inferred as Exception and rethrown by the catch.
+    @SuppressWarnings("java:S1130")
     private <T> T invokeFirst(Collection<? extends Callable<T>> tasks, boolean timed, long timeoutNanos)
             throws InterruptedException, ExecutionException, TimeoutException {
         if (tasks.isEmpty()) {
