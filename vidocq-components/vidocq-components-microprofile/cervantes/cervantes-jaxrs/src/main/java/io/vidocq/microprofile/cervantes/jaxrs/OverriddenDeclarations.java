@@ -92,9 +92,32 @@ final class OverriddenDeclarations {
         if (exact != null && overridable(exact.getModifiers())) return List.of(exact);
         List<Method> generic = new ArrayList<>();
         for (Method candidate : type.getDeclaredMethods()) {
-            if (implementsGenerically(candidate, method)) generic.add(candidate);
+            if (implementsGenerically(candidate, method) || implementedGenerically(candidate, method)) {
+                generic.add(candidate);
+            }
         }
         return generic;
+    }
+
+    /**
+     * The other direction: whether {@code method}, generic, runs for {@code candidate}, which is not. {@code create(E)}
+     * of {@code CrudBase<E>}, inherited by a class that extends {@code CrudBase<Item>} and implements an interface
+     * declaring {@code create(Item)}, is that declaration's implementation: the compiler adds a bridge to the class,
+     * which a JAX-RS runtime does not hand over. Its parameter types, with the type arguments of the resource class,
+     * are those of the candidate.
+     */
+    private boolean implementedGenerically(Method candidate, Method method) {
+        if (!mayDiffer(candidate, method)) return false;
+        try {
+            Type[] generic = method.getGenericParameterTypes();
+            Class<?>[] declared = candidate.getParameterTypes();
+            for (int i = 0; i < declared.length; i++) {
+                if (erasure(generic[i]) != declared[i]) return false;
+            }
+            return true;
+        } catch (RuntimeException | LinkageError _) {
+            return false; // the generic signature of the running method cannot be read: no more is matched
+        }
     }
 
     private static Method declaredOrNull(Class<?> type, Method method) {
@@ -110,15 +133,18 @@ final class OverriddenDeclarations {
         return !Modifier.isPrivate(modifiers) && !Modifier.isStatic(modifiers);
     }
 
+    /** Whether {@code candidate} may implement {@code method} with other parameter types: same name and arity, overridable. */
+    private static boolean mayDiffer(Method candidate, Method method) {
+        return candidate.getName().equals(method.getName())
+                && candidate.getParameterCount() == method.getParameterCount()
+                && !candidate.isBridge() && !candidate.isSynthetic()
+                && overridable(candidate.getModifiers())
+                && !Arrays.equals(candidate.getParameterTypes(), method.getParameterTypes());
+    }
+
     /** Whether {@code candidate}, generic, takes the parameter types of {@code method} with its type arguments. */
     private boolean implementsGenerically(Method candidate, Method method) {
-        if (!candidate.getName().equals(method.getName())
-                || candidate.getParameterCount() != method.getParameterCount()
-                || candidate.isBridge() || candidate.isSynthetic()
-                || !overridable(candidate.getModifiers())
-                || Arrays.equals(candidate.getParameterTypes(), method.getParameterTypes())) {
-            return false;
-        }
+        if (!mayDiffer(candidate, method)) return false;
         Class<?>[] actual = method.getParameterTypes();
         try {
             Type[] generic = candidate.getGenericParameterTypes();

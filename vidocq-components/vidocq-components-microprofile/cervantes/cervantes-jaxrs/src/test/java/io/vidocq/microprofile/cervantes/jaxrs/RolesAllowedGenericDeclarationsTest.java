@@ -140,6 +140,26 @@ class RolesAllowedGenericDeclarationsTest {
         public void put(Set<String> items) { /* stub: only its security annotations are read */ }
     }
 
+    /** The method that runs is generic, inherited from a superclass; the annotated declaration is not generic. */
+    abstract static class CrudBase<E> {
+        public void create(E entity) { /* stub: only its security annotations are read */ }
+        public void remove(E entity) { /* stub: only its security annotations are read */ }
+    }
+
+    interface SecuredApi {
+        @RolesAllowed("writer") void create(String item);
+        @DenyAll default void remove(Long item) { /* stub: only its security annotations are read */ }
+    }
+
+    static class ItemResource extends CrudBase<String> implements SecuredApi { }
+
+    @RolesAllowed("api")
+    interface ClassSecuredApi {
+        void create(String item);
+    }
+
+    static class ClassSecuredItemResource extends CrudBase<String> implements ClassSecuredApi { }
+
     private static Constraint constraintOf(Class<?> resourceClass, String name, Class<?>... parameters)
             throws NoSuchMethodException {
         return RolesAllowedDynamicFeature.effectiveConstraint(resourceClass, resourceClass.getMethod(name, parameters));
@@ -242,5 +262,22 @@ class RolesAllowedGenericDeclarationsTest {
         CassiniTestDoubles.FakeRequestContext request = new CassiniTestDoubles.FakeRequestContext();
         ((RolesAllowedRequestFilter) ctx.registered.get(0)).filter(request);
         assertEquals(403, request.abortedStatus());
+    }
+
+    /** {@code CrudBase<String>.create(Object)} runs; it implements {@code SecuredApi.create(String)} (javac's bridge). */
+    @Test
+    void aGenericSuperclassMethodThatImplementsANonGenericInterfaceMethod_takesItsAnnotation() throws Exception {
+        assertRoles(constraintOf(ItemResource.class, "create", Object.class), "writer");
+    }
+
+    @Test
+    void theClassLevelAnnotationOfThatInterface_applies() throws Exception {
+        assertRoles(constraintOf(ClassSecuredItemResource.class, "create", Object.class), "api");
+    }
+
+    /** {@code remove(Long)} is no implementation of {@code remove(E)} with {@code E} bound to {@code String}. */
+    @Test
+    void anInterfaceMethodOfAnotherParameterType_isNotTaken() throws Exception {
+        assertEquals(Kind.NONE, constraintOf(ItemResource.class, "remove", Object.class).kind());
     }
 }

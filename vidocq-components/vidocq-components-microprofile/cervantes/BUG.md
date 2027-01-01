@@ -36,6 +36,33 @@ reads the class-level annotation of the runtime class, which a generated class d
 `CervantesLocatorGuard` reads, for the class behind the generated ones (recognised by name, as Cassini does for a
 resource method), the method that runs: the most specific non-bridge method of the hierarchy with the same name and
 fitting parameter types. The rules of a resource method then apply to it. Cassini is not changed.
+## BUG-20270101-216 — Security annotations of a non-generic interface method are missed when a generic superclass implements it
+
+- **Opening date**: 2027-01-01
+- **Status**: FIXED (fix/cervantes-generic-superclass-implements-interface)
+### Symptom
+
+`ItemResource extends CrudBase<Item> implements Secured`, `Secured.create(Item)` carrying `@RolesAllowed`, and the
+method that runs the generic `CrudBase.create(E)`: the route got no authorization filter (`NONE`), and was served to
+anyone.
+
+### Minimal repro
+
+`RolesAllowedGenericDeclarationsTest.aGenericSuperclassMethodThatImplementsANonGenericInterfaceMethod_takesItsAnnotation`
+and `theClassLevelAnnotationOfThatInterface_applies`, red before the fix.
+
+### Cause
+
+`OverriddenDeclarations` resolved the type arguments on the candidate declaration only (a generic declaration
+implemented by a typed method) and compared the result with the erased parameter types of the running method: the
+reverse (a generic running method, a typed declaration) compared `Item` with `Object`.
+
+### Fix
+
+A declaration also matches when the parameter types of the running method, once the type arguments of the resource
+class are in, are those of the declaration. Matching more declarations only adds constraints. Read through reflection;
+the class-file path (`ClassFileDeclarations`), used when a generic signature names a class missing at run time, does
+not match this direction yet.
 
 ## BUG-20261224-53 — A weak RSA verification key is accepted silently
 
