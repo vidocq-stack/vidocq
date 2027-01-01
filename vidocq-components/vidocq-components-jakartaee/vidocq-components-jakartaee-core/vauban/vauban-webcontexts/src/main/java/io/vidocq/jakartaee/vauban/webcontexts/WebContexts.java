@@ -26,6 +26,7 @@ import jakarta.enterprise.context.SessionScoped;
 import jakarta.enterprise.inject.spi.BeanManager;
 import java.lang.annotation.Annotation;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * What a web container calls to drive the CDI session context (CDI 4.1 §6.7.2): bind the current
@@ -47,6 +48,11 @@ public final class WebContexts {
     /** Unbinds the session from the current thread; the instances stay in the session. */
     public static void deactivateSession() {
         SessionContext.CURRENT.remove();
+    }
+
+    /** The session bound to the current thread, or empty when none is. */
+    public static Optional<SessionStore> currentSession() {
+        return Optional.ofNullable(SessionContext.CURRENT.get());
     }
 
     /** Fires {@code @Initialized(SessionScoped.class)}, when the web container creates a session. */

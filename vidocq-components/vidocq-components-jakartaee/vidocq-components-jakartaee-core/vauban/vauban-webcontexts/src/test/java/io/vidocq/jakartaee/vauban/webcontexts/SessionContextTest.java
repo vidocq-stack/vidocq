@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Optional;
+
 import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.context.ContextNotActiveException;
 import jakarta.enterprise.context.SessionScoped;
@@ -61,6 +63,18 @@ class SessionContextTest {
         assertThrows(ContextNotActiveException.class,
                 () -> beanManager.getContext(SessionScoped.class), "no session bound to this thread");
         assertThrows(ContextNotActiveException.class, () -> cart.id());
+    }
+
+    @Test
+    void currentSessionIsEmptyWithoutASession() {
+        assertTrue(WebContexts.currentSession().isEmpty());
+    }
+
+    @Test
+    void currentSessionIsTheActivatedStore() {
+        var session = new MapSessionStore();
+        WebContexts.activateSession(session);
+        assertEquals(Optional.of(session), WebContexts.currentSession());
     }
 
     @Test
