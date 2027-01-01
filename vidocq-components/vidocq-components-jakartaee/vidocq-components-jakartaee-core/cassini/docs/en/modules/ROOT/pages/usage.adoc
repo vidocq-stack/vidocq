@@ -520,4 +520,6 @@ The Servlet API is `provided`: the container brings it. A `ServletContainerIniti
 
 The beans come from the `BeanProvider` that the host stores in the `io.vidocq.cassini.servlet.beanProvider` attribute of the `ServletContext` before the servlet starts; without it, from the one `ServiceLoader` finds. `ServletRuntimeDelegate` is the `RuntimeDelegate` of this deployment: keep the other Cassini transports out of it (xref:configuration.adoc#several-transports-explained[why]).
 
+A path that ends with a slash reaches the resource of the same path without it (`/api/admin/` is `/api/admin`, as Cassini matches the templates), while a Servlet container decides its security constraints and its filter mappings on the path as it came. An exact `url-pattern` (`/api/admin`) or an extension one (`*.json`) does not cover `/api/admin/`, whereas a prefix one (`/api/admin/*`) covers both. Protect REST resources with prefix patterns, or with `@RolesAllowed` on the resource, which Cassini applies to both paths (BUG-20270101-168).
+
 WARNING: Deploying on an application server: keep the server's own Jakarta REST feature off (Jersey, RESTEasy), or two implementations would register a servlet for the same `Application`. Complete recipes: xref:integration.adoc[Integration]. `cassini-servlet` itself brings no dependency beyond `cassini-api` and `cassini-core`.

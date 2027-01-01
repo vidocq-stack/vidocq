@@ -335,6 +335,8 @@ Behaviour change:: Up to 0.4.0-RC2, the Chappe transport listened on `127.0.0.1`
 
 *When to choose it.* For a tool or a test that must not bring anything else. Otherwise take `cassini-chappe`.
 
+*What it does not bound.* The JDK server has no deadline of its own for reading a request or writing a response, and no cap on the connections: a client that sends a few bytes a minute, or opens connections and keeps them, holds a thread and a socket for as long as it likes. The JDK reads its limits from system properties, once, when its server class loads (`sun.net.httpserver.maxReqTime`, `sun.net.httpserver.maxRspTime`, `sun.net.httpserver.maxConnections`, in seconds and connections): Cassini sets none of them for the process, and leaves them to the application that started it. Use `cassini-chappe` to face a network you do not trust (BUG-20270101-169).
+
 *What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration]. With several transports in one application: <<several-transports-explained>>.
 
 Behaviour change:: Up to 0.5.0, `cassini-jdk-http` applied neither `rootPath` nor `@ApplicationPath`, and was found on the module path only: on a class path, the start failed with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`. With `cassini-chappe`, a path that only started with the characters of the prefix, `/shop/apiorders`, reached the application.

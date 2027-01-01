@@ -2548,4 +2548,32 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: a shared watchdog thread schedules one task per send and cancels it when the send ends; when it fires and the
   send is still the current one, the subscriber is dropped as `broadcast` drops it (closed on a thread of its own, the error
   and close listeners told, the stages of its events completed).
+## BUG-20270101-168 — A trailing slash reaches the resource of an exact or extension constraint of the Servlet container
+
+- **Date**: 2027-01-01
+- **Status**: DOCUMENTED (fix/cassini-docs-transport-limits): the behaviour is kept, see the decision below
+- **Severity**: medium (a constraint that does not cover the path it guards, in a Servlet container)
+- **Symptom**: with `cassini-servlet`, `GET /api/admin/` runs the resource of `/api/admin`: `UriRouter` drops one
+  trailing slash before the templates are tried. A container decides its security constraints and filter mappings on the
+  path as it came, and an exact (`/api/admin`) or extension (`*.json`) `url-pattern` does not match `/api/admin/`.
+- **Minimal repro**: `UriRouter.matchAll("GET", "/x/")` returns the route of `/x`; a constraint on `/api/admin` in
+  `web.xml` does not cover `/api/admin/`.
+- **Cause**: two rules that do not meet: the matching of a trailing slash (Jakarta REST 4.0 §3.7.2, kept by the TCK),
+  and the exact match of the Servlet container (Servlet 12.2).
+- **Fix**: none in the code: refusing a trailing slash in Servlet mode breaks resources that clients call with one, and
+  a deployment-time check cannot read the constraints of the container. The Usage page tells to protect REST resources
+  with prefix patterns or with `@RolesAllowed`. To decide: refuse the trailing slash in `cassini-servlet` by default.
+
+## BUG-20270101-169 — The JDK transport has no read deadline, no write deadline and no connection cap
+
+- **Date**: 2027-01-01
+- **Status**: DOCUMENTED (fix/cassini-docs-transport-limits): no default is imposed, see the decision below
+- **Severity**: low (slow or idle clients hold threads and sockets; only a transport meant for tools and tests)
+- **Symptom**: `cassini-jdk-http` starts `com.sun.net.httpserver.HttpServer` with no limit on the time a request takes
+  to arrive, on the time a response takes to leave, or on the connections.
+- **Minimal repro**: none: the JDK server reads its limits from system properties when it loads.
+- **Cause**: the JDK server's defaults.
+- **Fix**: none in the code: the properties are process-wide and read once, so that Cassini setting them would change
+  every other `HttpServer` of the process, and at a time that may be too late. The Configuration page says so and points
+  to `cassini-chappe` for an untrusted network. To decide: set defaults when no operator value exists.
 
