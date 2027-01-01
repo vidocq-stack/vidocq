@@ -6,16 +6,29 @@ are the nightly (nightly.yml: the whole reactor and every test) and the TCKs (tc
 push build of main (ci.yml) runs only the tests of what a push changed. So a release needs a successful run of each of
 the two on the very commit it publishes, scheduled or dispatched by hand (Actions, run workflow, on main).
 
+One exception: a commit whose changes since the nearest commit with both runs green touch only the build tooling (the
+CLI, the tooling library and the Maven plugin), the documentation and the Markdown files, and this gate. None of them
+ships inside an application, no TCK runs them, and the push build of that commit ran their tests and those of every
+project that depends on them: it must be green too. A change anywhere else needs both runs again.
+
     release-gate.py <commit sha>        reads <server>/api/v1/repos/<repository>/actions/runs, with GITHUB_SERVER_URL,
                                         GITHUB_REPOSITORY and, when set, GATE_TOKEN
     release-gate.py <sha> <runs.json>   reads the runs from a file (a saved answer of that API), for a local check
 """
+import functools
 import json
 import os
+import subprocess
 import sys
 import urllib.request
 
 REQUIRED = {"nightly.yml": "Nightly build", "tck-nightly.yml": "TCK nightly"}
+PUSH_BUILD = "ci.yml"
+# The projects a release may carry past its green base: build tooling, never in an application.
+TOOLING = ("vidocq-runtime/vidocq-runtime-cli/", "vidocq-runtime/vidocq-runtime-tooling/",
+           "vidocq-runtime/vidocq-runtime-maven-plugin/")
+GATE = (".forgejo/scripts/release-gate.py", ".forgejo/scripts/release-gate-test.py")
+ANCESTORS = 50  # how far back, in first-parent commits, a green base is looked for
 
 
 def fetch(sha):
@@ -28,32 +41,72 @@ def fetch(sha):
         return json.loads(response.read().decode(), strict=False)
 
 
+def states(sha, answer, workflow):
+    """What the runs of workflow on sha ended with."""
+    return [r.get("status") for r in answer.get("workflow_runs") or []
+            if (r.get("commit_sha") or r.get("head_sha")) == sha and r.get("workflow_id") == workflow]
+
+
 def missing(sha, answer):
     """The required workflows without a successful run on sha, each with what its runs on sha ended with."""
-    runs = [r for r in answer.get("workflow_runs") or [] if (r.get("commit_sha") or r.get("head_sha")) == sha]
     result = {}
     for workflow, name in REQUIRED.items():
-        states = [r.get("status") for r in runs if r.get("workflow_id") == workflow]
-        if "success" not in states:
-            result[name] = states
+        ended = states(sha, answer, workflow)
+        if "success" not in ended:
+            result[name] = ended
     return result
+
+
+def allowed(path):
+    """Whether a release may carry a change to path past its green base."""
+    if path in GATE or path.startswith(TOOLING):
+        return True
+    if "/src/" in "/" + path:
+        return False  # documentation or Markdown inside a source tree may ship
+    return path.endswith(".md") or path.startswith("docs/") or "/docs/" in path
+
+
+def decide(sha, runs_of, ancestors, changed_between):
+    """(passes, lines to print): both runs green on sha, or a green base and only build tooling changed since."""
+    gaps = missing(sha, runs_of(sha))
+    if not gaps:
+        return True, ["%s green on %s" % (" and ".join(REQUIRED.values()), sha[:10])]
+    lines = ["no successful %s run on %s (runs: %s)" % (name, sha[:10], ", ".join(ended) or "none")
+             for name, ended in gaps.items()]
+    base = next((a for a in ancestors if not missing(a, runs_of(a))), None)
+    if base is None:
+        return False, lines + ["no commit of the last %d has both runs green either." % ANCESTORS,
+                               "Run them on main (Actions, run workflow) and release once both are green."]
+    outside = [p for p in changed_between(base, sha) if not allowed(p)]
+    if outside:
+        return False, lines + ["%s has both runs green, but this commit changes since then what the build tooling "
+                               "exception does not cover:" % base[:10]] + ["  " + p for p in outside] + [
+                               "Run them on main (Actions, run workflow) and release once both are green."]
+    push = states(sha, runs_of(sha), PUSH_BUILD)
+    if "success" not in push:
+        return False, lines + ["only build tooling changed since %s, but the push build (%s) of %s did not pass "
+                               "(runs: %s)." % (base[:10], PUSH_BUILD, sha[:10], ", ".join(push) or "none")]
+    return True, lines + ["only build tooling changed since %s: %s green there, and the push build green on %s"
+                          % (base[:10], " and ".join(REQUIRED.values()), sha[:10])]
+
+
+def git(*args):
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.splitlines()
 
 
 def main(argv):
     sha = argv[1]
     if len(argv) > 2:
         with open(argv[2], encoding="utf-8") as file:
-            answer = json.load(file, strict=False)
+            saved = json.load(file, strict=False)
+        runs_of = lambda _: saved  # noqa: E731 - the saved answer holds the runs of every commit
     else:
-        answer = fetch(sha)
-    gaps = missing(sha, answer)
-    for name, states in gaps.items():
-        print("no successful %s run on %s (runs: %s)" % (name, sha[:10], ", ".join(states) or "none"))
-    if gaps:
-        print("Run them on main (Actions, run workflow) and release once both are green.")
-        return 1
-    print("%s green on %s" % (" and ".join(REQUIRED.values()), sha[:10]))
-    return 0
+        runs_of = functools.lru_cache(maxsize=None)(fetch)
+    ancestors = git("rev-list", "--first-parent", "--max-count=%d" % (ANCESTORS + 1), sha)[1:]
+    ok, lines = decide(sha, runs_of, ancestors, lambda base, head: git("diff", "--name-only", base, head))
+    for line in lines:
+        print(line)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":
