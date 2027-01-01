@@ -2269,3 +2269,25 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `UnsupportedOperationException`, as the context it would change was built for that call and lost. A `@Context`
   value of a located object is now used only on the thread of the request: a thread an asynchronous method starts
   must read it before, as for a shared resource.
+## BUG-20270101-151 — The annotations of a bean behind a client proxy that does not extend it were ignored on a located object
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-located-bean-class)
+- **Severity**: medium (a class-level or method-level security annotation or name binding not applied)
+- **Symptom**: a sub-resource locator returns the client proxy of a normal-scoped bean whose class has a final
+  method: the proxy implements the bean's interfaces and extends nothing of the bean. `@RolesAllowed`, `@DenyAll`
+  and name bindings on the bean class or on its methods registered no filter, and the bean's methods ran for any
+  caller (BUG-20261205-100 and BUG-20261207-01 listed the case as not covered). The locator guards were also given
+  the raw class of a container-generated subclass (`<Bean>$$Intercepted`), whose class-level annotation is not the
+  bean's, so a locator the bean inherits was not checked against it.
+- **Minimal repro**: `LocatedBeanClassTest` (a typed and an `Object` locator returning a proxy of each kind; a locator
+  guard behind an intercepted subclass); `FinalMethodProviderTest.aProviderIsItsClientProxyAndStatesItsClass`.
+- **Cause**: `ResourceMethod.classBehind` only walks superclasses, which never reach the bean class of such a proxy.
+- **Fix**: `BeanProvider.beanClassOf(Class)`, a default method answering empty, names the bean class behind a
+  generated class; `VaubanBeanProvider` answers with `ClientProxyClass.beanClassOf`. `ResourceMethod.onInstanceOf`
+  adds that class and its superclasses, with their methods, to the classes whose annotations bind the route
+  (`boundAlsoBy`), which the dynamic features and the name bindings read; the route keeps its resource class, since
+  the request runs on the proxy. The locator guards get the bean class, else the class behind a generated subclass.
+  Not changed: an object whose class a container generated and whose bean class no provider names keeps the route as
+  it was, and is not refused (see the report to the maintainer).
+

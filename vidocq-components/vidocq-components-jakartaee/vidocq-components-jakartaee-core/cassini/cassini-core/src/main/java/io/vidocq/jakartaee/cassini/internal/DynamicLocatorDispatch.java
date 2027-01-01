@@ -130,7 +130,7 @@ final class DynamicLocatorDispatch {
         Object intermediate = start;
         boolean guarded = firstGuarded;
         for (Method locStep : route.locatorChain()) {
-            if (!guarded) host.guardLocator(intermediate.getClass(), locStep, request);
+            if (!guarded) host.guardLocator(host.resourceClassOf(intermediate), locStep, request);
             guarded = false;
             Object[] lArgs = ParamExtractor.resolveConstructorArgs(locStep.getParameters(), match, request);
             intermediate = Invoker.invokeLocator(locStep, intermediate, lArgs);
@@ -207,7 +207,7 @@ final class DynamicLocatorDispatch {
         // The final method runs on the current instance, with its filters (§6.5, CASSINI-050): those the dynamic
         // features bind to it too, which first meet a method of a class returned at run time here (CASSINI-052).
         // They see the method of the instance's class, a container's proxy or subclass set aside (BUG-20261205-100).
-        ResourceMethod onInstance = subMatch.method().onInstanceOf(cls);
+        ResourceMethod onInstance = subMatch.method().onInstanceOf(cls, host.namedBeanClass(cls));
         MatchResult located = onInstance.equals(subMatch.method()) ? subMatch
                 : new MatchResult(onInstance, subMatch.pathParams(), subMatch.rawPathParams());
         host.filters().applyDynamicFeatures(onInstance);

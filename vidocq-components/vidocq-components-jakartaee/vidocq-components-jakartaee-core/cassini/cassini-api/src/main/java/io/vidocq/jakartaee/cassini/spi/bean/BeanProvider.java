@@ -19,6 +19,7 @@
  */
 package io.vidocq.jakartaee.cassini.spi.bean;
 
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -97,6 +98,24 @@ public interface BeanProvider {
      */
     default boolean sharedAcrossRequests(Class<?> type) {
         return false;
+    }
+
+    /**
+     * The bean class that the object {@code runtimeClass} is the class of stands for, when the container generated
+     * that class and nothing in its superclasses leads to the bean class: a client proxy of a bean with a final
+     * method, which implements the bean's interfaces and extends nothing of it. The annotations that secure or bind
+     * a resource sit on the bean class, and a proxy carries none of them: Cassini reads them there, for an object a
+     * sub-resource locator returned.
+     *
+     * <p>Default implementation: empty, as for a provider whose proxies extend their bean class, which Cassini finds
+     * by the superclasses.</p>
+     *
+     * @param runtimeClass the class of an object a sub-resource locator returned
+     * @return the bean class, or empty when {@code runtimeClass} is no generated class or names none
+     * @since 1.0.0
+     */
+    default Optional<Class<?>> beanClassOf(Class<?> runtimeClass) {
+        return Optional.empty();
     }
 
     /**

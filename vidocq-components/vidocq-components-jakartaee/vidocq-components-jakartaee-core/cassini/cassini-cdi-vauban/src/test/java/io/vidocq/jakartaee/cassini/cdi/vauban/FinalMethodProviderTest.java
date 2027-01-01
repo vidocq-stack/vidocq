@@ -112,6 +112,8 @@ class FinalMethodProviderTest {
     void aProviderIsItsClientProxyAndStatesItsClass() throws Exception {
         Object filter = provider.getBean(FinalFilter.class);
         assertEquals(Optional.of(FinalFilter.class), ClientProxyClass.beanClassOf(filter.getClass()));
+        assertEquals(Optional.of(FinalFilter.class), provider.beanClassOf(filter.getClass()), "the SPI names the bean class");
+        assertEquals(Optional.empty(), provider.beanClassOf(FinalFilter.class), "a bean class is no proxy");
         assertInstanceOf(ContainerRequestFilter.class, filter).filter(null);
         assertEquals(List.of("final filter"), container.select(Seen.class).paths, "run on the injected instance");
         assertSame(filter, provider.getBean(FinalFilter.class), "one client proxy");

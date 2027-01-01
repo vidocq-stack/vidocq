@@ -120,6 +120,22 @@ public final class Invoker {
         this.locatorGuards = List.copyOf(guards);
     }
 
+    /** The bean class the bean provider names for {@code runtimeClass}, a container's proxy, or null. */
+    Class<?> namedBeanClass(Class<?> runtimeClass) {
+        return beanProvider == null ? null : beanProvider.beanClassOf(runtimeClass).orElse(null);
+    }
+
+    /**
+     * The resource class of an object a sub-resource locator returned, whose annotations secure its locators: its bean
+     * class when the bean provider names one, else the class behind the classes a container generated around it
+     * ({@link ResourceMethod#classBehind}), else its own.
+     */
+    Class<?> resourceClassOf(Object located) {
+        Class<?> runtime = located.getClass();
+        Class<?> named = namedBeanClass(runtime);
+        return named != null ? named : ResourceMethod.classBehind(runtime);
+    }
+
     /**
      * Asks each guard whether the caller may reach {@code locator} on an object of {@code resourceClass}, before it
      * runs; a refusal is thrown as the {@link WebApplicationException} the guard threw (vidocq-security-scans#344).
@@ -723,7 +739,8 @@ public final class Invoker {
      * before the post-matching filters run (BUG-20261205-100).
      */
     private void onLocatedInstance(Invocation inv) {
-        ResourceMethod onInstance = inv.route.onInstanceOf(inv.target.getClass());
+        Class<?> runtime = inv.target.getClass();
+        ResourceMethod onInstance = inv.route.onInstanceOf(runtime, namedBeanClass(runtime));
         if (onInstance.equals(inv.route)) return;
         filters.applyDynamicFeatures(onInstance);
         inv.route = onInstance;
@@ -773,7 +790,7 @@ public final class Invoker {
         Object intermediate = root;
         for (int step = 0; step < chain.size(); step++) {
             Method locStep = chain.get(step);
-            if (step > 0) guardLocator(intermediate.getClass(), locStep, inv.request);
+            if (step > 0) guardLocator(resourceClassOf(intermediate), locStep, inv.request);
             Object[] lArgs = ParamExtractor.resolveConstructorArgs(locStep.getParameters(), inv.match, inv.request);
             intermediate = invokeLocator(locStep, intermediate, lArgs);
             if (intermediate == null) {

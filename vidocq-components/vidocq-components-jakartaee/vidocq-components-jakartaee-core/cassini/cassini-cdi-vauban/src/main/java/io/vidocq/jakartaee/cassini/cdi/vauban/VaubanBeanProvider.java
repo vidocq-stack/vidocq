@@ -22,6 +22,7 @@ package io.vidocq.jakartaee.cassini.cdi.vauban;
 import io.vidocq.jakartaee.cassini.cdi.internal.BeansByClass;
 import io.vidocq.jakartaee.cassini.cdi.internal.BeansByClass.BeanOfClass;
 import io.vidocq.jakartaee.cassini.spi.bean.BeanProvider;
+import io.vidocq.jakartaee.vauban.api.ClientProxyClass;
 import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.NormalScope;
@@ -34,6 +35,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.ext.Provider;
 
 import java.util.LinkedHashSet;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -126,6 +128,12 @@ public final class VaubanBeanProvider implements BeanProvider {
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("Not managed by Vauban: " + type, e);
         }
+    }
+
+    /** The bean class behind one of Vauban's client proxies, which may not extend it. */
+    @Override
+    public Optional<Class<?>> beanClassOf(Class<?> runtimeClass) {
+        return ClientProxyClass.beanClassOf(runtimeClass);
     }
 
     @Override

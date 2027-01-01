@@ -102,14 +102,7 @@ public record ResourceMethod(
                 || !annotated.getDeclaringClass().isAssignableFrom(beanClass)) {
             return annotated;
         }
-        Method found = null;
-        for (Method m : beanClass.getMethods()) {
-            if (!m.isBridge() && m.getName().equals(annotated.getName())
-                    && java.util.Arrays.equals(m.getParameterTypes(), annotated.getParameterTypes())
-                    && (found == null || found.getDeclaringClass().isAssignableFrom(m.getDeclaringClass()))) {
-                found = m;
-            }
-        }
+        Method found = overrideIn(beanClass, annotated);
         // Read for its annotations only: the request still runs through javaMethod (adapter or virtual dispatch).
         return found == null ? annotated : found;
     }
@@ -129,6 +122,52 @@ public record ResourceMethod(
      * becomes the bean class, whose class-level {@code @RolesAllowed} or name binding must count (BUG-20261207-01).
      */
     public ResourceMethod onInstanceOf(Class<?> runtimeClass) {
+        return onInstanceOf(runtimeClass, null);
+    }
+
+    /**
+     * As {@link #onInstanceOf(Class)}, for an object whose class is a container's proxy that does not lead to its bean
+     * class by its superclasses, which the bean provider names ({@code BeanProvider.beanClassOf}): {@code namedBeanClass}.
+     * The route keeps its resource class, as the request runs on the proxy, and the bean class and its superclasses
+     * join {@link #boundAlsoBy}: their annotations, a security one among them, bind the filters and are seen by the
+     * dynamic features (§6.5.2, §6.5.5).
+     *
+     * @param namedBeanClass the bean class the bean provider names for {@code runtimeClass}, or {@code null}
+     */
+    public ResourceMethod onInstanceOf(Class<?> runtimeClass, Class<?> namedBeanClass) {
+        ResourceMethod route = onInstanceOfClass(runtimeClass);
+        return namedBeanClass == null ? route : route.alsoBoundBy(namedBeanClass);
+    }
+
+    /** This route, its annotations read also on {@code bean} and the classes it extends. */
+    private ResourceMethod alsoBoundBy(Class<?> bean) {
+        if (javaMethod == null) return this;
+        Set<BindingSite> sites = new LinkedHashSet<>(boundAlsoBy);
+        for (Class<?> c = bean; c != null && c != Object.class; c = c.getSuperclass()) {
+            Method implementation = overrideIn(c, javaMethod);
+            if (implementation != null && !(c == beanClass && implementation.equals(implementationMethod))) {
+                sites.add(new BindingSite(c, implementation));
+            }
+        }
+        if (sites.equals(new LinkedHashSet<>(boundAlsoBy))) return this;
+        return new ResourceMethod(beanClass, javaMethod, httpMethod, template, produces, consumes, rootBeanClass,
+                locatorChain, classPathLiterals, dynamicLocator, implementationMethod, new ArrayList<>(sites));
+    }
+
+    /** The public method of {@code c} with the name and parameter types of {@code m}, the most specific one, or null. */
+    private static Method overrideIn(Class<?> c, Method m) {
+        Method found = null;
+        for (Method candidate : c.getMethods()) {
+            if (!candidate.isBridge() && candidate.getName().equals(m.getName())
+                    && java.util.Arrays.equals(candidate.getParameterTypes(), m.getParameterTypes())
+                    && (found == null || found.getDeclaringClass().isAssignableFrom(candidate.getDeclaringClass()))) {
+                found = candidate;
+            }
+        }
+        return found;
+    }
+
+    private ResourceMethod onInstanceOfClass(Class<?> runtimeClass) {
         if (javaMethod == null || runtimeClass == null) return this;
         Class<?> behind = classBehind(runtimeClass);
         if (!javaMethod.getDeclaringClass().isAssignableFrom(behind)) return this;

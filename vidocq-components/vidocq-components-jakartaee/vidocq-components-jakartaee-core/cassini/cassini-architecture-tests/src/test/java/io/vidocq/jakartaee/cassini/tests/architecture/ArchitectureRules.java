@@ -113,7 +113,7 @@ final class ArchitectureRules {
     /**
      * CLAUDE.md, Architecture: cassini-cdi-vauban is the optional Vauban adapter, the one module that uses
      * Vauban. Its module descriptor reads cassini-api, cassini-cdi, the CDI, injection and REST APIs and
-     * vauban-core.
+     * vauban-core, which gives it vauban-api too (the public API of Vauban, {@code ClientProxyClass} among it).
      */
     static final ArchRule CDI_VAUBAN_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.jakartaee.cassini.cdi.vauban.."},
@@ -124,6 +124,7 @@ final class ArchitectureRules {
                     "jakarta.ws.rs..",
                     "jakarta.annotation..",
                     "io.vidocq.jakartaee.vauban.core..",
+                    "io.vidocq.jakartaee.vauban.api..",
                     "io.vidocq.jakartaee.cassini.spi..",
                     "io.vidocq.jakartaee.cassini.cdi.."),
             CLAUDE_CONSTRAINTS + "; module-info.java of cassini-cdi-vauban");
