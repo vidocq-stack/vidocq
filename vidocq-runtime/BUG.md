@@ -100,6 +100,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Cause**: the count was of files rewritten plus files renamed, under the word "change".
 - **Fix**: the line counts the lines and names the files it rewrote, and the service files it renamed.
 
+## BUG-20270101-30 — `vidocq extension add` wires the PostgreSQL dev service and its driver for a pool configured on H2
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/extension-add-h2-no-postgres`)
+- **Module**: `vidocq-runtime-tooling` (`ExtensionEditor.editDevServices`, `DevServiceWiring.JDBC_DRIVERS`), so
+  `vidocq extension add` and `vidocq:add-extension`
+- **Symptom**: in an application whose `vidocq.properties` sets `vidocq.pool.url=jdbc:h2:mem:…`, `vidocq extension
+  add pool-mansart` (or `data-mansart`, which brings the pool) adds `vidocq-runtime-devservice-postgres`,
+  `vidocq-runtime-devservices-junit` and `org.postgresql:postgresql`; the dev service then logs `not started:
+  vidocq.pool.url is jdbc:h2, not PostgreSQL`. The same with no URL and the repackaged H2 driver
+  (`io.vidocq.runtime.extensions.repackaged:vidocq-runtime-h2-repackaged`) declared, the driver the examples and
+  the guides use; the upstream `com.h2database:h2` already kept it out.
+- **Repro**: `ExtensionEditorTest.anH2PoolUrlKeepsThePostgresDevServiceOut` (the URL in each file the dev service
+  reads, with and without a `%dev.` profile), `theRepackagedH2DriverKeepsThePostgresDevServiceOut`;
+  `aPostgresOrUnreadablePoolUrlStillWiresTheDevService` keeps the wiring for a PostgreSQL or `${…}` URL.
+- **Cause**: BUG-20270101-13 made `vidocq doctor --fix` read the configured URL (`DevServiceWiring.served`), but
+  `ExtensionEditor` still passed every id to `DevServiceWiring.wire`; and `JDBC_DRIVERS` lacked the repackaged H2
+  jar, under its 1.0.0 coordinates and those of 0.5.
+- **Fix**: `extension add` wires only the dev services `DevServiceWiring.served` keeps for the project's
+  configuration, and notes the one it leaves out; the repackaged H2 jar, under both coordinates, counts as the driver
+  of another database. An application without a configured database, or configured for PostgreSQL, is wired as before.
+
 ## BUG-20261230-86 — A persistence unit that names a JNDI data source is told to create a pool of that name
 
 - **Date**: 2026-12-30

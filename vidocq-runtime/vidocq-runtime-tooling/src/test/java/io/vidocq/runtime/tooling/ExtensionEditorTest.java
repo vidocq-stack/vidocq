@@ -1014,6 +1014,72 @@ class ExtensionEditorTest {
         assertFalse(after.scopes().containsKey(DevServiceWiring.JUNIT_HOST), pom());
     }
 
+    /**
+     * BUG-20270101-30: a pool whose configured URL names H2, in any file the dev service reads and under a profile,
+     * gets neither the PostgreSQL dev service nor its driver from {@code extension add}, as from {@code doctor --fix}.
+     */
+    @Test
+    void anH2PoolUrlKeepsThePostgresDevServiceOut() throws IOException {
+        for (String file : List.of("src/main/resources/vidocq.properties",
+                "src/main/resources/application.properties", "conf/vidocq.properties")) {
+            for (String key : List.of("vidocq.pool.url", "%dev.vidocq.pool.url")) {
+                writePom("");
+                writeModuleInfo();
+                Path config = project.resolve(file);
+                Files.createDirectories(config.getParent());
+                Files.writeString(config, key + "=jdbc:h2:mem:demo;DB_CLOSE_DELAY=-1\n");
+
+                edit(List.of("data-mansart"), true);
+
+                assertNoPostgresDevService(file + " " + key);
+                assertTrue(reporter.lines.contains("note: ↳ No dev service for pool-mansart: its configured URL"
+                        + " names another database."), reporter.lines.toString());
+                reporter.lines.clear();
+                Files.delete(config);
+            }
+        }
+    }
+
+    /** BUG-20270101-30: the repackaged H2 driver says another database, as the upstream {@code com.h2database:h2}. */
+    @Test
+    void theRepackagedH2DriverKeepsThePostgresDevServiceOut() throws IOException {
+        for (ExtensionCoordinate h2 : List.of(
+                new ExtensionCoordinate("io.vidocq.runtime.extensions.repackaged", "vidocq-runtime-h2-repackaged"),
+                new ExtensionCoordinate("com.h2database", "h2"))) {
+            writePom("");
+            writeModuleInfo();
+            Files.writeString(project.resolve("pom.xml"), PomEditor.add(pom(), h2, "1.2.3", "runtime").pom());
+
+            edit(List.of("pool-mansart"), true);
+
+            assertNoPostgresDevService(h2.toString());
+        }
+    }
+
+    /** A PostgreSQL URL, or one the dev service cannot read, still gets the dev service and its driver. */
+    @Test
+    void aPostgresOrUnreadablePoolUrlStillWiresTheDevService() throws IOException {
+        for (String url : List.of("jdbc:postgresql://localhost:5432/demo", "${DATABASE_URL}")) {
+            writePom("");
+            writeModuleInfo();
+            Path config = project.resolve("src/main/resources/vidocq.properties");
+            Files.createDirectories(config.getParent());
+            Files.writeString(config, "vidocq.pool.url=" + url + "\n");
+
+            edit(List.of("pool-mansart"), true);
+
+            assertTrue(pom().contains("<artifactId>vidocq-runtime-devservice-postgres</artifactId>")
+                    && pom().contains("<groupId>org.postgresql</groupId>"), url + ":\n" + pom());
+        }
+    }
+
+    private void assertNoPostgresDevService(String what) throws IOException {
+        String pom = pom();
+        assertTrue(pom.contains("<artifactId>vidocq-runtime-mansart-pool-extension</artifactId>"), what + ":\n" + pom);
+        assertFalse(pom.contains("vidocq-runtime-devservice-postgres") || pom.contains("<groupId>org.postgresql")
+                || pom.contains(DevServiceWiring.JUNIT_HOST.artifactId()), what + ":\n" + pom);
+    }
+
     /** BUG-20261031-09: the configuration Telemetry needs comes with it, and stays when it goes. */
     @Test
     void anExtensionWritesItsConfigurationOnceAndRemovingItLeavesIt() throws IOException {
