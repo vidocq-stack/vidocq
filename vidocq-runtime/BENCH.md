@@ -6,6 +6,35 @@
 
 ---
 
+## BENCH-20270101-01 — 6 h soak on a Clever Cloud task, with the release margins (#272)
+
+- **Date**: 2027-01-01 10:06:10 to 16:06:27 UTC
+- **Commit**: `7190d10e15` on `main` (1.0.0-SNAPSHOT)
+- **Hardware**: Clever Cloud virtual machine, size XL (8 vCPU, 16 GB); CPU model not recorded; Docker 29.10.2 (amd64)
+- **JVM**: the options of `compose.yml`, unchanged (`-Xms256m -Xmx256m`, G1, `AlwaysPreTouch`), 768 MiB for the container.
+  **A full GC is forced every 120 s**
+- **Load**: 32 users, 50 ms think time, HTTP/1.1, HTTPS and HTTP/2, the driver on the same machine
+- **Command**: `soak/clever/task.sh` with `SOAK_DURATION=PT6H SOAK_RELEASE=true`, which runs
+  `./run.sh 7190d10e15 PT6H <results>`
+- **Results**: **PASSED** with the release margins (RSS +16 MiB, live heap +2 MiB). 19,635,013 requests, 0 errors,
+  0 restarts, no error line in the log of the application.
+
+  | Measure (median) | First third | Last third |
+  |---|---|---|
+  | live heap, B | 10,609,456 | 10,606,944 |
+  | RSS, kB | 543,580 | 545,780 |
+  | threads | 38 | 38 |
+  | descriptors | 56 | 56 |
+  | sockets | 37 | 37 |
+  | classes | 6868 | 6870 |
+  | direct buffers, B | 1,523,712 | 1,540,096 |
+  | p99, µs | 2012 | 1988 |
+
+- **Slopes from hour 4, indicators only**: RSS +0.009 MiB/h (upper bound 0.011, under 1.5). Live heap -0.075 MiB/h, but its
+  upper bound, 0.194, is above 0.15: two hours of data are too few to bound it. A 12 h run has eight.
+- **Delta** with BENCH-20261231-01 (30 min, same machine size, another commit), last thirds: RSS +2.2 %, live heap -0.1 %,
+  p99 +20 % (1655 to 1988 µs). Two virtual machines and two durations: the p99 is not evidence of a regression.
+
 ## BENCH-20261231-01 — 30 min soak on a Clever Cloud task, the first one there (#272)
 
 - **Date**: 2026-12-31 20:29:31 to 20:59:48 UTC
