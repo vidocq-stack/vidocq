@@ -36,6 +36,10 @@
         heisenberg-it-openliberty runs inside Open Liberty, which JaCoCo does not instrument,
         heisenberg-bench only holds JMH benchmarks, and heisenberg-examples stays out of the
         coverage figures.
+        The test projects that are never published have type pom: report-aggregate finds a
+        project by its coordinates and reads only its execution data, and a pom resolves from
+        the reactor even in a Maven run without a lifecycle phase, such as the build tooling
+        listing of the dependency gate, where their jar resolves from no repository.
     -->
     <dependencies>
         <dependency>
@@ -62,6 +66,7 @@
             <groupId>io.vidocq.microprofile.heisenberg</groupId>
             <artifactId>heisenberg-cdi-vauban-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>

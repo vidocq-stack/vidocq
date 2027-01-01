@@ -33,6 +33,10 @@
         not count for the code they exercise (Vidocq/vidocq#284). The examples are listed in test
         scope: their own code is excluded from the coverage, but their tests exercise Cassini and
         count for it. cassini-tck only joins the reactor under the tck profile.
+        The test projects that are never published have type pom: report-aggregate finds a
+        project by its coordinates and reads only its execution data, and a pom resolves from
+        the reactor even in a Maven run without a lifecycle phase, such as the build tooling
+        listing of the dependency gate, where their jar resolves from no repository.
     -->
     <dependencies>
         <dependency>
@@ -101,18 +105,21 @@
             <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-examples-chappe</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-examples-jdkhttp</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.cassini</groupId>
             <artifactId>cassini-examples-vauban</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
     </dependencies>

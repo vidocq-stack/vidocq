@@ -32,6 +32,10 @@
         *-module-it modules are test vehicles: their tests run the other modules on the module
         path, and only count for that code through this report (Vidocq/vidocq#284). The TCK and
         benchmark modules are outside the reactor.
+        The test projects that are never published have type pom: report-aggregate finds a
+        project by its coordinates and reads only its execution data, and a pom resolves from
+        the reactor even in a Maven run without a lifecycle phase, such as the build tooling
+        listing of the dependency gate, where their jar resolves from no repository.
     -->
     <dependencies>
         <dependency>
@@ -78,24 +82,28 @@
             <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-processor-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-jpa-cdi-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.noether</groupId>
             <artifactId>noether-validation-core-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
     </dependencies>
