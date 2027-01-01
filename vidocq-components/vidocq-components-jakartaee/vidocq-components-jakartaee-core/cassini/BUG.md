@@ -2501,3 +2501,15 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: `UriRouter` matched the templates on the path as it was sent.
 - **Fix**: `UriRouter.normalize` decodes the escapes of unreserved characters (RFC 3986 §2.3) and upper-cases the hex
   digits of the others (§6.2.2.2) before the templates are tried; an escaped `/` stays an escape.
+## BUG-20270101-170 — UriInfo took its absolute URI from a Host header of any shape
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-uri-info-host)
+- **Severity**: low (a header of the client in the URIs the application reads and writes links from)
+- **Symptom**: when the transport hands over a path only, `UriInfo.getRequestUri()` and the base URI were built as
+  `scheme://` + the `Host` header + the path. A header that held a path, a query, a fragment or user information
+  became part of the URI.
+- **Minimal repro**: `CassiniUriInfoHostTest`.
+- **Cause**: the header was concatenated as it came.
+- **Fix**: the header is used only when it is `host[:port]` (a registered name or a bracketed IP literal); any other
+  one is read as no header, and `127.0.0.1` stands in, as for a request without one.

@@ -145,11 +145,15 @@ public final class CassiniUriInfo implements UriInfo {
         return resolveAbsolute(u == null ? null : u.toString());
     }
 
+    /** RFC 3986 §3.2.2, §3.2.3: {@code host[:port]}, the host a registered name or a bracketed IP literal. */
+    private static final java.util.regex.Pattern HOST_AND_PORT = java.util.regex.Pattern.compile(
+            "(\\[[0-9A-Fa-f:.]+]|[A-Za-z0-9._~%!$&'()*+,;=-]+)(:\\d{0,5})?");
+
     private URI resolveAbsolute(String pathAndQuery) {
         try {
             String scheme = exchange.isSecure() ? "https" : "http";
             String host = exchange.firstHeader("Host");
-            if (host == null || host.isEmpty()) host = "127.0.0.1";
+            if (host == null || !HOST_AND_PORT.matcher(host).matches()) host = "127.0.0.1";
             String pq = pathAndQuery == null ? "/" : pathAndQuery;
             if (!pq.startsWith("/")) pq = "/" + pq;
             return new URI(scheme + "://" + host + pq);
