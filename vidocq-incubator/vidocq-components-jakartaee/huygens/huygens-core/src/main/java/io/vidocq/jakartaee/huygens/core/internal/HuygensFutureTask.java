@@ -26,6 +26,8 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.RunnableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -150,5 +152,52 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
         } catch (Throwable ignored) {
             // A throwing listener must not break the task nor hang the get().
         }
+    }
+
+    /**
+     * Waits for the result without holding a permit of the executor's bound while
+     * the task is not complete yet: a task that blocks on this future of its own
+     * executor must give its permit back while it waits (see
+     * {@link HuygensExecutor#awaiting(HuygensExecutor.Blocking)}), or a bounded
+     * executor deadlocks.
+     */
+    @Override
+    public V get() throws InterruptedException, ExecutionException {
+        ManagedExecutorService exec = executor;
+        if (!isDone() && exec instanceof HuygensExecutor huygens) {
+            try {
+                return huygens.awaiting(this::getUnwrapped);
+            } catch (InterruptedException | ExecutionException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+        return getUnwrapped();
+    }
+
+    @Override
+    public V get(long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        ManagedExecutorService exec = executor;
+        if (!isDone() && exec instanceof HuygensExecutor huygens) {
+            try {
+                return huygens.awaiting(() -> getTimedUnwrapped(timeout, unit));
+            } catch (InterruptedException | ExecutionException | TimeoutException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+        return getTimedUnwrapped(timeout, unit);
+    }
+
+    private V getUnwrapped() throws InterruptedException, ExecutionException {
+        return super.get();
+    }
+
+    private V getTimedUnwrapped(long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        return super.get(timeout, unit);
     }
 }

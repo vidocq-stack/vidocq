@@ -22,6 +22,7 @@ package io.vidocq.jakartaee.huygens.core.internal;
 import io.vidocq.jakartaee.huygens.core.ExecutorSettings;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
+import jakarta.enterprise.concurrent.ManagedTask;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -65,6 +66,10 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
     private final ContextService context;
     private final ExecutorService delegate;
     private final Semaphore bound;
+    // Set while the current thread holds a permit of the bound: a task that
+    // blocks on the result of its own executor gives the permit back while it
+    // waits (see awaiting), so the bound never deadlocks.
+    private final ThreadLocal<Boolean> holdingPermit = new ThreadLocal<>();
     // The futures handed to the applications, removed when they complete.
     private final Set<Future<?>> tasks = ConcurrentHashMap.newKeySet();
     private volatile boolean shutdown;
@@ -166,6 +171,20 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
             execute(future);
         }
         long deadline = timed ? System.nanoTime() + timeoutNanos : 0;
+        try {
+            // The waiting loop runs without the permit: a task that invokes any of
+            // its own executor must not hold the bound while it waits for the tasks.
+            return awaiting(() -> awaitAny(futures, timed, deadline));
+        } catch (InterruptedException | ExecutionException | TimeoutException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** The waiting loop of {@link #doInvokeAny}, run inside {@link #awaiting(Blocking)}. */
+    private <T> T awaitAny(List<RunnableFuture<T>> futures, boolean timed, long deadline)
+            throws InterruptedException, ExecutionException, TimeoutException {
         Set<RunnableFuture<T>> pending = new HashSet<>(futures);
         ExecutionException lastException = null;
         while (!pending.isEmpty()) {
@@ -226,6 +245,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         try {
             bound.acquire();
             acquired = true;
+            holdingPermit.set(Boolean.TRUE);
             task.run();
         } catch (InterruptedException e) {
             // Shut down while queued: the task never runs. A submission racing the shutdown may
@@ -236,8 +256,50 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
             Thread.currentThread().interrupt();
         } finally {
             if (acquired) {
+                holdingPermit.remove();
                 bound.release();
             }
+        }
+    }
+
+    /**
+     * A blocking wait, run without holding a permit of the bound when the current
+     * thread holds one. A task of a bounded executor that blocks on the result of
+     * its own executor would deadlock otherwise: with {@code maxAsync} tasks all
+     * waiting on each other, no task can ever run. The permit is given back while
+     * {@code wait} blocks and taken again before this method returns, so the bound
+     * still holds for the tasks that actually run.
+     */
+    <V, X extends Exception> V awaiting(Blocking<V, X> wait) throws X {
+        if (bound == null || !Boolean.TRUE.equals(holdingPermit.get())) {
+            return wait.await();
+        }
+        holdingPermit.remove();
+        bound.release();
+        try {
+            return wait.await();
+        } finally {
+            bound.acquireUninterruptibly();
+            holdingPermit.set(Boolean.TRUE);
+        }
+    }
+
+    /** A blocking wait that throws its own exception: the argument of {@link #awaiting(Blocking)}. */
+    @FunctionalInterface
+    interface Blocking<V, X extends Exception> {
+        V await() throws X;
+    }
+
+    /**
+     * Refuses an action that implements {@link ManagedTask}: the lifecycle of a
+     * managed task belongs to the container, so a completion stage backed by this
+     * executor must not be supplied with one. Submitted tasks ({@code submit},
+     * {@code execute}, {@code invokeAll}) are not concerned.
+     */
+    private static void refuseManagedTask(Object action) {
+        if (action instanceof ManagedTask) {
+            throw new IllegalArgumentException(
+                    "A completion stage backed by a ManagedExecutorService must not be supplied with a ManagedTask action");
         }
     }
 
@@ -291,6 +353,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public CompletableFuture<Void> runAsync(Runnable runnable) {
+        refuseManagedTask(runnable);
         HuygensContextService huygens = huygensContext();
         ContextCapture capture = huygens != null ? huygens.captureContext() : null;
         HuygensCompletableFuture<Void> future = new HuygensCompletableFuture<>(this, huygens);
@@ -309,6 +372,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public <U> CompletableFuture<U> supplyAsync(Supplier<U> supplier) {
+        refuseManagedTask(supplier);
         HuygensContextService huygens = huygensContext();
         ContextCapture capture = huygens != null ? huygens.captureContext() : null;
         HuygensCompletableFuture<U> future = new HuygensCompletableFuture<>(this, huygens);

@@ -19,9 +19,13 @@
  */
 package io.vidocq.jakartaee.huygens.core.internal;
 
+import jakarta.enterprise.concurrent.ManagedTask;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -59,13 +63,89 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
         return new HuygensMinimalStage<>(this);
     }
 
+    // --- waiting without the permit of the executor's bound -------------------
+
+    /**
+     * Waits for the result without holding a permit of the executor's bound while
+     * the stage is not complete yet: a task that blocks on this stage of its own
+     * executor must give its permit back while it waits (see
+     * {@link HuygensExecutor#awaiting(HuygensExecutor.Blocking)}), or a bounded
+     * executor deadlocks.
+     */
+    @Override
+    public T join() {
+        if (!isDone() && executor instanceof HuygensExecutor huygens) {
+            return huygens.<T, RuntimeException>awaiting(this::joinUnwrapped);
+        }
+        return joinUnwrapped();
+    }
+
+    @Override
+    public T get() throws InterruptedException, ExecutionException {
+        if (!isDone() && executor instanceof HuygensExecutor huygens) {
+            try {
+                return huygens.awaiting(this::getUnwrapped);
+            } catch (InterruptedException | ExecutionException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+        return getUnwrapped();
+    }
+
+    @Override
+    public T get(long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        if (!isDone() && executor instanceof HuygensExecutor huygens) {
+            try {
+                return huygens.awaiting(() -> getTimedUnwrapped(timeout, unit));
+            } catch (InterruptedException | ExecutionException | TimeoutException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
+        return getTimedUnwrapped(timeout, unit);
+    }
+
+    private T joinUnwrapped() {
+        return super.join();
+    }
+
+    private T getUnwrapped() throws InterruptedException, ExecutionException {
+        return super.get();
+    }
+
+    private T getTimedUnwrapped(long timeout, TimeUnit unit)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        return super.get(timeout, unit);
+    }
+
     // --- context wrappers ----------------------------------------------------
+
+    /**
+     * Refuses an action that implements {@link ManagedTask}: a completion stage
+     * backed by a {@link jakarta.enterprise.concurrent.ManagedExecutorService}
+     * must raise {@link IllegalArgumentException} when supplied with one, because
+     * the lifecycle of a managed task belongs to the container. Called by every
+     * {@code contextual} wrapper below and by the inline {@code exceptionally*}
+     * and {@code exceptionallyCompose*} methods, so that every method taking an
+     * action refuses it at the call.
+     */
+    private static void refuseManagedTask(Object action) {
+        if (action instanceof ManagedTask) {
+            throw new IllegalArgumentException(
+                    "A completion stage backed by a ManagedExecutorService must not be supplied with a ManagedTask action");
+        }
+    }
 
     private ContextCapture capture() {
         return contextService != null ? contextService.captureContext() : null;
     }
 
     private <R> Function<T, R> contextual(Function<? super T, ? extends R> fn) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         if (capture == null) {
             return fn::apply;
@@ -74,6 +154,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private Consumer<T> contextual(Consumer<? super T> action) {
+        refuseManagedTask(action);
         ContextCapture capture = capture();
         if (capture == null) {
             return t -> action.accept(t);
@@ -82,6 +163,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private Runnable contextual(Runnable action) {
+        refuseManagedTask(action);
         ContextCapture capture = capture();
         if (capture == null) {
             return action;
@@ -90,6 +172,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private <U, R> BiFunction<T, U, R> contextual(BiFunction<? super T, ? super U, ? extends R> fn) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         if (capture == null) {
             return (t, u) -> fn.apply(t, u);
@@ -98,6 +181,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private <U> BiConsumer<T, U> contextual(BiConsumer<? super T, ? super U> action) {
+        refuseManagedTask(action);
         ContextCapture capture = capture();
         if (capture == null) {
             return (t, u) -> action.accept(t, u);
@@ -106,6 +190,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     }
 
     private <R> Supplier<R> contextual(Supplier<? extends R> supplier) {
+        refuseManagedTask(supplier);
         ContextCapture capture = capture();
         if (capture == null) {
             return supplier::get;
@@ -221,6 +306,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
 
     @Override
     public CompletableFuture<T> exceptionally(Function<Throwable, ? extends T> fn) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         return capture == null ? super.exceptionally(fn)
                 : super.exceptionally(t -> capture.get(() -> fn.apply(t)));
@@ -228,6 +314,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
 
     @Override
     public CompletableFuture<T> exceptionallyAsync(Function<Throwable, ? extends T> fn) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         Function<Throwable, ? extends T> wrapped = capture == null ? fn : t -> capture.get(() -> fn.apply(t));
         Executor exec = defaultExecutor(null);
@@ -236,6 +323,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
 
     @Override
     public CompletableFuture<T> exceptionallyAsync(Function<Throwable, ? extends T> fn, Executor executor) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         return capture == null ? super.exceptionallyAsync(fn, executor)
                 : super.exceptionallyAsync(t -> capture.get(() -> fn.apply(t)), executor);
@@ -360,6 +448,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     @Override
     public CompletableFuture<T> exceptionallyCompose(
             Function<Throwable, ? extends CompletionStage<T>> fn) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         return capture == null ? super.exceptionallyCompose(fn)
                 : super.exceptionallyCompose(t -> capture.get(() -> fn.apply(t)));
@@ -368,6 +457,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     @Override
     public CompletableFuture<T> exceptionallyComposeAsync(
             Function<Throwable, ? extends CompletionStage<T>> fn) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         Function<Throwable, ? extends CompletionStage<T>> wrapped = capture == null ? fn
                 : t -> capture.get(() -> fn.apply(t));
@@ -379,6 +469,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
     @Override
     public CompletableFuture<T> exceptionallyComposeAsync(
             Function<Throwable, ? extends CompletionStage<T>> fn, Executor executor) {
+        refuseManagedTask(fn);
         ContextCapture capture = capture();
         return capture == null ? super.exceptionallyComposeAsync(fn, executor)
                 : super.exceptionallyComposeAsync(t -> capture.get(() -> fn.apply(t)), executor);
