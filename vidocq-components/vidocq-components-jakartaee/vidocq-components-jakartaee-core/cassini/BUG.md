@@ -2420,3 +2420,14 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: `ServletHttpExchange.openForStreaming` never called `startAsync()`.
 - **Fix**: the request goes asynchronous (no timeout of its own) when the stream opens and completes when the sink
   closes or a write fails; a container without asynchronous support holds the `service()` call until the sink is over.
+## BUG-20270101-161 — ResponseBuilder.clone() shared its header lists with the original
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-builder-clone)
+- **Severity**: low (one response changing the headers of another)
+- **Symptom**: `clone()` copied the header map entry by entry but not the lists: a value added to a name the original
+  already had was added to both builders. `replaceAll` kept the lists of the map it was given.
+- **Minimal repro**: `CassiniResponseTest.a_cloned_builder_does_not_share_the_values_of_a_header_it_already_has`,
+  `replaceAll_keeps_the_lists_of_the_map_it_was_given_apart_from_the_builder`.
+- **Cause**: `MultivaluedMap.putAll` shares the value lists.
+- **Fix**: both copy the lists (`MultivaluedHashMap` copy constructor), as `build()` does.

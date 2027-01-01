@@ -374,6 +374,30 @@ class CassiniResponseTest {
     }
 
     @Test
+    void a_cloned_builder_does_not_share_the_values_of_a_header_it_already_has() {
+        Response.ResponseBuilder b = Response.ok().header("X-A", "1");
+        Response.ResponseBuilder copy = b.clone();
+
+        copy.header("X-A", "2");
+        b.header("X-A", "3");
+
+        assertEquals(List.of("1", "3"), b.build().getStringHeaders().get("X-A"));
+        assertEquals(List.of("1", "2"), copy.build().getStringHeaders().get("X-A"));
+    }
+
+    @Test
+    void replaceAll_keeps_the_lists_of_the_map_it_was_given_apart_from_the_builder() {
+        MultivaluedMap<String, Object> given = new MultivaluedHashMap<>();
+        given.add("X-A", "1");
+        Response.ResponseBuilder b = Response.ok().replaceAll(given);
+
+        b.header("X-A", "2");
+
+        assertEquals(List.of("1"), given.get("X-A"), "the caller's list is its own");
+        assertEquals(List.of("1", "2"), b.build().getStringHeaders().get("X-A"));
+    }
+
+    @Test
     void the_remaining_header_shortcuts_set_and_remove_their_header() {
         CacheControl cc = new CacheControl();
         cc.setMaxAge(5);

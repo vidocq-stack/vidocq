@@ -71,7 +71,7 @@ public final class CassiniResponseBuilder extends Response.ResponseBuilder {
         c.reason = reason;
         c.entity = entity;
         c.annotations = annotations;
-        c.headers.putAll(headers);
+        c.headers.putAll(copy(headers));
         return c;
     }
 
@@ -112,8 +112,10 @@ public final class CassiniResponseBuilder extends Response.ResponseBuilder {
     }
 
     @Override public Response.ResponseBuilder replaceAll(MultivaluedMap<String, Object> h) {
+        // Copied first: the lists are the caller's, and h may be this builder's own headers.
+        MultivaluedMap<String, Object> replacement = h == null ? null : copy(h);
         headers.clear();
-        if (h != null) headers.putAll(h);
+        if (replacement != null) headers.putAll(replacement);
         return this;
     }
 
