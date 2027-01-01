@@ -279,6 +279,14 @@ class PomConverterTest {
         assertEquals("", TextDiff.unified(before, before));
     }
 
+    /** As {@code diff -u}: a changed line is removed, then added; the RC1 CLI printed the new line first. */
+    @Test
+    void aChangedLineIsRemovedBeforeItIsAdded() {
+        String diff = TextDiff.unified("a\nb\nc\n", "a\nB\nc\n");
+
+        assertTrue(diff.endsWith(" a\n-b\n+B\n c\n"), diff);
+    }
+
     private static String resource(String name) throws IOException {
         try (InputStream in = PomConverterTest.class.getResourceAsStream(name)) {
             if (in == null) {
