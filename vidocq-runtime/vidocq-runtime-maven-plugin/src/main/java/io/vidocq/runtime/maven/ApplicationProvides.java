@@ -19,10 +19,13 @@
  */
 package io.vidocq.runtime.maven;
 
+import io.vidocq.jakartaee.vauban.classloader.VaubanLayerFactory;
 import io.vidocq.runtime.maven.depgen.ModuleDescriptorAugmenter;
 
 import java.io.IOException;
+import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
+import java.lang.module.ModuleFinder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -34,6 +37,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -56,17 +61,26 @@ final class ApplicationProvides {
      * {@code classesDir}, merged into an existing {@code provides} of the same service. Nothing to add leaves the
      * file untouched, so a second run changes nothing.
      *
+     * <p>A service the module does not read is left out, by the rule Vauban promotes the services files at launch
+     * and {@code vidocq:jlink} in the image ({@link VaubanLayerFactory#promotingServices}): its {@code provides}
+     * fails the layer of the module, {@code jdeps} and {@code jlink}. Such a file is most often one an earlier build
+     * left in the output directory, for a service renamed since, which a recompilation does not remove
+     * (BUG-20270101-52); {@code warn} names it.
+     *
+     * @param modulePath the jars and directories the module compiles against, where its services are exported
+     * @param warn       told of each services file left out, or that the module path could not be read
      * @return the directives added, one {@code service with provider, ...} each, in service order; empty when the
      *         directory has no descriptor, no services files, or nothing the descriptor lacks
      */
-    static List<String> declare(Path classesDir) throws IOException {
+    static List<String> declare(Path classesDir, List<Path> modulePath, Consumer<String> warn) throws IOException {
         Path descriptor = classesDir.resolve(DESCRIPTOR);
         Path services = classesDir.resolve(SERVICES);
         if (!Files.isRegularFile(descriptor) || !Files.isDirectory(services)) {
             return List.of();
         }
-        Map<String, List<String>> listed = listedProviders(classesDir, services);
         byte[] before = Files.readAllBytes(descriptor);
+        Map<String, List<String>> listed = readable(listedProviders(classesDir, services), read(before).name(),
+                classesDir, modulePath, warn);
         byte[] after = ModuleDescriptorAugmenter.augment(before, listed, Set.of());
         if (Arrays.equals(after, before)) {
             return List.of();
@@ -74,6 +88,40 @@ final class ApplicationProvides {
         List<String> added = added(read(before), read(after));
         Files.write(descriptor, after);
         return added;
+    }
+
+    /** Those of {@code listed} whose service the module {@code name} reads; {@code warn} names the others. */
+    private static Map<String, List<String>> readable(Map<String, List<String>> listed, String name,
+            Path classesDir, List<Path> modulePath, Consumer<String> warn) {
+        if (listed.isEmpty()) {
+            return listed;
+        }
+        List<Path> paths = new ArrayList<>();
+        paths.add(classesDir);
+        paths.addAll(modulePath);
+        ModuleFinder finder = ModuleFinder.of(paths.toArray(Path[]::new));
+        Set<String> readServices;
+        try {
+            readServices = VaubanLayerFactory.promotingServices(finder, ModuleLayer.boot()).find(name)
+                    .map(reference -> reference.descriptor().provides().stream()
+                            .map(ModuleDescriptor.Provides::service).collect(Collectors.toSet()))
+                    .orElse(listed.keySet());
+        } catch (FindException e) {
+            warn.accept("Vidocq module-provides: could not read the module path of " + name + " (" + e.getMessage()
+                    + "): every service its files list is declared, read by the module or not");
+            return listed;
+        }
+        Map<String, List<String>> kept = new TreeMap<>();
+        listed.forEach((service, providers) -> {
+            if (readServices.contains(service)) {
+                kept.put(service, providers);
+            } else {
+                warn.accept("Vidocq module-provides: " + SERVICES + "/" + service + " names a service " + name
+                        + " does not read, left out of " + DESCRIPTOR + ". A file an earlier build left in the"
+                        + " output directory? `mvn clean` removes it.");
+            }
+        });
+        return kept;
     }
 
     /** Service binary name to the providers its file lists that are classes of {@code classesDir}, in file order. */

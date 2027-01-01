@@ -19,15 +19,20 @@
  */
 package io.vidocq.runtime.maven;
 
+import org.apache.maven.artifact.Artifact;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
+import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.module.InvalidModuleDescriptorException;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -37,10 +42,12 @@ import java.util.List;
  *
  * <p>Light on purpose: it reads the output directory and rewrites one file, so Eclipse's Maven integration (m2e:
  * Eclipse, VS Code's Java extension) runs it after each incremental build, where it ignores {@code generate}. Bound
- * to {@code process-classes} by {@code vidocq-runtime-parent}.</p>
+ * to {@code process-classes} by {@code vidocq-runtime-parent}. It reads the compile dependencies to leave out a
+ * service the module does not read (BUG-20270101-52).</p>
  */
 @Mojo(name = "module-provides",
       defaultPhase = LifecyclePhase.PROCESS_CLASSES,
+      requiresDependencyResolution = ResolutionScope.COMPILE,
       threadSafe = true)
 public class VidocqModuleProvidesMojo extends AbstractMojo {
 
@@ -60,8 +67,8 @@ public class VidocqModuleProvidesMojo extends AbstractMojo {
         }
         List<String> added;
         try {
-            added = ApplicationProvides.declare(outputDirectory.toPath());
-        } catch (IOException | IllegalArgumentException e) {
+            added = ApplicationProvides.declare(outputDirectory.toPath(), modulePath(), getLog()::warn);
+        } catch (IOException | IllegalArgumentException | InvalidModuleDescriptorException e) {
             throw new MojoExecutionException("Vidocq module-provides: could not complete "
                     + outputDirectory.toPath().resolve(ApplicationProvides.DESCRIPTOR), e);
         }
@@ -70,5 +77,17 @@ public class VidocqModuleProvidesMojo extends AbstractMojo {
                     + added.size() + " service(s) " + ApplicationProvides.SERVICES + " lists for the module's own"
                     + " classes: " + String.join("; ", added));
         }
+    }
+
+    /** The jars and directories the project compiles against: where the services it provides are exported. */
+    private List<Path> modulePath() {
+        List<Path> paths = new ArrayList<>();
+        for (Artifact artifact : project.getArtifacts()) {
+            File file = artifact.getFile();
+            if (file != null && (file.isDirectory() || file.getName().endsWith(".jar"))) {
+                paths.add(file.toPath());
+            }
+        }
+        return paths;
     }
 }

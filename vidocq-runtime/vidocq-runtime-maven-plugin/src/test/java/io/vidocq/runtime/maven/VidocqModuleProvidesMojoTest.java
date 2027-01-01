@@ -19,6 +19,9 @@
  */
 package io.vidocq.runtime.maven;
 
+import org.apache.maven.artifact.Artifact;
+import org.apache.maven.artifact.DefaultArtifact;
+import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.model.Model;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.logging.SystemStreamLog;
@@ -38,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -51,7 +55,11 @@ class VidocqModuleProvidesMojoTest {
     @TempDir
     Path dir;
 
+    @TempDir
+    Path dependency;
+
     private final List<String> infos = new ArrayList<>();
+    private final List<String> warnings = new ArrayList<>();
 
     @Test
     void declaresTheProviderAndSaysSo() throws Exception {
@@ -66,6 +74,28 @@ class VidocqModuleProvidesMojoTest {
         infos.clear();
         mojo("jar", false).execute();
         assertEquals(List.of(), infos, "a second run has nothing to say");
+    }
+
+    @Test
+    void aServiceTheModuleDoesNotReadIsLeftOutWithAWarning() throws Exception {
+        // BUG-20270101-52: a services file of an earlier build, for a service no module exports any more
+        compiled();
+        Files.writeString(dir.resolve("META-INF/services").resolve("gone.spi.Service"), "acme.shop.Task\n");
+        Files.write(dependency.resolve("module-info.class"), ClassFile.of().buildModule(ModuleAttribute.of(
+                ModuleDesc.of("acme.lib"), mb -> mb.requires(
+                        ModuleRequireInfo.of(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null)))));
+        VidocqModuleProvidesMojo mojo = mojo("jar", false);
+        Artifact library = new DefaultArtifact("acme", "lib", "1.0", "compile", "jar", "",
+                new DefaultArtifactHandler("jar"));
+        library.setFile(dependency.toFile());
+        mojo.project.setArtifacts(Set.of(library));
+
+        mojo.execute();
+
+        assertEquals(List.of(SERVICE), descriptor().provides().stream().map(ModuleDescriptor.Provides::service)
+                .toList());
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("META-INF/services/gone.spi.Service"), warnings.toString());
     }
 
     @Test
@@ -109,6 +139,11 @@ class VidocqModuleProvidesMojoTest {
             @Override
             public void info(CharSequence content) {
                 infos.add(content.toString());
+            }
+
+            @Override
+            public void warn(CharSequence content) {
+                warnings.add(content.toString());
             }
         });
         return mojo;

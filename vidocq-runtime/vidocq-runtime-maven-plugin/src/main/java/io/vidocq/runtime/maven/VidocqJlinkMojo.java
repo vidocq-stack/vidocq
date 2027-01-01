@@ -510,6 +510,35 @@ public class VidocqJlinkMojo extends AbstractMojo {
                         + provides.keySet()));
     }
 
+    /**
+     * {@code jdeps --print-module-deps} of {@code appJar} against the modules of {@code stage}: the modules it needs,
+     * comma separated. jdeps prints its errors on its standard output, not on its error stream: a failure carries
+     * both in its message (BUG-20270101-52).
+     *
+     * @throws IOException when jdeps fails, with what it printed
+     */
+    static String moduleDeps(Path stage, Path appJar) throws IOException {
+        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
+        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
+        int rc;
+        try (var ps = new PrintStream(stdout, true, StandardCharsets.UTF_8);
+             var pe = new PrintStream(stderr, true, StandardCharsets.UTF_8)) {
+            rc = JdkTools.run("jdeps", ps, pe,
+                    "--module-path", stage.toString(),
+                    "--multi-release", "25",
+                    "--ignore-missing-deps",
+                    "--print-module-deps",
+                    appJar.toString());
+        }
+        String output = stdout.toString(StandardCharsets.UTF_8).trim();
+        if (rc != 0) {
+            String printed = (output + "\n" + stderr.toString(StandardCharsets.UTF_8)).strip();
+            throw new IOException("jdeps failed (rc=" + rc + "): "
+                    + (printed.isEmpty() ? "it printed nothing" : printed));
+        }
+        return output;
+    }
+
     /** Resolves the full set of modules to include: user modules + transitive JDK (via jdeps). */
     private String resolveAddModules() throws IOException {
         Path stage = modsDir.toPath();
@@ -523,24 +552,7 @@ public class VidocqJlinkMojo extends AbstractMojo {
 
         // jdeps --print-module-deps on the app jar, with the jars staged in module-path,
         // returns the minimum list of modules (including JDK) required transitively.
-        Path appJar = project.getArtifact().getFile().toPath();
-        ByteArrayOutputStream stdout = new ByteArrayOutputStream();
-        ByteArrayOutputStream stderr = new ByteArrayOutputStream();
-        int rc;
-        try (var ps = new PrintStream(stdout, true, StandardCharsets.UTF_8);
-             var pe = new PrintStream(stderr, true, StandardCharsets.UTF_8)) {
-            rc = JdkTools.run("jdeps", ps, pe,
-                    "--module-path", stage.toString(),
-                    "--multi-release", "25",
-                    "--ignore-missing-deps",
-                    "--print-module-deps",
-                    appJar.toString());
-        }
-        if (rc != 0) {
-            getLog().warn("jdeps stderr: " + stderr.toString(StandardCharsets.UTF_8));
-            throw new IOException("jdeps failed (rc=" + rc + ")");
-        }
-        String jdepsOutput = stdout.toString(StandardCharsets.UTF_8).trim();
+        String jdepsOutput = moduleDeps(stage, project.getArtifact().getFile().toPath());
         Set<String> all = new LinkedHashSet<>(userModules);
         if (!jdepsOutput.isEmpty()) {
             for (String m : jdepsOutput.split(",", -1)) {

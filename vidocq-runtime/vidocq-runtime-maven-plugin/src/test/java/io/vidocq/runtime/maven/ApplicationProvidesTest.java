@@ -25,14 +25,17 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.attribute.ModuleAttribute;
+import java.lang.classfile.attribute.ModuleExportInfo;
 import java.lang.classfile.attribute.ModuleProvideInfo;
 import java.lang.classfile.attribute.ModuleRequireInfo;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ModuleDesc;
+import java.lang.constant.PackageDesc;
 import java.lang.module.ModuleDescriptor;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -50,9 +53,20 @@ class ApplicationProvidesTest {
 
     private static final String COMPONENTS = "io.vidocq.jakartaee.vauban.api.VaubanComponentProvider";
     private static final String ROUTES = "io.vidocq.jakartaee.cassini.spi.gen.RouteProvider";
+    /** The name of the Heisenberg service before the coordinates moved (Vidocq/vidocq#1477): no module exports it. */
+    private static final String RENAMED = "io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion";
+    /** A class the Heisenberg processor generates, listed under {@link #RENAMED} by a build of 0.5. */
+    private static final String POLICIES = "com.acme.shop.web.Cart$$HeisenbergPolicies";
+    /** The module the application requires, exporting the packages of {@link #COMPONENTS} and {@link #ROUTES}. */
+    private static final String BRICKS = "acme.bricks";
 
     @TempDir
     Path classes;
+
+    @TempDir
+    Path modulePath;
+
+    private final List<String> warnings = new ArrayList<>();
 
     @Test
     void declaresEachServiceTheModuleProvidesInItsServicesFiles() throws IOException {
@@ -62,7 +76,7 @@ class ApplicationProvidesTest {
         services(COMPONENTS, "com.acme.shop._VaubanComponents");
         services(ROUTES, "# generated", "com.acme.shop.web.Cart$$CassiniRoutes  # the cart", "");
 
-        List<String> added = ApplicationProvides.declare(classes);
+        List<String> added = declare();
 
         ModuleDescriptor md = read();
         assertEquals(List.of("com.acme.shop._VaubanComponents"), providersOf(md, COMPONENTS));
@@ -76,10 +90,10 @@ class ApplicationProvidesTest {
         descriptor();
         classFile("com.acme.shop._VaubanComponents");
         services(COMPONENTS, "com.acme.shop._VaubanComponents");
-        ApplicationProvides.declare(classes);
+        declare();
         byte[] once = Files.readAllBytes(classes.resolve("module-info.class"));
 
-        List<String> added = ApplicationProvides.declare(classes);
+        List<String> added = declare();
 
         assertEquals(List.of(), added);
         assertArrayEquals(once, Files.readAllBytes(classes.resolve("module-info.class")));
@@ -92,7 +106,7 @@ class ApplicationProvidesTest {
         classFile("com.acme.shop._VaubanComponents");
         services(COMPONENTS, "com.acme.shop._VaubanComponents", "com.acme.shop.Handwritten");
 
-        List<String> added = ApplicationProvides.declare(classes);
+        List<String> added = declare();
 
         assertEquals(List.of("com.acme.shop.Handwritten", "com.acme.shop._VaubanComponents"),
                 providersOf(read(), COMPONENTS));
@@ -105,10 +119,43 @@ class ApplicationProvidesTest {
         services(COMPONENTS, "org.library._VaubanComponents");
         byte[] before = Files.readAllBytes(classes.resolve("module-info.class"));
 
-        List<String> added = ApplicationProvides.declare(classes);
+        List<String> added = declare();
 
         assertEquals(List.of(), added);
         assertArrayEquals(before, Files.readAllBytes(classes.resolve("module-info.class")));
+    }
+
+    @Test
+    void leavesOutAServiceTheModuleDoesNotReadAndSaysSo() throws IOException {
+        // BUG-20270101-52: a services file an earlier build left in target/classes, for a service renamed since
+        descriptor();
+        classFile("com.acme.shop._VaubanComponents");
+        classFile(POLICIES);
+        services(COMPONENTS, "com.acme.shop._VaubanComponents");
+        services(RENAMED, POLICIES);
+
+        List<String> added = declare();
+
+        ModuleDescriptor md = read();
+        assertEquals(List.of(COMPONENTS + " with com.acme.shop._VaubanComponents"), added);
+        assertEquals(List.of(), providersOf(md, RENAMED));
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("META-INF/services/" + RENAMED), warnings.toString());
+        assertTrue(warnings.getFirst().contains("mvn clean"), warnings.toString());
+    }
+
+    @Test
+    void aModulePathItCannotReadLeavesEveryServiceDeclaredAndSaysSo() throws IOException {
+        descriptor();
+        classFile(POLICIES);
+        services(RENAMED, POLICIES);
+        module(modulePath.resolve("twice"), BRICKS, List.of());
+
+        List<String> added = declare();
+
+        assertEquals(List.of(RENAMED + " with " + POLICIES), added);
+        assertEquals(1, warnings.size(), warnings.toString());
+        assertTrue(warnings.getFirst().contains("every service its files list is declared"), warnings.toString());
     }
 
     @Test
@@ -116,7 +163,7 @@ class ApplicationProvidesTest {
         classFile("com.acme.shop._VaubanComponents");
         services(COMPONENTS, "com.acme.shop._VaubanComponents");
 
-        assertEquals(List.of(), ApplicationProvides.declare(classes));
+        assertEquals(List.of(), declare());
         assertFalse(Files.exists(classes.resolve("module-info.class")));
     }
 
@@ -125,18 +172,20 @@ class ApplicationProvidesTest {
         descriptor();
         byte[] before = Files.readAllBytes(classes.resolve("module-info.class"));
 
-        assertEquals(List.of(), ApplicationProvides.declare(classes));
+        assertEquals(List.of(), declare());
         assertTrue(Arrays.equals(before, Files.readAllBytes(classes.resolve("module-info.class"))));
     }
 
     @Test
     void doesNothingWithoutAnOutputDirectory() throws IOException {
-        assertEquals(List.of(), ApplicationProvides.declare(classes.resolve("absent")));
+        assertEquals(List.of(),
+                ApplicationProvides.declare(classes.resolve("absent"), List.of(modulePath), warnings::add));
     }
 
     private void descriptor(ModuleProvideInfo... provides) throws IOException {
         byte[] bytes = ClassFile.of().buildModule(ModuleAttribute.of(ModuleDesc.of("com.acme.shop"), mb -> {
             mb.requires(ModuleRequireInfo.of(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null));
+            mb.requires(ModuleRequireInfo.of(ModuleDesc.of(BRICKS), 0, null));
             for (ModuleProvideInfo p : provides) {
                 mb.provides(p);
             }
@@ -144,8 +193,33 @@ class ApplicationProvidesTest {
         Files.write(classes.resolve("module-info.class"), bytes);
     }
 
+    /** Runs the goal's work on {@link #classes}, the module {@link #BRICKS} on its module path. */
+    private List<String> declare() throws IOException {
+        module(modulePath.resolve("bricks"), BRICKS, List.of(COMPONENTS, ROUTES));
+        return ApplicationProvides.declare(classes, List.of(modulePath), warnings::add);
+    }
+
+    /** The exploded module {@code name} in {@code dir}, exporting the package of each of {@code types}. */
+    private static void module(Path dir, String name, List<String> types) throws IOException {
+        Files.createDirectories(dir);
+        for (String type : types) {
+            classFile(dir, type);
+        }
+        Files.write(dir.resolve("module-info.class"), ClassFile.of().buildModule(ModuleAttribute.of(
+                ModuleDesc.of(name), mb -> {
+                    mb.requires(ModuleRequireInfo.of(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null));
+                    for (String type : types) {
+                        mb.exports(ModuleExportInfo.of(PackageDesc.of(type.substring(0, type.lastIndexOf('.'))), 0));
+                    }
+                })));
+    }
+
     private void classFile(String binaryName) throws IOException {
-        Path file = classes.resolve(binaryName.replace('.', '/') + ".class");
+        classFile(classes, binaryName);
+    }
+
+    private static void classFile(Path root, String binaryName) throws IOException {
+        Path file = root.resolve(binaryName.replace('.', '/') + ".class");
         Files.createDirectories(file.getParent());
         Files.write(file, ClassFile.of().build(ClassDesc.of(binaryName), clb -> { }));
     }

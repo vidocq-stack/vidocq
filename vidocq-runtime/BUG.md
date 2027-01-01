@@ -30,6 +30,36 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   The rule of the dev services: a value of the application's files never decides for the run. `in-memory`, `logging`
   and the SPI exporters are left as they are; the MicroProfile Telemetry TCK of the runtime stays at 85/85. After the
   fix, `step-09` ends its `mvn test` with no warning. The tutorial's `vidocq.properties` needs no change.
+## BUG-20270101-52 — `vidocq build docker` fails with "jdeps failed (rc=2)" and an empty stderr on a `target/` an older Vidocq built
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/jlink-stale-target`)
+- **Project**: `vidocq-runtime-maven-plugin` (`ApplicationProvides`, `VidocqModuleProvidesMojo`,
+  `VidocqJlinkMojo.moduleDeps`)
+- **Symptom**: in the vidocq-tutorial `library/`, whose `target/` still held files of a build of 2026-11-22 (the 0.4
+  and 0.5 line, before the coordinates rename of Vidocq/vidocq#1477), `vidocq build docker` on 1.0.0-SNAPSHOT
+  (324fa13ce3) stops in `vidocq:jlink`: `[WARNING] jdeps stderr:` (empty), then
+  `Failed to create jlink image: jdeps failed (rc=2)`. The same sources in a clean copy build. What jdeps printed:
+  `Error: Module com.example.library provides io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion but does not read
+  a module that exports io.vidocq.heisenberg.spi.gen to com.example.library`.
+- **Repro**: `ApplicationProvidesTest.leavesOutAServiceTheModuleDoesNotReadAndSaysSo`,
+  `VidocqModuleProvidesMojoTest.aServiceTheModuleDoesNotReadIsLeftOutWithAWarning`,
+  `JlinkJdepsTest.aFailureCarriesWhatJdepsPrinted`. By hand: the tutorial tag `step-10`, with the `target/` of a
+  0.5.0 build copied in, sources touched, then `./mvnw package vidocq:jlink`. A `target/` built by the previous
+  1.0.0-SNAPSHOT, or two builds in a row, do not fail.
+- **Cause**: the annotation processors of 0.5 wrote `target/classes/META-INF/services/io.vidocq.heisenberg.spi.gen…`
+  and nine other files under the old package names. A recompilation does not delete them, and the providers they
+  name, `BookEnricher$$HeisenbergPolicies` for instance, exist again under the same names. `vidocq:module-provides`
+  declared each services file whose provider is a class of the module, without checking that the module reads
+  the service. So it wrote ten `provides` of types that no module exports any more, and jdeps refuses the module.
+  jdeps' tool provider prints its errors on its standard output, and the goal printed only the error stream.
+- **Fix**: `vidocq:module-provides` resolves the compile dependencies. It leaves out a service the module does not
+  read, with a warning that names the file and `mvn clean`. This is the rule Vauban applies at launch, and
+  `vidocq:jlink` in the image (`VaubanLayerFactory.promotingServices`). When jdeps fails, the message of `vidocq:jlink`
+  carries what jdeps printed. Not fixed here: a `module-info.class` that an earlier run already completed keeps its
+  `provides` when javac does not recompile it. The files the old build left in `target/vidocq-patches/` (classes of
+  the old packages, which Vauban parked) also stay and are copied into the enriched jar. They are harmless to jdeps
+  (`--ignore-missing-deps`), and `mvn clean` removes them.
 
 ## BUG-20270101-10 — `vidocq doctor` finds no blocking issue in a 0.5 application that declares an artifact 1.0.0 no longer publishes
 
