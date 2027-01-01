@@ -149,6 +149,24 @@
 - **Fix**: the filter reads the request URI through a guard; when it is no URI the span is started without the
   attributes the URI would give (`url.query`, and the base URI attributes when that is absent too), and the request goes on
   as it does without Humboldt.
+## BUG-20270101-252 — The server span's context could stay on the thread for the next request
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-server-context-leak)
+- **Severity**: low
+- **Module**: humboldt-rest
+- **Symptom**: the request filter made the server span current and only the response filter detached it. A request that leaves
+  without its response filters (a resource method with an SSE sink, an error outside the resource method) left the
+  context on the thread, and the next request that thread served (a servlet container's pool, a keep-alive
+  connection) started from `Context.current()`: the stale span became its parent and its baggage was inherited. The
+  span of the skipped request was never ended, so never exported.
+- **Minimal repro**: `ServerContextLeakTest` (four tests).
+- **Cause**: the scope and the span were closed by the response filter alone, and the context was extracted from
+  `Context.current()`.
+- **Fix**: the request filter registers an end-of-request action (`io.vidocq.cassini.requestCompleted`, chained with an
+  action another filter registered) that closes the scope and ends the span when the response filter has not; the
+  response filter and the action share `HumboldtServerResponseFilter.end`, which does nothing the second time. The
+  incoming context is extracted from `Context.root()`.
 
 ## BUG-20260712-01 — hardcoded implementation version constant in the published api artifact
 

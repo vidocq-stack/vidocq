@@ -69,7 +69,6 @@ public class HumboldtServerResponseFilter implements ContainerResponseFilter {
     @Override
     public void filter(ContainerRequestContext requestContext, ContainerResponseContext responseContext) {
         Object spanObj = requestContext.getProperty(HumboldtServerRequestFilter.SPAN_PROPERTY);
-        Object scopeObj = requestContext.getProperty(HumboldtServerRequestFilter.SCOPE_PROPERTY);
         Object startObj = requestContext.getProperty(HumboldtServerRequestFilter.START_NANOS_PROPERTY);
         if (!(spanObj instanceof Span span)) return;
 
@@ -108,18 +107,28 @@ public class HumboldtServerResponseFilter implements ContainerResponseFilter {
             }
         }
 
-        try {
-            if (scopeObj instanceof Scope scope) {
-                scope.close();
-            }
-        } finally {
-            span.end();
-        }
+        end(requestContext);
+    }
+
+    /**
+     * Closes the scope and ends the span the request filter started, and forgets them; nothing to do when that is
+     * already done, so the response filter and the end of the request can both call it.
+     */
+    static void end(ContainerRequestContext requestContext) {
+        Object spanObj = requestContext.getProperty(HumboldtServerRequestFilter.SPAN_PROPERTY);
+        Object scopeObj = requestContext.getProperty(HumboldtServerRequestFilter.SCOPE_PROPERTY);
         requestContext.removeProperty(HumboldtServerRequestFilter.SPAN_PROPERTY);
         requestContext.removeProperty(HumboldtServerRequestFilter.SCOPE_PROPERTY);
         requestContext.removeProperty(HumboldtServerRequestFilter.START_NANOS_PROPERTY);
         requestContext.removeProperty(HumboldtServerRequestFilter.HTTP_ROUTE_PROPERTY);
         requestContext.removeProperty(HumboldtServerRequestFilter.URL_SCHEME_PROPERTY);
+        try {
+            if (scopeObj instanceof Scope scope) {
+                scope.close();
+            }
+        } finally {
+            if (spanObj instanceof Span span) span.end();
+        }
     }
 
     // Identity on purpose: the cached histogram belongs to the very OpenTelemetry instance that is global now.

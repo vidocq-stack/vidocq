@@ -136,7 +136,9 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         if (isNoop(propagator)) {
             propagator = W3CPropagators.textMap();
         }
-        Context parent = propagator.extract(Context.current(), requestContext, HEADER_GETTER);
+        // From the root, not from what the thread holds: a context a request left behind must never become the parent
+        // or the baggage of the next request this thread serves.
+        Context parent = propagator.extract(Context.root(), requestContext, HEADER_GETTER);
 
         String method = requestContext.getMethod();
         UriInfo uriInfo = requestContext.getUriInfo();
@@ -183,6 +185,10 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         Scope scope = parent.with(span).makeCurrent();
         requestContext.setProperty(SPAN_PROPERTY, span);
         requestContext.setProperty(SCOPE_PROPERTY, scope);
+        // The response filters do not run on every path (a stream, a failure outside the resource method): the end of
+        // the request closes the scope and ends the span when they did not.
+        Object previous = requestContext.getProperty(REQUEST_COMPLETED_PROPERTY);
+        requestContext.setProperty(REQUEST_COMPLETED_PROPERTY, endOfRequest(requestContext, previous));
         requestContext.setProperty(START_NANOS_PROPERTY, System.nanoTime());
         if (templatedRoute != null) requestContext.setProperty(HTTP_ROUTE_PROPERTY, templatedRoute);
         if (scheme != null) requestContext.setProperty(URL_SCHEME_PROPERTY, scheme);
@@ -212,6 +218,26 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         } catch (IllegalArgumentException _) {
             return null;
         }
+    }
+
+    /**
+     * The request property that holds the end-of-request action, a {@link Runnable} that the transport runs on the
+     * thread of the request once the dispatch is over, on every path (Cassini).
+     */
+    static final String REQUEST_COMPLETED_PROPERTY = "io.vidocq.cassini.requestCompleted";
+
+    /** Ends the span of the request if the response filter has not, then runs the action registered before. */
+    private static Runnable endOfRequest(ContainerRequestContext requestContext, Object previous) {
+        if (!(previous instanceof Runnable other)) {
+            return () -> HumboldtServerResponseFilter.end(requestContext);
+        }
+        return () -> {
+            try {
+                HumboldtServerResponseFilter.end(requestContext);
+            } finally {
+                other.run();
+            }
+        };
     }
 
     /** Templated HTTP route property — used by {@link HumboldtServerResponseFilter} for the Histogram. */
