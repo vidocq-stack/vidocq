@@ -228,6 +228,28 @@ Each subscriber is wrapped so that its `cancel()` is counted; the last one cance
 when the response has not come yet, the response is not read) and closes the stream. Not done: cancelling the open
 streams when the client is closed (`HttpClient.shutdown()` lets exchanges in progress go on); an idle timeout for
 event streams. Both change what a client that is closed while its stream is read does, and are left to the maintainer.
+## BUG-20270101-214 — A @PathParam value keeps the characters that delimit matrix parameters
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-path-param-matrix-delimiters)
+### Symptom
+
+`client.path("alice;role=admin")` requested `/p/alice;role=admin`: a server that strips the matrix parameters of a
+segment before it matches (Cassini does) read `alice`, where the caller's code held `alice;role=admin`.
+
+### Minimal repro
+
+`CyranoInvocationHandlerRequestTest.path_param_value_keeps_no_matrix_parameter_delimiter`, red before the fix.
+
+### Cause
+
+`isPathParamByteAllowed` kept every RFC 3986 `pchar`, `;` and `=` among them.
+
+### Fix
+
+`;` and `=` are percent-encoded in a path parameter value: it is one opaque piece of its segment. A server decodes
+`%3B` after it matched the segment, so it reads the value the caller gave. Matrix parameters are `@MatrixParam`'s.
+This changes the request a client sends for such a value (`alice%3Brole%3Dadmin`, not `alice;role=admin`).
 
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 

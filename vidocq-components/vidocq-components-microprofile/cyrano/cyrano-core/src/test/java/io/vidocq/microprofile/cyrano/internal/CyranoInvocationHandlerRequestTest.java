@@ -424,6 +424,17 @@ class CyranoInvocationHandlerRequestTest {
     }
 
     @Test
+    void path_param_value_keeps_no_matrix_parameter_delimiter() {
+        ParamApi client = builder().build(ParamApi.class);
+
+        client.path("alice;role=admin");
+        assertEquals(BASE + "/p/alice%3Brole%3Dadmin", last().rawPath());
+
+        client.path("a,b:c@d+e&f");
+        assertEquals(BASE + "/p/a,b:c@d+e&f", last().rawPath());
+    }
+
+    @Test
     void path_param_value_with_a_dot_piece_between_slashes_or_backslashes_is_refused() {
         ParamApi client = builder().build(ParamApi.class);
 

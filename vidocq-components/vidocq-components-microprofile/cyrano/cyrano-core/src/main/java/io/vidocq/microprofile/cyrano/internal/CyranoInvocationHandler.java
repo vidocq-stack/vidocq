@@ -676,11 +676,13 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
     }
 
     private static boolean isPathParamByteAllowed(int c) {
-        // RFC 3986 pchar = unreserved / sub-delims / ':' / '@'. '/' is not a pchar: a value stays one segment.
+        // RFC 3986 pchar = unreserved / sub-delims / ':' / '@'. '/' is not a pchar: a value stays one segment. ';' and
+        // '=' are pchars too, but delimit the matrix parameters of a segment, which a server strips before it reads
+        // the value: they are encoded, so that a value is one opaque piece (matrix parameters are @MatrixParam's).
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) return true;
         return c == '-' || c == '.' || c == '_' || c == '~'
                 || c == '!' || c == '$' || c == '&' || c == '\'' || c == '(' || c == ')'
-                || c == '*' || c == '+' || c == ',' || c == ';' || c == '='
+                || c == '*' || c == '+' || c == ','
                 || c == ':' || c == '@';
     }
 
