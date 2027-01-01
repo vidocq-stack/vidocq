@@ -34,6 +34,10 @@
         (Vidocq/vidocq#284). tassis-api only re-exposes the specification API, tassis-examples
         stays out of the coverage, and tassis-tck, tassis-interop and tassis-bench only join the
         reactor under their own profiles, which the quality build does not activate.
+        The test projects that are never published have type pom: report-aggregate finds a
+        project by its coordinates and reads only its execution data, and a pom resolves from
+        the reactor even in a Maven run without a lifecycle phase, such as the build tooling
+        listing of the dependency gate, where their jar resolves from no repository.
     -->
     <dependencies>
         <dependency>
@@ -70,12 +74,14 @@
             <groupId>io.vidocq.jakartaee.tassis</groupId>
             <artifactId>tassis-cdi-vauban-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.tassis</groupId>
             <artifactId>tassis-jta-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
     </dependencies>

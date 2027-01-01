@@ -42,6 +42,10 @@
         analysed but kept out of coverage (sonar.coverage.exclusions of the parent). The modules
         of the it profile (CI runners only) drive Maven in child processes, which JaCoCo does not
         instrument, and those of the docker and tck profiles are not in the default reactor.
+        The test projects that are never published have type pom: report-aggregate finds a
+        project by its coordinates and reads only its execution data, and a pom resolves from
+        the reactor even in a Maven run without a lifecycle phase, such as the build tooling
+        listing of the dependency gate, where their jar resolves from no repository.
     -->
     <dependencies>
         <dependency>
@@ -309,6 +313,7 @@
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-inprocess-test</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -339,54 +344,63 @@
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-cyrano-javamodule</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-foy-servlet</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-cassini-servlet</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-ibarra-pages</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-bodoni-jstl</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-naming</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-noether-persistence</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-noether-mansart-data</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-ravel-config</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
     </dependencies>

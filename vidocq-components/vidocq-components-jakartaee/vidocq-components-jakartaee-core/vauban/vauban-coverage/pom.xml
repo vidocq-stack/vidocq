@@ -34,6 +34,10 @@
         they exercise (Vidocq/vidocq#284). Left out: vauban-producer-it-lib-a (a fixture without
         tests), vauban-atinject-tck-runner (its tests only run under -Ptck), vauban-bench (JMH
         benchmarks) and the examples (analysed, but out of the coverage).
+        The test projects that are never published have type pom: report-aggregate finds a
+        project by its coordinates and reads only its execution data, and a pom resolves from
+        the reactor even in a Maven run without a lifecycle phase, such as the build tooling
+        listing of the dependency gate, where their jar resolves from no repository.
     -->
     <dependencies>
         <dependency>
@@ -106,18 +110,21 @@
             <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-tck-runner</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-module-it</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.jakartaee.vauban</groupId>
             <artifactId>vauban-producer-it-bean-b</artifactId>
             <version>${project.version}</version>
+            <type>pom</type>
             <scope>test</scope>
         </dependency>
     </dependencies>
