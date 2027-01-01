@@ -666,7 +666,10 @@ public final class VaubanContainerBuilder {
         for (var ancestor = first.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
             ancestors.add(ancestor);
         }
-        return loaders.stream().filter(loader -> loader == first || !ancestors.contains(loader)).toList();
+        var kept = new java.util.ArrayList<ClassLoader>(loaders.size());
+        kept.add(first);
+        loaders.stream().skip(1).filter(loader -> !ancestors.contains(loader)).forEach(kept::add);
+        return java.util.List.copyOf(kept);
     }
 
     /**
