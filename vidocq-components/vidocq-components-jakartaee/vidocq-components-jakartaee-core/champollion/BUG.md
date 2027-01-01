@@ -55,6 +55,29 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `Comparable` and for sets that are not sorted; the 257th is refused with a `JsonbException`. The runtime reader and the
   emitted REST readers use it. The limit is fixed (256), not configurable: no legitimate set has that many distinct
   elements with one hash code.
+## BUG-20270101-200 — JSON-B: `@JsonbTransient` on an accessor does not hide a field whose name the accessor does not spell the same way
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-jsonb-transient-accessors)
+- **Severity**: low (a value the class marks as hidden is written, or bound from a document, when its field is public
+  or shown by a visibility strategy)
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`).
+- **Symptom**: with `public String SSN` and `@JsonbTransient getSSN()`, `toJson` writes `"SSN"` and `fromJson` binds
+  it (the accessors' property is `sSN`, the field's name is `SSN`, and the hidden-property set was compared with the
+  field's own name). The same with a private field that a `PropertyVisibilityStrategy` shows. A field `eMail` or `_id`
+  with `@JsonbTransient geteMail()` / `get_id()` / `seteMail(..)` is not hidden at all: those methods were not
+  accessors for the bean naming rule (a capital had to follow `get`, `is`, `set`), so their annotation never reached the
+  hidden-property set.
+- **Minimal repro**: `TransientAccessorHidesFieldTest` (five cases: write, read, visibility strategy, odd names, setter
+  alone), red before the fix.
+- **Cause**: the set of hidden properties holds names derived from the accessors (first letter lower-cased); a field was
+  tested against it by its own name only, whereas `findFieldByName` already pairs `sSN` with `SSN`. Methods named
+  `get`/`is`/`set` followed by a character that is not a capital were never looked at.
+- **Fix**: a field is hidden when the set holds its name or the name its accessors give it
+  (`RuntimeBindingRegistry.hidesField`), on the write side and on the read side, public fields and fields shown by a
+  visibility strategy alike. The `@JsonbTransient` methods named `get`/`is`/`set` plus a non-capital start now add the
+  rest of their name to the hidden set (`transientMisnamedAccessorProperties`); such methods are still not accessors
+  otherwise, so nothing new is written or read through them.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 

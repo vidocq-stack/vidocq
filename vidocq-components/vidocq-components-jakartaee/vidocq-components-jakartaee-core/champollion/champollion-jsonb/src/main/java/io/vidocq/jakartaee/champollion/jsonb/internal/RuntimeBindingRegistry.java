@@ -1351,6 +1351,7 @@ final class RuntimeBindingRegistry {
             if (hidesProperty(type, m, propName)) hiddenProps.add(propName);
             else preferGetter(getterByProp, propName, m);
         }
+        hiddenProps.addAll(transientMisnamedAccessorProperties(type));
         // Removes hidden props in case both public/non-public are present
         getterByProp.keySet().removeAll(hiddenProps);
         return getterByProp;
@@ -1549,7 +1550,50 @@ final class RuntimeBindingRegistry {
         int mods = f.getModifiers();
         return !Modifier.isStatic(mods) && !Modifier.isTransient(mods)
                 && !f.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)
-                && !getterProps.contains(f.getName()) && !hiddenProps.contains(f.getName());
+                && !getterProps.contains(f.getName()) && !hidesField(hiddenProps, f.getName());
+    }
+
+    /**
+     * Whether a hidden property is the one of the field {@code fieldName}: the same name, or the name that the
+     * accessors of the field give its property ({@code getSSN} gives {@code sSN}, the name of the field
+     * {@code SSN}), as {@link #findFieldByName} pairs them.
+     */
+    static boolean hidesField(java.util.Set<String> hiddenProps, String fieldName) {
+        if (hiddenProps.contains(fieldName)) return true;
+        return fieldName.length() >= 2 && Character.isUpperCase(fieldName.charAt(0))
+                && Character.isUpperCase(fieldName.charAt(1)) && hiddenProps.contains(decapitalize(fieldName));
+    }
+
+    /**
+     * The properties of the {@code @JsonbTransient} methods that the bean naming rule does not take for accessors
+     * because a character other than a capital follows {@code get}, {@code is} or {@code set} ({@code geteMail},
+     * {@code get_id}, {@code setpRole}): java.beans names the property after the rest of the name, so the field of
+     * that name is hidden, as it is by an accessor of the usual shape.
+     */
+    static java.util.Set<String> transientMisnamedAccessorProperties(Class<?> type) {
+        java.util.Set<String> props = new java.util.HashSet<>();
+        for (Method m : accessorCandidates(type)) {
+            String prop = misnamedAccessorProperty(m);
+            if (prop != null && isTransientAccessor(type, m)) props.add(prop);
+        }
+        return props;
+    }
+
+    private static String misnamedAccessorProperty(Method m) {
+        String n = m.getName();
+        int prefix;
+        if (n.startsWith("get") && m.getParameterCount() == 0 && m.getReturnType() != void.class) {
+            prefix = 3;
+        } else if (n.startsWith("is") && m.getParameterCount() == 0
+                && (m.getReturnType() == boolean.class || m.getReturnType() == Boolean.class)) {
+            prefix = 2;
+        } else if (n.startsWith("set") && m.getParameterCount() == 1) {
+            prefix = 3;
+        } else {
+            return null;
+        }
+        if (n.length() <= prefix || Character.isUpperCase(n.charAt(prefix))) return null;
+        return n.substring(prefix);
     }
 
     /**

@@ -725,6 +725,7 @@ final class RuntimeReadRegistry {
             }
         }
         hiddenProps.addAll(transientGetterProperties(type));
+        hiddenProps.addAll(RuntimeBindingRegistry.transientMisnamedAccessorProperties(type));
         setterByProp.keySet().removeAll(hiddenProps);
         return setterByProp;
     }
@@ -841,7 +842,7 @@ final class RuntimeReadRegistry {
     /** 2) Public fields not covered by a setter and not hidden. */
     private void addFieldWriters(Class<?> type, java.util.Set<String> hiddenProps, Map<String, BeanWriter> writersByName) {
         for (Field f : type.getFields()) {
-            String name = isBindableField(f) && !hiddenProps.contains(f.getName()) ? jsonbName(f) : null;
+            String name = isBindableField(f) && !RuntimeBindingRegistry.hidesField(hiddenProps, f.getName()) ? jsonbName(f) : null;
             if (name != null) {
                 writersByName.computeIfAbsent(name, _ -> {
                     makeAccessible(f);
@@ -887,6 +888,7 @@ final class RuntimeReadRegistry {
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
                 if (!Modifier.isPublic(f.getModifiers()) && !f.isSynthetic() && isBindableField(f)
+                        && !RuntimeBindingRegistry.hidesField(hiddenProps, f.getName())
                         && covered.add(f.getName()) && f.trySetAccessible()) {
                     String name = jsonbName(f);
                     writersByName.putIfAbsent(name,
