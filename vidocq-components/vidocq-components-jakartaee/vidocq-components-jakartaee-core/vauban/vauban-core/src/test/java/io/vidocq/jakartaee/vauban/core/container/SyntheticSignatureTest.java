@@ -95,4 +95,38 @@ class SyntheticSignatureTest {
                 new TypeInfo.ParameterizedType(DotName.of("java.util.Map"),
                         List.of(string, new TypeInfo.WildcardType(null, null)))));
     }
+
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    public @interface Ranked {
+        int rank() default 7;
+    }
+
+    public static final class RankedLiteral extends jakarta.enterprise.util.AnnotationLiteral<Ranked> implements Ranked {
+        private final int rank;
+
+        RankedLiteral(int rank) {
+            this.rank = rank;
+        }
+
+        @Override
+        public int rank() {
+            return rank;
+        }
+    }
+
+    @Test
+    @DisplayName("a member left at its default and the same value written sign the same bean")
+    void aDefaultAndTheSameValueWrittenSignTheSameBean() {
+        var byType = new VaubanSyntheticBeanBuilder<>(Object.class);
+        byType.qualifier(Ranked.class);
+        var written = new VaubanSyntheticBeanBuilder<>(Object.class);
+        written.qualifier(new RankedLiteral(7));
+        var other = new VaubanSyntheticBeanBuilder<>(Object.class);
+        other.qualifier(new RankedLiteral(8));
+
+        assertEquals(SyntheticComponentRegistrar.syntheticSignature(byType),
+                SyntheticComponentRegistrar.syntheticSignature(written));
+        assertNotEquals(SyntheticComponentRegistrar.syntheticSignature(byType),
+                SyntheticComponentRegistrar.syntheticSignature(other));
+    }
 }

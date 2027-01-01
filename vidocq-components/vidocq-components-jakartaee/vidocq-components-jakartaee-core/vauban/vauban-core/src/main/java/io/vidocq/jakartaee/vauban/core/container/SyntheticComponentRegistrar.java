@@ -305,7 +305,12 @@ final class SyntheticComponentRegistrar {
         }
         var qualifiers = new java.util.TreeSet<String>();
         for (var qualifier : synBean.getQualifiers()) {
-            qualifiers.add(io.vidocq.jakartaee.vauban.core.extensions.SyntheticParamCodec.encodeAnnotation(qualifier));
+            // The instance writes the members left at their default, so that leaving one out and writing its
+            // default sign the same bean; a type that cannot be loaded is signed as it is written.
+            qualifiers.add(qualifierInstance(qualifier, synBean.getBeanClass().getClassLoader())
+                    .map(Object::toString)
+                    .orElseGet(() -> io.vidocq.jakartaee.vauban.core.extensions.SyntheticParamCodec
+                            .encodeAnnotation(qualifier)));
         }
         var params = new java.util.TreeMap<String, String>();
         // deepToString: an array param would otherwise print its identity, and two identical

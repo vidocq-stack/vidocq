@@ -36,6 +36,9 @@ public final class VaubanAnnotationBuilderFactory implements AnnotationBuilderFa
     @Override
     @SuppressWarnings("unchecked")
     public AnnotationBuilder create(ClassInfo annotationType) {
+        if (!annotationType.isAnnotation()) {
+            throw new IllegalArgumentException("Not an annotation type: " + annotationType.name());
+        }
         try {
             Class<?> clazz = DeploymentClasses.load(annotationType.name());
             return new VaubanAnnotationBuilder((Class<? extends Annotation>) clazz);
