@@ -60,7 +60,9 @@ flowchart LR
   Bh --> Method
 ....
 
-[[timeout-thread]]A synchronous `@Timeout` method runs on the caller's thread: it sees the caller's context, so a REST client call it makes stays in the request's trace. A watchdog virtual thread interrupts it at the deadline; the caller still waits for the method to end before it gets `TimeoutException`, as §4.1.2 requires.
+[[timeout-thread]]A synchronous `@Timeout` method runs on the caller's thread: it sees the caller's context, so a REST client call it makes stays in the request's trace. A timer thread interrupts it at the deadline; the caller still waits for the method to end before it gets `TimeoutException`, as §4.1.2 requires. It gets it when the method ended after the deadline, whether or not it could be interrupted.
+
+[[timeout-carriers]]A method that burns CPU on a virtual thread ignores the interrupt and keeps its carrier thread. With as many such methods as carriers, no other virtual thread would run, and no timeout would be noticed before one of them ends. An `@Asynchronous` invocation under `@Timeout` therefore runs on a platform thread: its `TimeoutException`, its retries, its fallback and the completion of the returned future do not wait for the method, which goes on until it ends. At most 256 invocations run on platform threads at once; beyond that they run on virtual threads. Virtual threads that burn CPU elsewhere are not covered.
 
 `@Asynchronous` sits _above_ this chain when present: it switches execution onto a virtual thread, then the `@Fallback → ... → method` chain runs in that thread.
 

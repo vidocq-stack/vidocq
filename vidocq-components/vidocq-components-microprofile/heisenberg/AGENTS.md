@@ -9,7 +9,7 @@
 - Heisenberg implements **MicroProfile Fault Tolerance 4.1** in Java 25, with **zero third-party implementation libraries**: only the spec APIs (`microprofile-fault-tolerance-api`, `jakarta.enterprise.cdi-api`, `jakarta.interceptor-api`, `microprofile-config-api`) are compiled into `heisenberg-core` and `heisenberg-cdi-vauban`.
 - Strict Java Modules architecture: `heisenberg-api` wraps the spec, `heisenberg-core` contains pure Java 25 engines without CDI, `heisenberg-cdi-vauban` contains the CDI interceptor + Vauban BCE, `heisenberg-tck` is in-reactor behind the `tck` Maven profile.
 - **No SmallRye Fault Tolerance, Hystrix, or Resilience4j** in production code.
-- Virtual threads (Project Loom) for `@Asynchronous` and `@Timeout` — `Thread.ofVirtual() + join(Duration)` (Java 21+, finalized). `StructuredTaskScope` (JEP 505) has been available since Java 25 but is not currently used to maximize compatibility with Java 21+.
+- Virtual threads (Project Loom) for `@Asynchronous` and `@Timeout` — `Thread.ofVirtual()` and `join(Duration)` (Java 21+, finalized). The documented exception is `TimeoutThreads`: the platform thread of an asynchronous `@Timeout` invocation and the timer of the synchronous ones (BUG-20270101-53). `StructuredTaskScope` (JEP 505) has been available since Java 25 but is not currently used to maximize compatibility with Java 21+.
 - Use `ROADMAP.md` to track milestone progress (M0..M9).
 - If this file rules must be updated, align `CLAUDE.md` in the same operation — both files are mirrors intended for different tools.
 

@@ -85,6 +85,36 @@ class TimeoutEngineTest {
     }
 
     @Test
+    void anAsynchronousInvocationRunsOffTheCarriers() throws Exception {
+        TimeoutConfig config = new TimeoutConfig(5, ChronoUnit.SECONDS);
+
+        assertEquals(false, TimeoutEngine.execute(() -> Thread.currentThread().isVirtual(), config, true));
+    }
+
+    @Test
+    void beyondTheBoundOfPlatformThreadsAnAsynchronousInvocationRunsOnAVirtualOne() throws Exception {
+        TimeoutConfig config = new TimeoutConfig(5, ChronoUnit.SECONDS);
+        int taken = TimeoutThreads.PLATFORM_INVOCATIONS.drainPermits();
+        try {
+            assertEquals(true, TimeoutEngine.execute(() -> Thread.currentThread().isVirtual(), config, true));
+        } finally {
+            TimeoutThreads.PLATFORM_INVOCATIONS.release(taken);
+        }
+    }
+
+    @Test
+    void anAsynchronousInvocationGivesItsPlatformThreadPermitBack() throws Exception {
+        TimeoutConfig config = new TimeoutConfig(5, ChronoUnit.SECONDS);
+        int before = TimeoutThreads.PLATFORM_INVOCATIONS.availablePermits();
+
+        assertThrows(IllegalStateException.class, () -> TimeoutEngine.execute(() -> {
+            throw new IllegalStateException("fails");
+        }, config, true));
+
+        assertEquals(before, TimeoutThreads.PLATFORM_INVOCATIONS.availablePermits());
+    }
+
+    @Test
     void timeoutConfigDefaultIs1000ms() {
         // Verify the DEFAULT constant (spec value §4).
         assertEquals(1_000L, TimeoutConfig.DEFAULT.value());

@@ -19,14 +19,25 @@
  */
 package io.vidocq.microprofile.heisenberg.tests.architecture;
 
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.type;
+import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nameMatching;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
 import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ThreadPoolExecutor;
 
 import io.vidocq.archrules.Jdk;
 import io.vidocq.archrules.Layer;
 import io.vidocq.archrules.Packages;
-import io.vidocq.archrules.PlatformThreads;
 import io.vidocq.archrules.VidocqArchRules;
 
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.lang.ArchRule;
 
 /**
@@ -181,11 +192,45 @@ final class ArchitectureRules {
             REFLECTIVE_FALLBACKS, "workspace AGENTS.md, static code generation; internals.adoc, reflective fallback");
 
     /**
-     * Workspace AGENTS.md, "Virtual Threads everywhere for I/O", and CLAUDE.md: {@code @Timeout} and
-     * {@code @Asynchronous} run on {@code Thread.ofVirtual()}, the bulkhead on a {@code Semaphore}.
+     * The only class that creates platform threads, with its reason: a virtual thread that burns CPU keeps its
+     * carrier, so neither a timed-out asynchronous invocation nor the timer of a deadline can depend on one
+     * (BUG-20270101-53; the Javadoc of the class, and internals.adoc).
      */
-    static final ArchRule NO_PLATFORM_THREADS = VidocqArchRules.noPlatformThreads(
-            PlatformThreads.NONE, "workspace AGENTS.md, Virtual Threads; CLAUDE.md, Standards");
+    static final String PLATFORM_THREADS = "io.vidocq.microprofile.heisenberg.internal.TimeoutThreads";
+
+    private static final String PLATFORM_POOLS = "newFixedThreadPool|newCachedThreadPool|newSingleThreadExecutor"
+            + "|newScheduledThreadPool|newSingleThreadScheduledExecutor|newWorkStealingPool"
+            + "|defaultThreadFactory|privilegedThreadFactory";
+
+    /**
+     * Workspace AGENTS.md, "Virtual Threads everywhere for I/O": no platform-thread pool and no platform thread
+     * outside {@link #PLATFORM_THREADS}. The rule of {@code VidocqArchRules.noPlatformThreads(NONE, ...)}, which has
+     * no exemption, applied to every other class.
+     */
+    static final ArchRule NO_PLATFORM_THREADS = noClasses()
+            .that(DescribedPredicate.describe("are not the documented owner of platform threads",
+                    (JavaClass type) -> !topLevel(type).equals(PLATFORM_THREADS)))
+            .should()
+            .callMethodWhere(target(owner(type(Executors.class))).and(target(nameMatching(PLATFORM_POOLS))))
+            .orShould()
+            .callConstructorWhere(target(owner(assignableTo(ThreadPoolExecutor.class))))
+            .orShould()
+            .callConstructorWhere(target(owner(assignableTo(ForkJoinPool.class))))
+            .orShould()
+            .callMethod(Thread.class, "ofPlatform")
+            .orShould()
+            .callConstructorWhere(target(owner(type(Thread.class))))
+            .because("every task runs on a virtual thread, no platform-thread pool (workspace AGENTS.md, Virtual"
+                    + " Threads; the documented exception is PLATFORM_THREADS)");
+
+    /** The name of the top-level class of a class, nested ones and lambdas included. */
+    private static String topLevel(JavaClass type) {
+        JavaClass top = type;
+        while (top.getEnclosingClass().isPresent()) {
+            top = top.getEnclosingClass().get();
+        }
+        return top.getName();
+    }
 
     /**
      * CLAUDE.md, Architecture constraints 2: no {@code ThreadLocal}. ({@code ThreadLocalRandom}, the retry jitter,

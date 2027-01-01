@@ -37,4 +37,33 @@
         </dependency>
     </dependencies>
 
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludedGroups>starved-carriers</excludedGroups>
+                        </configuration>
+                    </execution>
+                    <!-- BUG-20270101-53: the scheduler is sized once per JVM, so these tests have one of their own. -->
+                    <execution>
+                        <id>starved-carriers</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <groups>starved-carriers</groups>
+                            <reportNameSuffix>starved-carriers</reportNameSuffix>
+                            <argLine>@{argLine} -Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=2</argLine>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
 </project>

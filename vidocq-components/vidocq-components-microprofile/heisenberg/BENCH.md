@@ -81,6 +81,24 @@ Migration to `StructuredTaskScope` (JEP 505, finalized in Java 25) remains an op
 
 ---
 
+## BENCH-20270101-01 — Thread of an asynchronous @Timeout invocation
+
+> Environment: OpenJDK 25+36, macOS arm64, Apple M5 Max (18 cores), load average 24 (other work on the machine:
+> read the ratios, not the figures). Not JMH: a loop of 20 000 start + join from a virtual thread, 3 rounds,
+> last two shown.
+> Question: what does BUG-20270101-53's fix cost, which runs the invocation on a platform thread?
+
+| Thread of the invocation | Start + join (µs) |
+|---|---|
+| New virtual thread (before) | 3.1 to 3.2 |
+| New platform thread (chosen) | 49.6 to 53.5 |
+| Pooled platform thread (rejected) | 10.1 to 10.3 |
+
+A pooled thread was rejected: it keeps the guarded method's thread locals from one call to the next, and does not
+inherit the caller's inheritable thread locals, which a new thread does.
+
+---
+
 ## Quality criteria
 
 | Rule | Threshold |
@@ -96,4 +114,5 @@ Migration to `StructuredTaskScope` (JEP 505, finalized in Java 25) remains an op
 | Milestone | Date | Git Tag | Summary |
 |-----------|------|---------|--------|
 | M3 baseline | _To be completed_ | — | First JMH run after the `@Timeout` implementation |
+| BENCH-20270101-01 | 2027-01-01 | — | Asynchronous `@Timeout` invocation on a new platform thread: about 50 µs more per call than on a virtual thread |
 | BENCH-20261030-01 | 2026-10-30 | — | Policies resolved once per method: `@Retry` success 4.1 µs → 38 ns, 16 KB → 16 B |

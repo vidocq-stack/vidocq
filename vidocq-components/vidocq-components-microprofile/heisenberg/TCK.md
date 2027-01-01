@@ -57,6 +57,12 @@ The lines below document earlier iterations (history), now superseded.
 | `AsyncCancellationTest` | — | — | 3 | To investigate. |
 | `FaultToleranceInterceptorPriorityChangeAnnotationConfTest` | 1 | 0 | 1 | Bootstrap KO on annotation-driven reprioritization. |
 
+## Fixed intermittent failures
+
+- `TimeoutUninterruptableTest.testTimeoutAsyncFallback`, one failure on a CI runner (2027-01-01, 3.59 s for a bound of
+  1.5 s): BUG-20270101-53. The asynchronous invocation under `@Timeout` now runs off the virtual-thread carriers;
+  `TimeoutStarvedCarriersTest` (heisenberg-core) holds every carrier and checks the calls still end.
+
 ## Recent fixes applied
 
 1. **Retry**
