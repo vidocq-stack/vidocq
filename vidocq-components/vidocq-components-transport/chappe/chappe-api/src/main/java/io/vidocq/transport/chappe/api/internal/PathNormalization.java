@@ -29,12 +29,15 @@ import java.util.ArrayList;
  * {@code /admin} for all of them (BUG-20261219-43). The connection leaves the request target as it came: a Servlet or
  * a REST container behind a mount resolves it the way its own specification says.
  *
- * <p>Two kinds of paths cannot be resolved and are refused: a {@code ..} that would climb above the root, and a dot
+ * <p>Three kinds of paths cannot be resolved and are refused: a {@code ..} that would climb above the root; a dot
  * segment spelt in a way that a proxy or a file system may read as one while it is not a plain {@code .} or
  * {@code ..} between two {@code /}: its dots percent-encoded ({@code %2e}, RFC 3986 §6.2.2.2), with path parameters
- * ({@code ..;x}), or cut off by an encoded slash ({@code %2F}), an encoded backslash ({@code %5C}) or a backslash. A
- * segment that holds dots among other characters ({@code ..a}, {@code ...}) is not a dot segment. The query is kept as
- * it came.
+ * ({@code ..;x}), or cut off by an encoded slash ({@code %2F}), an encoded backslash ({@code %5C}) or a backslash; and
+ * a {@code ..} after an empty segment ({@code /a//../b}) or after a segment of path parameters alone
+ * ({@code /a/;x/../b}), which a Servlet container empties before it resolves the path: containers then remove either
+ * the empty segment or the one before it, so no single reading holds for all of them (Servlet 6.1 §3.5.2 counts it
+ * among the suspicious sequences). A segment that holds dots among other characters ({@code ..a}, {@code ...}) is not
+ * a dot segment. The query is kept as it came.
  */
 public final class PathNormalization {
 
@@ -61,13 +64,18 @@ public final class PathNormalization {
         int query = target.indexOf('?');
         int end = query < 0 ? target.length() : query;
         boolean resolves = false;
+        boolean afterEmpty = false;
         int start = 1;
         while (start <= end) {
             int slash = segmentEnd(target, start, end);
             Segment segment = segment(target, start, slash);
-            if (segment == Segment.REFUSED) return null;
+            if (segment == Segment.REFUSED || (segment == Segment.DOT_DOT && afterEmpty)) return null;
             // A trailing empty segment is the trailing slash: kept, nothing to resolve.
             resolves |= segment != Segment.NAME && !(segment == Segment.EMPTY && slash == end);
+            // A segment of path parameters alone is empty to a Servlet container; a . segment between changes nothing.
+            if (segment != Segment.DOT) {
+                afterEmpty = segment == Segment.EMPTY || (segment == Segment.NAME && target.charAt(start) == ';');
+            }
             start = slash + 1;
         }
         return resolves ? resolve(target, end) : target;

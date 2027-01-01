@@ -68,20 +68,31 @@ class PathNormalizationTest {
         "//, /",
         "///a?, /a?",
         "/api/admin/../users/42, /api/users/42",
-        "/a/;x/../b, /a/b"
+        "/a/b;x/../c, /a/c",
+        "/a//./b, /a/b",
+        "/a/b//, /a/b/"
     })
     void dotAndEmptySegmentsAreResolved(String target, String normalized) {
         assertEquals(normalized, PathNormalization.normalize(target));
     }
 
     /**
-     * A {@code ..} that would climb above the root, and a dot segment in a form a front proxy or a file system may read
-     * as one while it is not a plain {@code .} or {@code ..} between two {@code /}: percent-encoded dots, path
-     * parameters, an encoded slash or a backslash. Both are refused, never guessed.
+     * A {@code ..} that would climb above the root, a dot segment in a form a front proxy or a file system may read as
+     * one while it is not a plain {@code .} or {@code ..} between two {@code /} (percent-encoded dots, path parameters,
+     * an encoded slash or a backslash), and a {@code ..} after an empty segment, or after a segment of path parameters
+     * alone, which a Servlet container reads as empty: containers remove either that segment or the one before it
+     * (Servlet 6.1 §3.5.2 counts it among the suspicious sequences). All are refused, never guessed.
      */
     @ParameterizedTest
     @ValueSource(
             strings = {
+                "/a/;x/../b",
+                "/x/;a/../admin/secret",
+                "/;x/..",
+                "/a//../b",
+                "//../a",
+                "/a//./../b",
+                "/a/;x/./../b",
                 "/..",
                 "/../a",
                 "/a/../..",

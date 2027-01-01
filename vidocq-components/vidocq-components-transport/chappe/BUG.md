@@ -5,6 +5,28 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20270101-61 — the router resolved a `..` after a segment of path parameters alone as a Servlet container does not
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-router-path-order)
+- **Module**: `chappe-api` (`PathNormalization.normalize`)
+- **Symptom**: `PathNormalization` read `/x/;a/../y` as `/x/y`: the segment `;a` counted as a name, and the `..`
+  removed it. A Servlet container drops the path parameters first, so `;a` is an empty segment to it; Foy then
+  merges it and resolves `/y`, as Tomcat does. The router chose its route, mount and group filters on one path while
+  a container behind a mount that keeps its prefix served another. An empty segment before a `..` (`/x//../y`) has
+  the same two readings: RFC 3986 §5.2.4 keeps the empty segment and gives `/x/y`, a container that merges slashes
+  gives `/y`.
+- **Minimal repro**: `PathNormalizationTest.whatCannotBeResolvedWithinTheRootIsRefused` and
+  `RouterNormalizedPathTest.whatDoesNotResolveIsRefusedBeforeAnyFilter`, cases `/x/;a/../admin/secret` and
+  `/x//../admin/secret`: `/x/admin/secret`, then 404, before the fix.
+- **Cause**: `normalize` resolved dot segments on the path as it came, while the path parameters are dropped later,
+  by `routingKey`: the two steps ran in the opposite order from a Servlet container's (Servlet 6.1 §3.5.2).
+- **Fix**: `normalize` refuses (400, before any filter) a `..` that follows an empty segment or a segment of path
+  parameters alone, a `.` between them changing nothing; Servlet 6.1 §3.5.2 counts that sequence among the
+  suspicious ones. No single reading holds for every container, so none is guessed. The case
+  `/a/;x/../b -> /a/b` of `PathNormalizationTest`, which recorded the old reading, is now refused; `/a/b;x/../c`
+  still resolves to `/a/c`, as it does in a container.
+
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 
 - **Date**: 2027-01-01

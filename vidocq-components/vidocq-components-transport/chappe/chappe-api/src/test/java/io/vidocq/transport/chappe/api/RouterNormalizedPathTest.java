@@ -141,6 +141,8 @@ class RouterNormalizedPathTest {
             strings = {
                 "/..",
                 "/raw/../../x",
+                "/x/;a/../admin/secret",
+                "/x//../admin/secret",
                 "/raw/%2e%2e/x",
                 "/public/..;x/y",
                 "/public%2f..%2fx",
