@@ -23,6 +23,20 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   What stays is weighed in the count that triggers a sweep, so the cache still holds no more than the document and
   what was walked since the last sweep. `PatchNestingLimitTest.theContainersRebuiltUnderAMovedParentAreForgotten`
   now bounds the versions kept between two sweeps, where it counted none.
+## BUG-20270101-203 — JSON-P: `toString()` of a nested array or object copies the text of each subtree at every level
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-tostring-linear)
+- **Severity**: low (availability: CPU and allocation as depth times size)
+- **Module**: `champollion-jsonp` (`ChampollionJsonArray`, `ChampollionJsonObject`).
+- **Symptom**: `toString()` on a value nested 400 levels deep around 120,000 characters of text allocated 194 MB
+  (about 1,600 times the text): each container built the full text of its subtree as a `String`, and its parent
+  copied it into its own builder, and again into its own `String`. The parser accepts 500 levels by default.
+- **Minimal repro**: `ToStringCostTest.theTextOfADeepValueIsWrittenOnceIntoOneBuffer` (red before the fix).
+- **Cause**: `StringBuilder.append(Object)` calls `toString()` on each child.
+- **Fix**: `ChampollionJsonArray` and `ChampollionJsonObject` write their text with a package-private `appendTo` that
+  the two `toString()` methods and each other call, into one buffer; the text is the same. Other `JsonValue`
+  implementations are appended with their own `toString()`.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 

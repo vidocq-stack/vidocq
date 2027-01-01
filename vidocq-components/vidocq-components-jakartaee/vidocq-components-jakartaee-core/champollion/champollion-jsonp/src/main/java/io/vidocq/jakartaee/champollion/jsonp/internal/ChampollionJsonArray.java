@@ -126,11 +126,16 @@ public final class ChampollionJsonArray extends AbstractList<JsonValue> implemen
     @Override public int hashCode() { return values.hashCode(); }
 
     @Override public String toString() {
-        var sb = new StringBuilder().append('[');
+        return appendTo(new StringBuilder()).toString();
+    }
+
+    /** Writes the text of this array, and of what it holds, into {@code sb}: the whole value goes into one buffer. */
+    StringBuilder appendTo(StringBuilder sb) {
+        sb.append('[');
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) sb.append(',');
-            sb.append(values.get(i));
+            ChampollionJsonObject.appendValue(sb, values.get(i));
         }
-        return sb.append(']').toString();
+        return sb.append(']');
     }
 }

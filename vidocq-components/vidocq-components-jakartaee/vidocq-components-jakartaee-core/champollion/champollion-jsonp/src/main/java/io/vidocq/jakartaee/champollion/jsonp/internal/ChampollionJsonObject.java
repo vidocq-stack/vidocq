@@ -144,13 +144,28 @@ public final class ChampollionJsonObject extends AbstractMap<String, JsonValue> 
     @Override public int hashCode() { return members.hashCode(); }
 
     @Override public String toString() {
-        var sb = new StringBuilder().append('{');
+        return appendTo(new StringBuilder()).toString();
+    }
+
+    /** Writes the text of this object, and of what it holds, into {@code sb}: the whole value goes into one buffer. */
+    StringBuilder appendTo(StringBuilder sb) {
+        sb.append('{');
         boolean first = true;
         for (var e : members.entrySet()) {
             if (!first) sb.append(',');
             first = false;
-            sb.append(JsonStringEscaper.quote(e.getKey())).append(':').append(e.getValue());
+            sb.append(JsonStringEscaper.quote(e.getKey())).append(':');
+            appendValue(sb, e.getValue());
         }
-        return sb.append('}').toString();
+        return sb.append('}');
+    }
+
+    /** Writes {@code value} into {@code sb}, a container of this implementation without a string of its own. */
+    static void appendValue(StringBuilder sb, JsonValue value) {
+        switch (value) {
+            case ChampollionJsonObject object -> object.appendTo(sb);
+            case ChampollionJsonArray array -> array.appendTo(sb);
+            default -> sb.append(value);
+        }
     }
 }
