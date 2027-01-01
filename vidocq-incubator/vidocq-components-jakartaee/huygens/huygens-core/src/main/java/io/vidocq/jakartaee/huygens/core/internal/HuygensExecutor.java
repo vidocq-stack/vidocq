@@ -99,25 +99,28 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         Runnable contextual = context instanceof HuygensContextService huygens
                 ? huygens.propagate(command)
                 : command;
-        boolean tracked = command instanceof Future<?>;
+        Future<?> future = command instanceof Future<?> f ? f : null;
+        boolean tracked = future != null;
         if (tracked) {
-            tasks.add((Future<?>) command);
+            tasks.add(future);
         }
+        boolean submitted = false;
         try {
             delegate.execute(() -> {
                 try {
                     runBounded(contextual, command);
                 } finally {
                     if (tracked) {
-                        tasks.remove(command);
+                        tasks.remove(future);
                     }
                 }
             });
-        } catch (RuntimeException | Error e) {
-            if (tracked) {
-                tasks.remove(command);
+            submitted = true;
+        } finally {
+            // Also when an Error stops the submission: the future must not stay tracked.
+            if (!submitted && tracked) {
+                tasks.remove(future);
             }
-            throw e;
         }
     }
 
@@ -147,7 +150,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
     public <T> T invokeAny(Collection<? extends Callable<T>> tasks)
             throws InterruptedException, ExecutionException {
         try {
-            return doInvokeAny(tasks, false, 0);
+            return invokeFirst(tasks, false, 0);
         } catch (TimeoutException cannotHappen) {
             throw new AssertionError(cannotHappen);
         }
@@ -156,10 +159,10 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
     @Override
     public <T> T invokeAny(Collection<? extends Callable<T>> tasks, long timeout, TimeUnit unit)
             throws InterruptedException, ExecutionException, TimeoutException {
-        return doInvokeAny(tasks, true, unit.toNanos(timeout));
+        return invokeFirst(tasks, true, unit.toNanos(timeout));
     }
 
-    private <T> T doInvokeAny(Collection<? extends Callable<T>> tasks, boolean timed, long timeoutNanos)
+    private <T> T invokeFirst(Collection<? extends Callable<T>> tasks, boolean timed, long timeoutNanos)
             throws InterruptedException, ExecutionException, TimeoutException {
         if (tasks.isEmpty()) {
             throw new IllegalArgumentException("tasks is empty");
@@ -182,38 +185,26 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         }
     }
 
-    /** The waiting loop of {@link #doInvokeAny}, run inside {@link #awaiting(Blocking)}. */
+    /** The waiting loop of {@link #invokeFirst}, run inside {@link #awaiting(Blocking)}. */
     private <T> T awaitAny(List<RunnableFuture<T>> futures, boolean timed, long deadline)
             throws InterruptedException, ExecutionException, TimeoutException {
         Set<RunnableFuture<T>> pending = new HashSet<>(futures);
         ExecutionException lastException = null;
         while (!pending.isEmpty()) {
-            Iterator<RunnableFuture<T>> it = pending.iterator();
-            while (it.hasNext()) {
-                RunnableFuture<T> future = it.next();
-                if (future.isDone()) {
-                    it.remove();
-                    try {
-                        T result = future.get();
-                        // The first successful task wins: cancel the others.
-                        for (RunnableFuture<T> f : pending) {
-                            f.cancel(true);
-                        }
-                        return result;
-                    } catch (ExecutionException e) {
-                        lastException = e;
-                    } catch (CancellationException ignored) {
-                        // Cancelled: just remove it from the pending set.
-                    }
-                }
+            PollResult<T> poll = pollDone(pending);
+            if (poll.completed() != null) {
+                // The first successful task wins: cancel the others.
+                cancelAll(pending);
+                return poll.completed();
+            }
+            if (poll.failure() != null) {
+                lastException = poll.failure();
             }
             if (pending.isEmpty()) {
                 break;
             }
             if (timed && System.nanoTime() >= deadline) {
-                for (RunnableFuture<T> f : pending) {
-                    f.cancel(true);
-                }
+                cancelAll(pending);
                 throw new TimeoutException();
             }
             Thread.sleep(10);
@@ -222,6 +213,36 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
             throw lastException;
         }
         throw new ExecutionException(new CancellationException("All tasks were cancelled"));
+    }
+
+    /** The outcome of one pass over the done futures: a result, a failure, or nothing. */
+    private record PollResult<T>(T completed, ExecutionException failure) {
+    }
+
+    /** Removes and inspects the done futures of {@code pending}, in iteration order. */
+    private <T> PollResult<T> pollDone(Set<RunnableFuture<T>> pending) throws InterruptedException {
+        ExecutionException failure = null;
+        Iterator<RunnableFuture<T>> it = pending.iterator();
+        while (it.hasNext()) {
+            RunnableFuture<T> future = it.next();
+            if (future.isDone()) {
+                it.remove();
+                try {
+                    return new PollResult<>(future.get(), null);
+                } catch (ExecutionException e) {
+                    failure = e;
+                } catch (CancellationException _) {
+                    // Cancelled: just remove it from the pending set.
+                }
+            }
+        }
+        return new PollResult<>(null, failure);
+    }
+
+    private static void cancelAll(Set<? extends Future<?>> pending) {
+        for (Future<?> f : pending) {
+            f.cancel(true);
+        }
     }
 
     /** The Huygens context service of this executor, or null if there is none. */
@@ -247,7 +268,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
             acquired = true;
             holdingPermit.set(Boolean.TRUE);
             task.run();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             // Shut down while queued: the task never runs. A submission racing the shutdown may
             // have missed the cancellation there, and its get() must not hang.
             if (original instanceof Future<?> future) {
@@ -406,6 +427,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
         }
 
         @Override
+        @SuppressWarnings("java:S1181") // The future must complete exceptionally even when the task throws an Error.
         public void run() {
             if (future.isDone()) {
                 // Cancelled while queued: the supplier must not run.

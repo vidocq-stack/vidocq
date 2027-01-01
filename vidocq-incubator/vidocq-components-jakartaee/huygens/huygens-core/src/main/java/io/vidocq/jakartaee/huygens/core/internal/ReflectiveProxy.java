@@ -78,11 +78,15 @@ final class ReflectiveProxy {
             if (method.getDeclaringClass() == Object.class) {
                 return invokeUnwrapped(method, args);
             }
-            try (ContextRunner.Scope scope = context.enter()) {
+            ContextRunner.Scope scope = context.enter();
+            try {
                 return invokeUnwrapped(method, args);
+            } finally {
+                scope.close();
             }
         }
 
+        @SuppressWarnings("java:S112") // The proxy rethrows whatever the method threw, a bare Throwable included.
         private Object invokeUnwrapped(Method method, Object[] args) throws Throwable {
             try {
                 return method.invoke(instance, args);

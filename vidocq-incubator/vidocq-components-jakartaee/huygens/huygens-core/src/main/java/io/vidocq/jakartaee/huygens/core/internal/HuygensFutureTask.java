@@ -29,6 +29,7 @@ import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The {@link RunnableFuture} the managed executor of Huygens creates for a
@@ -52,7 +53,7 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
     private final ManagedTaskListener listener;
     private final ContextCapture capture;
     private final AtomicBoolean doneFired = new AtomicBoolean();
-    private volatile ManagedExecutorService executor;
+    private final AtomicReference<ManagedExecutorService> executor = new AtomicReference<>();
 
     public HuygensFutureTask(Runnable runnable, V result, HuygensContextService context) {
         super(runnable, result);
@@ -70,13 +71,14 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
 
     /** Fires {@code taskSubmitted}; called by the executor on the submitting thread. */
     public void taskSubmitted(ManagedExecutorService executor) {
-        this.executor = executor;
+        this.executor.set(executor);
         if (listener != null) {
-            fire(() -> listener.taskSubmitted(this, executor, task));
+            fire(() -> listener.taskSubmitted(this, this.executor.get(), task));
         }
     }
 
     @Override
+    @SuppressWarnings("java:S1181") // The future must complete exceptionally even when the context cannot be applied because of an Error.
     public void run() {
         if (isDone()) {
             // Cancelled before it started: cancel() already fired the events.
@@ -84,14 +86,14 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
         }
         Runnable body = () -> {
             if (listener != null) {
-                fire(() -> listener.taskStarting(this, executor, task));
+                fire(() -> listener.taskStarting(this, executor.get(), task));
             }
             try {
                 super.run();
             } finally {
                 if (listener != null && doneFired.compareAndSet(false, true)) {
                     Throwable error = failure();
-                    fire(() -> listener.taskDone(this, executor, task, error));
+                    fire(() -> listener.taskDone(this, executor.get(), task, error));
                 }
             }
         };
@@ -107,7 +109,7 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
             setException(t);
             if (listener != null && doneFired.compareAndSet(false, true)) {
                 Throwable error = failure();
-                fire(() -> listener.taskDone(this, executor, task, error));
+                fire(() -> listener.taskDone(this, executor.get(), task, error));
             }
         }
     }
@@ -119,12 +121,12 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
             CancellationException cause = new CancellationException();
             if (capture != null) {
                 capture.run(() -> {
-                    fire(() -> listener.taskAborted(this, executor, task, cause));
-                    fire(() -> listener.taskDone(this, executor, task, cause));
+                    fire(() -> listener.taskAborted(this, executor.get(), task, cause));
+                    fire(() -> listener.taskDone(this, executor.get(), task, cause));
                 });
             } else {
-                fire(() -> listener.taskAborted(this, executor, task, cause));
-                fire(() -> listener.taskDone(this, executor, task, cause));
+                fire(() -> listener.taskAborted(this, executor.get(), task, cause));
+                fire(() -> listener.taskDone(this, executor.get(), task, cause));
             }
         }
         return cancelled;
@@ -146,10 +148,11 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
     }
 
     /** Runs the listener action, swallowing any failure it throws. */
+    @SuppressWarnings("java:S1181") // A listener that throws, even an Error, must not break the task nor hang the get().
     private void fire(Runnable action) {
         try {
             action.run();
-        } catch (Throwable ignored) {
+        } catch (Throwable _) {
             // A throwing listener must not break the task nor hang the get().
         }
     }
@@ -163,7 +166,7 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
      */
     @Override
     public V get() throws InterruptedException, ExecutionException {
-        ManagedExecutorService exec = executor;
+        ManagedExecutorService exec = executor.get();
         if (!isDone() && exec instanceof HuygensExecutor huygens) {
             try {
                 return huygens.awaiting(this::getUnwrapped);
@@ -179,7 +182,7 @@ public final class HuygensFutureTask<V> extends FutureTask<V> implements Huygens
     @Override
     public V get(long timeout, TimeUnit unit)
             throws InterruptedException, ExecutionException, TimeoutException {
-        ManagedExecutorService exec = executor;
+        ManagedExecutorService exec = executor.get();
         if (!isDone() && exec instanceof HuygensExecutor huygens) {
             try {
                 return huygens.awaiting(() -> getTimedUnwrapped(timeout, unit));

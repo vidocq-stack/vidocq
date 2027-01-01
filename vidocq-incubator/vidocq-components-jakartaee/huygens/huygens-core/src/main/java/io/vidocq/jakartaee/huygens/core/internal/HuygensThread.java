@@ -38,9 +38,9 @@ public final class HuygensThread extends Thread implements ManageableThread {
     private final ContextCapture capture;
     private volatile boolean shutdown;
 
-    HuygensThread(HuygensThreadFactory factory, ThreadGroup group, Runnable task, ContextCapture capture,
+    HuygensThread(HuygensThreadFactory factory, Runnable task, ContextCapture capture,
             String name, int priority) {
-        super(group, name);
+        super(name);
         this.factory = factory;
         this.task = task;
         this.capture = capture;

@@ -72,6 +72,10 @@ public class ContextualProxyProcessor extends AbstractProcessor {
 
     private static final String CONTEXT_SERVICE = "jakarta.enterprise.concurrent.ContextService";
     private static final String PROVIDER_SERVICE = "io.vidocq.jakartaee.huygens.core.spi.ContextualProxyProvider";
+    private static final String CREATE_CONTEXTUAL_PROXY = "createContextualProxy";
+    private static final String CLASS = "class";
+    private static final String JAVA_LANG_CLASS = "java.lang.Class";
+    private static final String JAVA_LANG_CLASS_ARRAY = "java.lang.Class[]";
 
     private Trees trees;
     private Elements elements;
@@ -99,6 +103,10 @@ public class ContextualProxyProcessor extends AbstractProcessor {
     private record Unresolved(String name, String packageName) {
     }
 
+    /** The name and path of the method select of a call site. */
+    private record SelectInfo(String name, TreePath selectPath) {
+    }
+
     @Override
     public synchronized void init(ProcessingEnvironment processingEnv) {
         super.init(processingEnv);
@@ -117,11 +125,11 @@ public class ContextualProxyProcessor extends AbstractProcessor {
         if (roundEnv.processingOver()) {
             reportUnresolved();
             reportModuleDescriptor();
-            return false;
-        }
-        scan(roundEnv);
-        if (!generated && !registrations.isEmpty()) {
-            generate();
+        } else {
+            scan(roundEnv);
+            if (!generated && !registrations.isEmpty()) {
+                generate();
+            }
         }
         return false;
     }
@@ -133,22 +141,26 @@ public class ContextualProxyProcessor extends AbstractProcessor {
             if (root.getKind() == ElementKind.MODULE) {
                 moduleMode = true;
                 scanModuleDescriptor(root);
-                continue;
+            } else {
+                scanRoot(root);
             }
-            TreePath path = trees.getPath(root);
-            if (path == null) {
-                continue;
-            }
-            CompilationUnitTree unit = path.getCompilationUnit();
-            String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
-            new TreePathScanner<Void, Void>() {
-                @Override
-                public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
-                    callSite(node, getCurrentPath(), packageName);
-                    return super.visitMethodInvocation(node, unused);
-                }
-            }.scan(path, null);
         }
+    }
+
+    private void scanRoot(Element root) {
+        TreePath path = trees.getPath(root);
+        if (path == null) {
+            return;
+        }
+        CompilationUnitTree unit = path.getCompilationUnit();
+        String packageName = unit.getPackageName() == null ? "" : unit.getPackageName().toString();
+        new TreePathScanner<Void, Void>() {
+            @Override
+            public Void visitMethodInvocation(MethodInvocationTree node, Void unused) {
+                callSite(node, getCurrentPath(), packageName);
+                return super.visitMethodInvocation(node, unused);
+            }
+        }.scan(path, null);
     }
 
     /** Reads the {@code provides} directives of the module descriptor. */
@@ -172,81 +184,105 @@ public class ContextualProxyProcessor extends AbstractProcessor {
 
     /** Reads one {@code createContextualProxy} call and registers its interface list. */
     private void callSite(MethodInvocationTree node, TreePath invocationPath, String packageName) {
-        ExpressionTree select = node.getMethodSelect();
-        String name;
-        TreePath selectPath;
-        if (select instanceof MemberSelectTree memberSelect) {
-            name = memberSelect.getIdentifier().toString();
-            selectPath = new TreePath(invocationPath, memberSelect);
-        } else if (select instanceof IdentifierTree identifier) {
-            name = identifier.getName().toString();
-            selectPath = new TreePath(invocationPath, identifier);
-        } else {
+        SelectInfo selectInfo = selectInfo(node.getMethodSelect(), invocationPath);
+        if (selectInfo == null || !selectInfo.name().contentEquals(CREATE_CONTEXTUAL_PROXY)) {
             return;
         }
-        if (!name.contentEquals("createContextualProxy")) {
+        if (!(trees.getElement(selectInfo.selectPath()) instanceof ExecutableElement method)
+                || !isContextServiceMethod(method)) {
             return;
         }
-        if (!(trees.getElement(selectPath) instanceof ExecutableElement method)) {
+        Integer interfaceParameter = findInterfaceParameter(method);
+        if (interfaceParameter == null) {
             return;
         }
-        if (!isContextServiceMethod(method)) {
+        List<? extends ExpressionTree> interfaceArguments = interfaceArguments(node, method, interfaceParameter);
+        if (interfaceArguments == null || interfaceArguments.isEmpty()) {
             return;
         }
-
-        // The interfaces are the actual arguments of the last parameter, the one of type Class.
-        List<? extends VariableElement> parameters = method.getParameters();
-        List<? extends ExpressionTree> arguments = node.getArguments();
-        int interfaceParameter = -1;
-        for (int i = 0; i < parameters.size(); i++) {
-            String erased = types.erasure(parameters.get(i).asType()).toString();
-            if (erased.equals("java.lang.Class") || erased.equals("java.lang.Class[]")) {
-                interfaceParameter = i;
-            }
-        }
-        if (interfaceParameter < 0) {
+        List<TypeElement> resolved = resolveInterfaces(interfaceArguments, invocationPath, packageName);
+        if (resolved == null) {
             return;
-        }
-        boolean varArgs = method.isVarArgs() && interfaceParameter == parameters.size() - 1;
-        if ((!varArgs && arguments.size() != parameters.size())
-                || (varArgs && arguments.size() < parameters.size() - 1)) {
-            return; // An erroneous call: javac reports it.
-        }
-        List<? extends ExpressionTree> interfaceArguments = varArgs
-                ? arguments.subList(interfaceParameter, arguments.size())
-                : List.of(arguments.get(interfaceParameter));
-        if (interfaceArguments.isEmpty()) {
-            return;
-        }
-
-        List<TypeElement> resolved = new ArrayList<>();
-        for (ExpressionTree argument : interfaceArguments) {
-            if (argument instanceof MemberSelectTree literal && literal.getIdentifier().contentEquals("class")) {
-                TreePath typePath = new TreePath(new TreePath(invocationPath, argument), literal.getExpression());
-                Element typeElement = trees.getElement(typePath);
-                TypeMirror type = trees.getTypeMirror(typePath);
-                if (typeElement == null || (type != null && type.getKind() == TypeKind.ERROR)) {
-                    // Warned when the processing is over: the class may still be generated by then.
-                    unresolved.add(new Unresolved(literal.getExpression().toString(), packageName));
-                    return;
-                }
-                if (!(typeElement instanceof TypeElement interfaceType)
-                        || interfaceType.getKind() != ElementKind.INTERFACE) {
-                    return;
-                }
-                if (!isAccessible(interfaceType, packageName)) {
-                    // Left to the reflective fallback, without a warning.
-                    return;
-                }
-                resolved.add(interfaceType);
-            } else {
-                // A variable or any other expression: no proxy is generated, and no warning either.
-                return;
-            }
         }
         List<String> names = resolved.stream().map(type -> type.getQualifiedName().toString()).toList();
         registrations.computeIfAbsent(names, key -> new Registration(packageName, resolved));
         listsByPackage.computeIfAbsent(packageName, key -> new LinkedHashSet<>()).add(names);
+    }
+
+    private static SelectInfo selectInfo(ExpressionTree select, TreePath invocationPath) {
+        return switch (select) {
+            case MemberSelectTree memberSelect -> new SelectInfo(memberSelect.getIdentifier().toString(),
+                    new TreePath(invocationPath, memberSelect));
+            case IdentifierTree identifier -> new SelectInfo(identifier.getName().toString(),
+                    new TreePath(invocationPath, identifier));
+            default -> null;
+        };
+    }
+
+    /** The index of the last parameter of type Class or Class[], or null when there is none. */
+    private Integer findInterfaceParameter(ExecutableElement method) {
+        List<? extends VariableElement> parameters = method.getParameters();
+        Integer result = null;
+        for (int i = 0; i < parameters.size(); i++) {
+            String erased = types.erasure(parameters.get(i).asType()).toString();
+            if (erased.equals(JAVA_LANG_CLASS) || erased.equals(JAVA_LANG_CLASS_ARRAY)) {
+                result = i;
+            }
+        }
+        return result;
+    }
+
+    /** The actual arguments of the interface parameter, or null for an erroneous call. */
+    private List<? extends ExpressionTree> interfaceArguments(MethodInvocationTree node, ExecutableElement method,
+            int interfaceParameter) {
+        List<? extends VariableElement> parameters = method.getParameters();
+        List<? extends ExpressionTree> arguments = node.getArguments();
+        boolean varArgs = method.isVarArgs() && interfaceParameter == parameters.size() - 1;
+        if ((!varArgs && arguments.size() != parameters.size())
+                || (varArgs && arguments.size() < parameters.size() - 1)) {
+            return null; // An erroneous call: javac reports it.
+        }
+        return varArgs
+                ? arguments.subList(interfaceParameter, arguments.size())
+                : List.of(arguments.get(interfaceParameter));
+    }
+
+    /** Resolves the interface class literals, or null when any of them cannot be proxied. */
+    private List<TypeElement> resolveInterfaces(List<? extends ExpressionTree> interfaceArguments,
+            TreePath invocationPath, String packageName) {
+        List<TypeElement> resolved = new ArrayList<>();
+        for (ExpressionTree argument : interfaceArguments) {
+            TypeElement interfaceType = resolveInterface(argument, invocationPath, packageName);
+            if (interfaceType == null) {
+                return null;
+            }
+            resolved.add(interfaceType);
+        }
+        return resolved;
+    }
+
+    private TypeElement resolveInterface(ExpressionTree argument, TreePath invocationPath, String packageName) {
+        if (!(argument instanceof MemberSelectTree literal) || !literal.getIdentifier().contentEquals(CLASS)) {
+            // A variable or any other expression: no proxy is generated, and no warning either.
+            return null;
+        }
+        TreePath typePath = new TreePath(new TreePath(invocationPath, argument), literal.getExpression());
+        Element typeElement = trees.getElement(typePath);
+        TypeMirror type = trees.getTypeMirror(typePath);
+        if (typeElement == null || (type != null && type.getKind() == TypeKind.ERROR)) {
+            // Warned when the processing is over: the class may still be generated by then.
+            unresolved.add(new Unresolved(literal.getExpression().toString(), packageName));
+            return null;
+        }
+        if (!(typeElement instanceof TypeElement interfaceType)
+                || interfaceType.getKind() != ElementKind.INTERFACE) {
+            return null;
+        }
+        if (!isAccessible(interfaceType, packageName)) {
+            // Left to the reflective fallback, without a warning.
+            return null;
+        }
+        return interfaceType;
     }
 
     /** Whether the method belongs to the ContextService API or to one of its implementations. */
@@ -279,6 +315,17 @@ public class ContextualProxyProcessor extends AbstractProcessor {
         ProxySource sources = new ProxySource(processingEnv);
         Map<String, Integer> counters = new HashMap<>();
         Map<List<String>, String> proxyByList = new LinkedHashMap<>();
+        generateProxies(sources, counters, proxyByList);
+        generateProviders(proxyByList);
+        if (!moduleMode && !generatedProviders.isEmpty()) {
+            // A named module uses the provides directive of its descriptor, not a services file.
+            writeServices();
+        }
+        generated = true;
+    }
+
+    private void generateProxies(ProxySource sources, Map<String, Integer> counters,
+            Map<List<String>, String> proxyByList) {
         for (Map.Entry<List<String>, Registration> entry : registrations.entrySet()) {
             Registration registration = entry.getValue();
             String reason = sources.unsupportedReason(registration.interfaces());
@@ -296,6 +343,9 @@ public class ContextualProxyProcessor extends AbstractProcessor {
             proxyByList.put(entry.getKey(), qualifiedName);
             write(qualifiedName, sources.proxy(packageName, simpleName, registration.interfaces()));
         }
+    }
+
+    private void generateProviders(Map<List<String>, String> proxyByList) {
         for (Map.Entry<String, LinkedHashSet<List<String>>> entry : listsByPackage.entrySet()) {
             String packageName = entry.getKey();
             List<ProxySource.ProviderEntry> entries = new ArrayList<>();
@@ -313,11 +363,6 @@ public class ContextualProxyProcessor extends AbstractProcessor {
             write(providerName, ProxySource.provider(packageName, entries));
             generatedProviders.add(providerName);
         }
-        if (!moduleMode && !generatedProviders.isEmpty()) {
-            // A named module uses the provides directive of its descriptor, not a services file.
-            writeServices();
-        }
-        generated = true;
     }
 
     private void write(String qualifiedName, String source) {

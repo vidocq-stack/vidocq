@@ -49,7 +49,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class HuygensThreadFactory implements ManagedThreadFactory {
 
     private final String name;
-    private final ThreadGroup group;
     // The context of the factory creation thread, applied to every task the threads run.
     private final ContextCapture capture;
     private final int priority;
@@ -61,7 +60,6 @@ public final class HuygensThreadFactory implements ManagedThreadFactory {
 
     public HuygensThreadFactory(String name, ContextService context, int priority, boolean virtual) {
         this.name = Objects.requireNonNull(name);
-        this.group = Thread.currentThread().getThreadGroup();
         this.capture = context instanceof HuygensContextService huygens ? huygens.captureContext() : null;
         this.priority = priority;
         this.virtual = virtual;
@@ -78,7 +76,7 @@ public final class HuygensThreadFactory implements ManagedThreadFactory {
             }
             return thread;
         }
-        HuygensThread thread = new HuygensThread(this, group, task, capture, threadName, priority);
+        HuygensThread thread = new HuygensThread(this, task, capture, threadName, priority);
         if (shutdown) {
             // Born shut down: the task never runs, the thread is interrupted when it starts.
             thread.markShutdown();

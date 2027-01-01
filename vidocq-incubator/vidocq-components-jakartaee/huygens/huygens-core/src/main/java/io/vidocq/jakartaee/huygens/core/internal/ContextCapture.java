@@ -145,6 +145,7 @@ public final class ContextCapture {
     }
 
     /** Begins every snapshot; a begin that throws ends the ones already begun. */
+    @SuppressWarnings("java:S1181") // The contexts already begun must be ended even when a begin throws an Error.
     private List<ThreadContextRestorer> begin() {
         List<ThreadContextRestorer> begun = new ArrayList<>(snapshots.size());
         try {

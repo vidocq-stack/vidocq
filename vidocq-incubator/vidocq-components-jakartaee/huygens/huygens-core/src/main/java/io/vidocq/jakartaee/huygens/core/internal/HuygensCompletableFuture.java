@@ -157,7 +157,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
         refuseManagedTask(action);
         ContextCapture capture = capture();
         if (capture == null) {
-            return t -> action.accept(t);
+            return action::accept;
         }
         return t -> capture.run(() -> action.accept(t));
     }
@@ -175,7 +175,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
         refuseManagedTask(fn);
         ContextCapture capture = capture();
         if (capture == null) {
-            return (t, u) -> fn.apply(t, u);
+            return fn::apply;
         }
         return (t, u) -> capture.get(() -> fn.apply(t, u));
     }
@@ -184,7 +184,7 @@ public final class HuygensCompletableFuture<T> extends CompletableFuture<T> {
         refuseManagedTask(action);
         ContextCapture capture = capture();
         if (capture == null) {
-            return (t, u) -> action.accept(t, u);
+            return action::accept;
         }
         return (t, u) -> capture.run(() -> action.accept(t, u));
     }
