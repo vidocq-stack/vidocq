@@ -76,6 +76,36 @@ class ProjectExtensionsTest {
                 new ProjectExtensions.Installed("acme-extension", thirdArtifact, false)), installed);
     }
 
+    /**
+     * BUG-20270101-55: {@code vidocq extension list} printed "(none)" for a created project, which declares
+     * config-ravel: Ravel provides no {@code VidocqExtension}, it ships the descriptor of the catalog.
+     */
+    @Test
+    void anExtensionThatProvidesNoSpiButShipsItsDescriptorIsDetected() throws IOException {
+        Path ravel = jar("ravel.jar", Map.of("META-INF/vidocq/extension.properties",
+                "id = config-ravel\n".getBytes(StandardCharsets.UTF_8)));
+        var ravelArtifact = new ResolvedArtifact("io.vidocq.runtime.extensions.microprofile",
+                "vidocq-runtime-ravel-config-extension", "1.0.0", ravel);
+
+        assertEquals(List.of(new ProjectExtensions.Installed("config-ravel", ravelArtifact, true)),
+                ProjectExtensions.detect(List.of(ravelArtifact), List.of(new ExtensionCoordinate(
+                        "io.vidocq.runtime.extensions.microprofile", "vidocq-runtime-ravel-config-extension"))));
+    }
+
+    /**
+     * An entry an earlier CLI wrote, which left out the extensions without the SPI (BUG-20270101-55), is no entry: the
+     * next run resolves again.
+     */
+    @Test
+    void anEntryWithoutTheCurrentFormatIsNoEntry() {
+        var entry = new ExtensionCache.Entry("h", List.of(), List.of(), List.of(), true);
+        String written = ExtensionCache.write(entry);
+
+        assertEquals(java.util.Optional.of(entry), ExtensionCache.read(written));
+        assertTrue(ExtensionCache.read(written.lines().filter(l -> !l.startsWith("format="))
+                .collect(java.util.stream.Collectors.joining("\n"))).isEmpty());
+    }
+
     @Test
     void cacheAnswersUntilThePomOrASnapshotChanges() throws IOException {
         Path project = Files.createDirectories(dir.resolve("project"));

@@ -36,7 +36,7 @@ import java.util.Optional;
 /**
  * Finds the Vidocq extensions a project actually runs with — the ones it declares and
  * the ones they pull in transitively — by resolving its runtime classpath with Maven
- * and keeping every JAR whose module provides {@code io.vidocq.runtime.spi.VidocqExtension}.
+ * and keeping every JAR that is an extension ({@link ExtensionJars#isExtension}).
  *
  * <p>The CLI's own {@code ServiceLoader} cannot answer this: the CLI ships no extension,
  * and the project's dependencies are not on its module path.</p>
@@ -168,14 +168,14 @@ public final class ProjectExtensions {
     }
 
     /**
-     * Keeps the {@code resolved} artifacts whose JAR provides the extension SPI, in
-     * resolution order. Pure apart from reading the JARs.
+     * Keeps the {@code resolved} artifacts whose JAR is an extension ({@link ExtensionJars#isExtension}: its
+     * descriptor, or the extension SPI), in resolution order. Pure apart from reading the JARs.
      */
     public static List<Installed> detect(List<ResolvedArtifact> resolved,
                                          List<ExtensionCoordinate> declared) {
         List<Installed> result = new ArrayList<>();
         for (ResolvedArtifact artifact : resolved) {
-            if (ExtensionJars.providesExtension(artifact.file())) {
+            if (ExtensionJars.isExtension(artifact.file())) {
                 result.add(new Installed(KnownExtensions.idOf(artifact.coordinate()), artifact,
                         declared.contains(artifact.coordinate())));
             }

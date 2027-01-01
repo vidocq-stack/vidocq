@@ -67,6 +67,12 @@ public final class ExtensionCache {
     private static final String RUNTIME_CORE = "runtimeCore";
     private static final String KEY_FILES = "keyFiles";
     private static final String KEY_FILE = "keyFile";
+    /**
+     * The format of an entry. An entry without it was written by a CLI that counted only the jars providing the
+     * extension SPI, and left out Ravel and Cervantes (BUG-20270101-55): the next run resolves again.
+     */
+    private static final String FORMAT = "format";
+    private static final String CURRENT_FORMAT = "2";
 
     /** A SNAPSHOT fetched from a remote repository resolves to {@code 1.0-20261001.204500-53}. */
     private static final Pattern TIMESTAMPED = Pattern.compile("-\\d{8}\\.\\d{6}-\\d+$");
@@ -158,7 +164,8 @@ public final class ExtensionCache {
     }
 
     public static String write(Entry entry) {
-        StringBuilder out = new StringBuilder("pomHash=").append(entry.pomHash()).append('\n');
+        StringBuilder out = new StringBuilder(FORMAT).append('=').append(CURRENT_FORMAT).append('\n');
+        out.append("pomHash=").append(entry.pomHash()).append('\n');
         for (Fingerprint fp : entry.snapshots()) {
             out.append("snapshot=").append(fp.size()).append('|').append(fp.lastModified())
                     .append('|').append(fp.file()).append('\n');
@@ -180,6 +187,7 @@ public final class ExtensionCache {
     /** Parses {@link #write(Entry)}'s output; empty when it is not a cache entry. */
     public static Optional<Entry> read(String text) {
         String pomHash = null;
+        String format = null;
         List<Fingerprint> snapshots = new ArrayList<>();
         List<ProjectExtensions.Installed> extensions = new ArrayList<>();
         Boolean runtimeCore = null;
@@ -196,6 +204,7 @@ public final class ExtensionCache {
                 }
                 String value = line.substring(eq + 1);
                 switch (line.substring(0, eq)) {
+                    case FORMAT -> format = value;
                     case "pomHash" -> pomHash = value;
                     case "snapshot" -> {
                         String[] f = value.split("\\|", 3);
@@ -220,7 +229,8 @@ public final class ExtensionCache {
             return Optional.empty();
         }
         // Without the runtime, or the count of the jars that describe keys, the text is of an earlier version, or was cut.
-        return pomHash == null || runtimeCore == null || keyFiles != described.size() ? Optional.empty()
+        return !CURRENT_FORMAT.equals(format) || pomHash == null || runtimeCore == null || keyFiles != described.size()
+                ? Optional.empty()
                 : Optional.of(new Entry(pomHash, snapshots, extensions, described, runtimeCore));
     }
 

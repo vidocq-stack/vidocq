@@ -27,12 +27,13 @@ import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.zip.ZipFile;
 
 /**
- * Which jars are Vidocq extensions: those whose module provides {@value #SPI}. The CLI asks it of the jars Maven
- * resolves for it, the Maven plugin of the project's artifacts (Vidocq/vidocq#314).
+ * Which jars are Vidocq extensions: those that ship {@value #DESCRIPTOR}, or whose module provides {@value #SPI}. The
+ * CLI asks it of the jars Maven resolves for it, the Maven plugin of the project's artifacts (Vidocq/vidocq#314).
  */
 public final class ExtensionJars {
 
@@ -50,12 +51,28 @@ public final class ExtensionJars {
      * without a descriptor, or that cannot be read.
      */
     public static boolean implementsConfig(Path jar) {
+        return descriptor(jar).map(d -> KnownExtensions.implementsConfig(d.getProperty("implements", "")))
+                .orElse(false);
+    }
+
+    /**
+     * Whether {@code jar}, a jar or a reactor module's classes, is a Vidocq extension: it ships {@value #DESCRIPTOR},
+     * as every extension of the catalog does, or its module provides {@value #SPI}. Ravel, Cervantes and a few others
+     * provide no {@value #SPI}: the provides clause alone left them out of {@code vidocq extension list}
+     * (BUG-20270101-55).
+     */
+    public static boolean isExtension(Path jar) {
+        return descriptor(jar).isPresent() || providesExtension(jar);
+    }
+
+    /** The {@value #DESCRIPTOR} of {@code jar}: empty without one, or when it cannot be read. */
+    private static Optional<Properties> descriptor(Path jar) {
         Properties descriptor = new Properties();
         try {
             if (Files.isDirectory(jar)) {
                 Path file = jar.resolve(DESCRIPTOR);
                 if (!Files.isRegularFile(file)) {
-                    return false;
+                    return Optional.empty();
                 }
                 try (InputStream in = Files.newInputStream(file)) {
                     descriptor.load(in);
@@ -64,19 +81,19 @@ public final class ExtensionJars {
                 try (ZipFile zip = new ZipFile(jar.toFile())) {
                     var entry = zip.getEntry(DESCRIPTOR);
                     if (entry == null) {
-                        return false;
+                        return Optional.empty();
                     }
                     try (InputStream in = zip.getInputStream(entry)) {
                         descriptor.load(in);
                     }
                 }
             } else {
-                return false;
+                return Optional.empty();
             }
         } catch (IOException | IllegalArgumentException _) {
-            return false;
+            return Optional.empty();
         }
-        return KnownExtensions.implementsConfig(descriptor.getProperty("implements", ""));
+        return Optional.of(descriptor);
     }
 
     /**

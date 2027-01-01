@@ -87,13 +87,16 @@ class ExtensionCacheTest {
 
         assertTrue(ExtensionCache.read(earlier).isEmpty());
         assertTrue(ExtensionCache.read(earlier + "keyFiles=0\n").isEmpty(), "up to 0.5.0: without the runtime");
-        assertTrue(ExtensionCache.read(earlier + "runtimeCore=false\nkeyFiles=0\n").isPresent());
+        assertTrue(ExtensionCache.read(earlier + "runtimeCore=false\nkeyFiles=0\n").isEmpty(),
+                "up to 1.0.0-RC1: without the format, the extensions without the SPI left out (BUG-20270101-55)");
+        assertTrue(ExtensionCache.read("format=2\n" + earlier + "runtimeCore=false\nkeyFiles=0\n").isPresent());
     }
 
     /** Vidocq/vidocq#809: a cache a CLI up to 0.4.0 wrote names the extensions by their former ids. */
     @Test
     void aCachedFormerIdIsReadAsTheNewOne() {
         var entry = ExtensionCache.read("""
+                format=2
                 pomHash=abc
                 extension=knock-health|true|g|a|0.4.0|/m2/knock-0.4.0.jar
                 extension=acme-extension|true|com.acme|acme-extension|1.0|/m2/acme-1.0.jar
@@ -107,12 +110,12 @@ class ExtensionCacheTest {
 
     @Test
     void aCountThatDoesNotMatchTheJarsIsAMiss() {
-        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=2\nkeyFile=/m2/a.jar\n").isEmpty());
-        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=0\nkeyFile=/m2/a.jar\n").isEmpty());
-        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=two\n").isEmpty());
-        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFile=/m2/a.jar\n").isEmpty());
+        assertTrue(ExtensionCache.read("format=2\npomHash=abc\nruntimeCore=true\nkeyFiles=2\nkeyFile=/m2/a.jar\n").isEmpty());
+        assertTrue(ExtensionCache.read("format=2\npomHash=abc\nruntimeCore=true\nkeyFiles=0\nkeyFile=/m2/a.jar\n").isEmpty());
+        assertTrue(ExtensionCache.read("format=2\npomHash=abc\nruntimeCore=true\nkeyFiles=two\n").isEmpty());
+        assertTrue(ExtensionCache.read("format=2\npomHash=abc\nruntimeCore=true\nkeyFile=/m2/a.jar\n").isEmpty());
         assertEquals(Optional.of(new ExtensionCache.Entry("abc", List.of(), List.of(), List.of(Path.of("/m2/a.jar")), true)),
-                ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=1\nkeyFile=/m2/a.jar\n"));
+                ExtensionCache.read("format=2\npomHash=abc\nruntimeCore=true\nkeyFiles=1\nkeyFile=/m2/a.jar\n"));
     }
 
     @Test

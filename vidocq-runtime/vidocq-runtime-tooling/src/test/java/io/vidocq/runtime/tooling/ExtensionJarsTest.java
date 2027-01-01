@@ -99,6 +99,29 @@ class ExtensionJarsTest {
     }
 
     /**
+     * BUG-20270101-55: Ravel, Cervantes and a few other extensions provide no {@value #SPI}, and {@code vidocq extension
+     * list} left them out. An extension describes itself in its descriptor, which every catalog extension ships: a jar
+     * or a classes directory holding it is an extension, whatever its module provides.
+     */
+    @Test
+    void aJarWithTheDescriptorIsAnExtensionEvenWithoutTheSpi() throws IOException {
+        Path ravel = jar("ravel.jar", Map.of(
+                "module-info.class", moduleInfo("x.ravel", "x.ravel.Release", false),
+                DESCRIPTOR, "id = config-ravel\n".getBytes(StandardCharsets.UTF_8)));
+        Path classes = Files.createDirectories(dir.resolve("cervantes/META-INF/vidocq"));
+        Files.writeString(classes.resolve("extension.properties"), "id = jwt-cervantes\n");
+        Path spi = namedModuleJar("ext-named.jar", "com.acme.ext", "com.acme.ext.AcmeExtension", true);
+        Path plain = namedModuleJar("lib-named.jar", "com.acme.lib", "com.acme.lib.Util", false);
+
+        assertFalse(ExtensionJars.providesExtension(ravel));
+        assertTrue(ExtensionJars.isExtension(ravel));
+        assertTrue(ExtensionJars.isExtension(dir.resolve("cervantes")));
+        assertTrue(ExtensionJars.isExtension(spi));
+        assertFalse(ExtensionJars.isExtension(plain));
+        assertFalse(ExtensionJars.isExtension(dir.resolve("missing.jar")));
+    }
+
+    /**
      * The runtime reads its configuration through MicroProfile Config and brings no implementation (#925): an
      * extension whose descriptor says {@code implements = microprofile-config} brings one, a jar or classes directory.
      */

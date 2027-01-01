@@ -31,7 +31,8 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * The Vidocq extensions a project runs with: its resolved artifacts whose module provides the extension SPI, the
+ * The Vidocq extensions a project runs with: its resolved artifacts that are extensions ({@link
+ * ExtensionJars#isExtension}: the descriptor, or the extension SPI), the
  * ones it declares and the ones they pull in — what the CLI finds by running Maven (Vidocq/vidocq#314).
  */
 final class ProjectExtensionArtifacts {
@@ -67,6 +68,6 @@ final class ProjectExtensionArtifacts {
 
     /** Whether the resolved {@code artifact}, a jar or a reactor module's classes, is a Vidocq extension. */
     private static boolean isExtension(Artifact artifact) {
-        return artifact.getFile() != null && ExtensionJars.providesExtension(artifact.getFile().toPath());
+        return artifact.getFile() != null && ExtensionJars.isExtension(artifact.getFile().toPath());
     }
 }
