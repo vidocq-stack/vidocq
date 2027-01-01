@@ -238,6 +238,21 @@ cause hypothesis, and status.
   on. `ChappeServer.dispatch` deregisters and closes the channel for an `Error` as for a `RuntimeException`. The loop
   never stops for an error: a server that cannot accept stays visible by its log and is supervised as before.
 - **Not done**: allocating the TLS buffers only once the first bytes of a ClientHello have arrived.
+## BUG-20270101-111 — Access log: the Javadoc promised that a direct client cannot forge its IP, which is false for a private peer
+
+- **Date**: 2027-01-01
+- **Status**: DOCUMENTED (fix/chappe-access-log-trust); the default stays as documented, see below
+- **Module**: `chappe-api` (`Filter.accessLog`), docs
+- **Symptom**: `Filter.accessLog()` and `accessLog(sink)`, with no CIDR list, trust `X-Forwarded-For`, `X-Real-IP`,
+  `X-Forwarded-User` and `Gap-Auth` from every loopback, any-local, site-local and link-local peer, as the reference
+  page documents. The Javadoc said a client talking to chappe directly cannot forge its IP with those headers, which
+  the code contradicts for a client whose own socket address is private (an intranet, a container network, a NAT or L4
+  balancer that rewrites the source address); `chappe serve` has no setting for the trusted proxies. The fields are
+  used for logging only, and escaped: no line is forged.
+- **Minimal repro**: none needed: the behaviour is the documented one (`AccessLogTrustedProxyTest`), the claim is wrong.
+- **Fix**: the Javadoc and the reference page now say who can choose the logged address and user. The default is not
+  changed: trusting no forwarding header without a CIDR list breaks a documented behaviour and every deployment behind
+  a private-network reverse proxy. A setting for `chappe serve` is left to the maintainer.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

@@ -348,8 +348,12 @@ public interface Filter {
      *       address; with {@link #accessLog(Consumer, Collection)}, only the CIDRs given there.
      *       The client is the rightmost {@code X-Forwarded-For} entry that is not a trusted proxy,
      *       since each proxy appends the address it saw and what stands to its left comes from the
-     *       client. An entry that is not an IP address is never logged. A client talking to chappe
-     *       directly cannot forge its IP with those headers.</li>
+     *       client. An entry that is not an IP address is never logged. A client whose own socket
+     *       address is public cannot forge its IP with those headers; one whose socket address is
+     *       loopback, private or link-local can (an intranet, a container network, a client behind a NAT or
+     *       an L4 balancer that rewrites the source address): with no CIDR list, the forwarding headers
+     *       are trusted from every such peer. Give the list when chappe is reached by clients on such a
+     *       network, and the log is read for more than a hint (BUG-20270101-111).</li>
      *   <li>The user is read from {@code X-Forwarded-User} or {@code Gap-Auth}
      *       (oauth2-proxy), under the same trusted-proxy condition, otherwise {@code "-"}.</li>
      *   <li>The body size is the one declared by {@code Response.body().contentLength()}
