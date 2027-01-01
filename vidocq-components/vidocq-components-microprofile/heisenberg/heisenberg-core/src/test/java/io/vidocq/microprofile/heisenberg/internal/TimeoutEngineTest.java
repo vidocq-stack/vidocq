@@ -103,7 +103,7 @@ class TimeoutEngineTest {
     }
 
     @Test
-    void anAsynchronousInvocationGivesItsPlatformThreadPermitBack() throws Exception {
+    void anAsynchronousInvocationGivesItsPlatformThreadPermitBack() {
         TimeoutConfig config = new TimeoutConfig(5, ChronoUnit.SECONDS);
         int before = TimeoutThreads.PLATFORM_INVOCATIONS.availablePermits();
 

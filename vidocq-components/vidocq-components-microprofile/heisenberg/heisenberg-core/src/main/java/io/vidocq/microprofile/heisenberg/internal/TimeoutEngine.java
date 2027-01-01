@@ -128,7 +128,7 @@ public final class TimeoutEngine {
         Thread caller = Thread.currentThread();
         AtomicInteger state = new AtomicInteger(RUNNING);
         AtomicBoolean interrupted = new AtomicBoolean();
-        ScheduledFuture<?> watch = TimeoutThreads.schedule(() -> {
+        ScheduledFuture<Void> watch = TimeoutThreads.schedule(() -> {
             if (state.compareAndSet(RUNNING, TIMED_OUT)) {
                 caller.interrupt();
                 interrupted.set(true);
@@ -153,7 +153,7 @@ public final class TimeoutEngine {
      * Ends the watch: {@code false} when the invocation ended first; {@code true} when the deadline passed first, once
      * the caller's interruption is cleared. The clock decides when the timer has not run yet.
      */
-    private static boolean timedOut(AtomicInteger state, AtomicBoolean interrupted, ScheduledFuture<?> watch,
+    private static boolean timedOut(AtomicInteger state, AtomicBoolean interrupted, ScheduledFuture<Void> watch,
                                     long deadline) {
         boolean late = System.nanoTime() - deadline >= 0;
         if (state.compareAndSet(RUNNING, DONE)) {

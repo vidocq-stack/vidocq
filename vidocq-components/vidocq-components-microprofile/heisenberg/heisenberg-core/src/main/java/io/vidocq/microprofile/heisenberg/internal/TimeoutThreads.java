@@ -82,8 +82,11 @@ final class TimeoutThreads {
     }
 
     /** Runs {@code deadline}, which must not block, on the timer thread in {@code nanos} nanoseconds. */
-    static ScheduledFuture<?> schedule(Runnable deadline, long nanos) {
-        return TIMER.schedule(deadline, nanos, TimeUnit.NANOSECONDS);
+    static ScheduledFuture<Void> schedule(Runnable deadline, long nanos) {
+        return TIMER.schedule(() -> {
+            deadline.run();
+            return null;
+        }, nanos, TimeUnit.NANOSECONDS);
     }
 
     private static ScheduledThreadPoolExecutor timer() {

@@ -129,7 +129,7 @@ class TimeoutStarvedCarriersTest {
     }
 
     @AfterEach
-    void releaseTheSpinners() throws Exception {
+    void releaseTheSpinners() {
         bean.release.set(true);
         await(() -> bean.returned.get() == bean.issued.get());
         assertEquals(bean.issued.get(), bean.returned.get(), "every method has returned");
