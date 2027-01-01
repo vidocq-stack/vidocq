@@ -24,12 +24,6 @@
             <groupId>io.vidocq.transport.chappe</groupId>
             <artifactId>chappe-http</artifactId>
         </dependency>
-        <!-- The HTTP/2 test fixtures (H2Peer, H2Wire), shared with chappe-http's tests. -->
-        <dependency>
-            <groupId>io.vidocq.transport.chappe</groupId>
-            <artifactId>chappe-test-support</artifactId>
-            <scope>test</scope>
-        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
@@ -37,18 +31,37 @@
         </dependency>
     </dependencies>
 
+    <properties>
+        <build-helper.version>3.6.0</build-helper.version>
+    </properties>
+
     <build>
         <plugins>
-            <!-- The fixtures of chappe-test-support are on the class path of the tests (no module-info.java), and they
-                 drive the HTTP/2 connection of chappe-http, whose packages are exported to Chappe's own modules only
-                 (the transport has no public API, #685): the test run alone opens them to the class path. -->
+            <!-- The HTTP/2 test fixtures (H2Peer, H2Wire) live in chappe-test-support, shared with chappe-http's tests.
+                 The tests here compile their sources as test sources of their own, as chappe-http does, rather than
+                 depend on that project: release.sh leaves a project with maven.deploy.skip out of the release build,
+                 and a released project that depends on it, even at test scope, cannot resolve it (the 1.0.0-RC1 dry
+                 run). In this project's test run, the fixtures belong to io.vidocq.transport.chappe.grpc, which
+                 chappe-http already exports its HTTP/2 packages to. build-helper-maven-plugin is build tooling:
+                 nothing of it ships. -->
             <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <configuration>
-                    <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-exports io.vidocq.transport.chappe.http/io.vidocq.transport.chappe.http=ALL-UNNAMED --add-exports io.vidocq.transport.chappe.http/io.vidocq.transport.chappe.http.h2=ALL-UNNAMED --add-exports io.vidocq.transport.chappe.http/io.vidocq.transport.chappe.http.internal=ALL-UNNAMED</argLine>
-                </configuration>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <version>${build-helper.version}</version>
+                <executions>
+                    <execution>
+                        <id>add-shared-test-fixtures</id>
+                        <phase>generate-test-sources</phase>
+                        <goals>
+                            <goal>add-test-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>${project.basedir}/../chappe-test-support/src/main/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

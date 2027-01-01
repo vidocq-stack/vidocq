@@ -62,9 +62,11 @@
                     <skipPublishing>true</skipPublishing>
                 </configuration>
             </plugin>
-            <!-- A SNAPSHOT, never a release: chappe-grpc depends on it, and a pull request build that rebuilds that
-                 module and not this one resolves it from maven.vidocq.dev. maven.deploy.skip stays true, so
-                 release.sh leaves it out of a release. -->
+            <!-- A SNAPSHOT, never a release: chappe-tests depends on it, and a pull request build that rebuilds
+                 that project and not this one resolves it from maven.vidocq.dev. maven.deploy.skip
+                 stays true, so release.sh leaves it out of a release: a released project never depends on it, and
+                 compiles its sources as test sources instead (chappe-http, chappe-grpc;
+                 .forgejo/scripts/check-unpublished-dependencies.py). -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-deploy-plugin</artifactId>

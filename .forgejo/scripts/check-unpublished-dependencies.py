@@ -7,6 +7,9 @@ without it (vidocq#723: vauban-producer-it-bean-b rebuilt, vauban-producer-it-li
 maven.deploy.skip=true, so that release.sh (Vidocq/ci) leaves it out of a release, and deploys its SNAPSHOT with an
 explicit maven-deploy-plugin <skip>false</skip> (vidocq#724).
 
+Fails too when a project the release publishes depends, at any scope, on a project release.sh leaves out: the release
+builds with -pl !<those projects>, and no release of them exists to resolve.
+
 Reads the POMs as release.sh does: the reactor is the <modules> of the root pom, walked down (modules of a profile are
 not in it); maven.deploy.skip comes from a module's own <properties>, else from its <parent> when that is a reactor
 module. Dependencies inside a <profile> or <dependencyManagement> are not counted.
@@ -94,13 +97,19 @@ def deploy_skip(key, depth=0):
 def main():
     walk(Path("pom.xml"))
     never_deployed = {key for key in order if deploy_skip(key) and not modules[key]["deploys_anyway"]}
+    left_out = {key for key in order if deploy_skip(key)}
     problems = []
+    released = []
     for key in order:
         for dep in modules[key]["deps"]:
             dep_key = dep if dep[0] and not dep[0].startswith("${") else (key[0], dep[1])
-            if dep_key in never_deployed and dep_key != key:
+            if dep_key == key:
+                continue
+            if dep_key in never_deployed:
                 problems.append((dep_key, key))
-    if not problems:
+            elif dep_key in left_out and key not in left_out:
+                released.append((dep_key, key))
+    if not problems and not released:
         print("check-unpublished-dependencies: %d modules, every module another one depends on deploys its SNAPSHOT"
               % len(order))
         return 0
@@ -109,6 +118,14 @@ def main():
               "%s without it cannot resolve it. Keep maven.deploy.skip=true and add maven-deploy-plugin "
               "<skip>false</skip> to %s (vidocq#724)."
               % (modules[dep]["pom"], user[1], dep[1], user[1], dep[1]))
+    for (dep, user) in released:
+        # release.sh builds the release with -pl !<every project with maven.deploy.skip=true>: a released project
+        # that depends on one, at any scope (-DskipTests still resolves the test scope), finds it nowhere, since no
+        # release of it exists (the 1.0.0-RC1 dry run: chappe-grpc on chappe-test-support).
+        print("::error file=%s::%s depends on %s, which release.sh leaves out of a release (maven.deploy.skip=true): "
+              "the release build cannot resolve it, even at test scope. Compile its sources in %s instead "
+              "(build-helper-maven-plugin add-test-source, as chappe-http does), or publish it."
+              % (modules[user]["pom"], user[1], dep[1], user[1]))
     return 1
 
 

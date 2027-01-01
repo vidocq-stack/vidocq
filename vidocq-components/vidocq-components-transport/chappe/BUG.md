@@ -5,6 +5,45 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/release-test-deps-of-published)
+- **Module**: `chappe-grpc` (its pom), `.forgejo/scripts/check-unpublished-dependencies.py`
+- **Symptom**: the dry run of the 1.0.0-RC1 release (Release workflow, run 12348, on `ffee25c8cc`) stopped at the
+  ninth project: `Could not resolve dependencies for project io.vidocq.transport.chappe:chappe-grpc:jar:1.0.0-RC1 —
+  io.vidocq.transport.chappe:chappe-test-support:jar:1.0.0-RC1 (test) … Could not find artifact … in central`.
+- **Minimal repro**: `python3 .forgejo/scripts/check-unpublished-dependencies.py` at `ffee25c8cc` reports
+  `chappe-grpc depends on chappe-test-support, which release.sh leaves out of a release`.
+- **Cause**: `chappe-test-support` (#685, 2026-12-21) keeps `maven.deploy.skip=true`, so release.sh builds the
+  release with `-pl !:chappe-test-support`, and `chappe-grpc`, which is released, depended on it at test scope:
+  `-DskipTests` still resolves the test scope, and no release of the fixtures exists. A SNAPSHOT build hid it, since
+  the fixtures' SNAPSHOT is deployed (vidocq#724). 0.5.0 came before #685.
+- **Fix**: `chappe-grpc` compiles the sources of `chappe-test-support` as test sources of its own
+  (build-helper-maven-plugin `add-test-source`), as `chappe-http` does; in its test run the fixtures belong to
+  `io.vidocq.transport.chappe.grpc`, which `chappe-http` already exports its HTTP/2 packages to, so the
+  `--add-exports … =ALL-UNNAMED` options go. The check of `pr.yml` now also fails on a released project that depends,
+  at any scope, on a project release.sh leaves out (`check-unpublished-dependencies-test.py`). `chappe-grpc`: 77 tests,
+  0 failures.
+
+## BUG-20270101-21 — `RawHttpTest.aResponseThatEndsIsReturnedWhole` failed once with a connection reset
+
+- **Date**: 2027-01-01
+- **Status**: OPEN (not reproduced)
+- **Module**: `chappe-conformance` (the test), possibly `chappe-http`
+- **Symptom**: in a full local build with tests (`mvn clean && ./fastbuild.sh --tests`, parallel `-T 1C`, the
+  maintainer's Mac, 2026-12-31 around 22:55 local time), `RawHttpTest.aResponseThatEndsIsReturnedWhole` failed with
+  `RuntimeException: Failed to read response`, caused by `java.net.SocketException: Connection reset` in
+  `RawHttp.readAll`. The next full build passed.
+- **Minimal repro**: none yet.
+- **Cause hypothesis**: the test's `Peer` accepts, writes its answer and closes without reading the request the client
+  sent; closing a socket with unread input sends a RST, which can reach the client before it read the whole answer.
+  Not proven.
+- **Investigations**:
+  - 2026-12-31: three local probes, none reproduced it: the peer waiting 200 ms before it closes (3/3 green); the
+    client waiting 200 ms before it writes (3/3 green); 4 000 concurrent exchanges, which gave 52 one-second read
+    timeouts under load and no `Connection reset`. No code changed; a second occurrence will be compared with this one.
+
 ## BUG-20261226-92 — disarming the disconnect probe held the connection for up to 100 ms
 
 - **Date**: 2026-12-26
