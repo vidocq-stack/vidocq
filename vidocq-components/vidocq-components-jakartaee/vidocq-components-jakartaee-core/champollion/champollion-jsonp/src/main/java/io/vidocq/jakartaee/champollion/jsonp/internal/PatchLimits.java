@@ -152,8 +152,9 @@ final class PatchLimits {
 
     /**
      * The levels of the containers one {@code apply} has walked, by identity, for {@link PatchLimits#levels}
-     * (BUG-20261210-63). A container stays until an operation replaces it ({@link #changed}) or a sweep no longer finds
-     * it in the document.
+     * (BUG-20261210-63). A container stays until a sweep no longer finds it in the document; a container an operation
+     * changes ({@link #changed}) is replaced by its draft, and keeps its levels as long as it may be held elsewhere
+     * (BUG-20270101-205).
      * An operation that removes or replaces a container, or the whole document, drops it without rebuilding it: kept,
      * each version of a wide object moved, then dropped, stayed in memory until {@code apply} returned.
      *
@@ -380,11 +381,18 @@ final class PatchLimits {
             return state == NOT_RAISED ? entry(count, 1) : entry(count, deepestIn(state) + 1);
         }
 
-        /** Forgets {@code old} when {@code draft} replaced it, and keeps what is told of the draft, if anything. */
+        /**
+         * Keeps what is told of {@code draft}, if anything. The levels of {@code old}, which {@code draft} replaced at
+         * one place, stay until a sweep finds the document no longer holds it: the instance is immutable, and a
+         * {@code copy} may hold it at another place, where a later change would otherwise find it unknown and forget
+         * the levels of its parents, so that a wide array that holds it is walked again at each round
+         * (BUG-20270101-205). What stays is weighed in {@link #walked}, so that the sweep comes before the cache holds
+         * more than the document and what was walked since the last sweep.
+         */
         // Identity on purpose: a draft that is not the container it copies replaced it.
         @SuppressWarnings("ReferenceEquality")
         private void keep(JsonValue old, JsonValue draft, Told told) {
-            if (draft != old) forget(old);
+            if (draft != old && levels.containsKey(old)) walked += 1L + children(old).size();
             if (told.entry() < 0) {
                 forget(draft);
                 return;

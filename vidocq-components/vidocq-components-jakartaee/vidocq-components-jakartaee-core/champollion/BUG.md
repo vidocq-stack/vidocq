@@ -6,6 +6,24 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20270101-205 — JSON Patch: the nesting-level cache forgets a value a `copy` holds at two places, so apply costs rounds x width
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-patch-levels-cache)
+- **Severity**: low (availability: JSON Patch apply cost as rounds times width, for a patch a client sends)
+- **Module**: `champollion-jsonp` (`PatchLimits.KnownLevels`).
+- **Symptom**: on an array `/b` of 5,000 items, 100 rounds of `add /t [0]`, `copy /t -> /b/0`, `move /b -> /c/b`,
+  `move /c/b -> /b`, `replace /t/0`, `replace /b/0/0` walked the array at each round: 500,000 values visited, where
+  one walk (5,000) is enough. The cost grows with the rounds times the width, and nothing bounded the rounds.
+- **Minimal repro**: `PatchSharedValueCostTest`, red before the fix.
+- **Cause**: `KnownLevels.keep` forgot an immutable container as soon as a draft replaced it at one place. A `copy`
+  inserts the same instance at another place: a later change through that place found it unknown, so `changed`
+  forgot the levels of every ancestor, the wide array among them, and the next `move` one level down walked it again.
+- **Fix**: the levels of the replaced container stay in the cache; a sweep drops what the document no longer holds.
+  What stays is weighed in the count that triggers a sweep, so the cache still holds no more than the document and
+  what was walked since the last sweep. `PatchNestingLimitTest.theContainersRebuiltUnderAMovedParentAreForgotten`
+  now bounds the versions kept between two sweeps, where it counted none.
+
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 
 - **Date**: 2026-12-28

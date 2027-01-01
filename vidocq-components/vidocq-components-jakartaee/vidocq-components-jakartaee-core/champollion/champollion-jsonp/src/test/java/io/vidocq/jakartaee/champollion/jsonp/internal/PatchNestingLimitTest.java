@@ -260,8 +260,11 @@ class PatchNestingLimitTest {
         var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500);
         JsonObject result = new ChampollionJsonPatch(ops.build()).apply(doc, limits);
         assertEquals(Json.createValue(1), result.getValue("/p/w/k0"));
-        // The members of w, the same empty object, one entry; the last w and p.
-        assertTrue(limits.remembered() <= 3, limits.remembered() + " containers remembered");
+        // The members of w, the same empty object, one entry; the last w and p; and the versions replaced since the
+        // last sweep, which stay until then (BUG-20270101-205): the sweep comes when they weigh the floor, so they are
+        // a few dozens at most, not the 600 of the rounds.
+        long versionsBetweenSweeps = 2 * (PatchLimits.KnownLevels.SWEEP_FLOOR / 1_000 + 2);
+        assertTrue(limits.remembered() <= 3 + versionsBetweenSweeps, limits.remembered() + " containers remembered");
     }
 
     /** The rounds of the tests of containers an operation drops: without a sweep, the cache kept one per round. */
