@@ -19,9 +19,10 @@ on:
   push:
     branches: [main]
 
-# No group: runs of several pushes go side by side, and none is cancelled (without a group, Forgejo would cancel the
-# run of an earlier push by default). The deploy, in snapshot-deploy.yml, is serialized.
+# A group of its own per commit: runs of several pushes go side by side, and none is cancelled (with no concurrency
+# block, Forgejo would cancel the run of an earlier push by default). The deploy, in snapshot-deploy.yml, is serialized.
 concurrency:
+  group: ci-${{ github.repository }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
