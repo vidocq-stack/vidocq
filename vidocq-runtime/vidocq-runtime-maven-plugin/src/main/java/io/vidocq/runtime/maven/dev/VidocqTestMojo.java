@@ -26,6 +26,7 @@ import io.vidocq.runtime.devservices.host.DevServicesFlag;
 import io.vidocq.runtime.devservices.host.DevServicesSession;
 import io.vidocq.runtime.maven.dev.TestResults.Trigger;
 import io.vidocq.runtime.maven.PomProject;
+import io.vidocq.runtime.maven.ShutdownHooks;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -172,11 +173,7 @@ public class VidocqTestMojo extends AbstractMojo {
             throw new MojoExecutionException("Continuous testing initialisation failed", e);
         } finally {
             shutdown(testing, session);
-            try {
-                Runtime.getRuntime().removeShutdownHook(hook);
-            } catch (IllegalStateException _) {
-                // shutdown already in progress
-            }
+            ShutdownHooks.removeOrAwaitExit(hook); // BUG-20270101-57
         }
     }
 
@@ -251,11 +248,7 @@ public class VidocqTestMojo extends AbstractMojo {
             throw new MojoExecutionException("Vidocq test failed: " + e.getCause(), e);
         } finally {
             shutdown(testing, session);
-            try {
-                Runtime.getRuntime().removeShutdownHook(hook);
-            } catch (IllegalStateException _) {
-                // shutdown already in progress
-            }
+            ShutdownHooks.removeOrAwaitExit(hook); // BUG-20270101-57
         }
     }
 

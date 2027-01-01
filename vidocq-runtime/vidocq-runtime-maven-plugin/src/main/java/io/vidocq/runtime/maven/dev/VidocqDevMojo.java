@@ -35,6 +35,7 @@ import io.vidocq.runtime.maven.JdwpAgent;
 import io.vidocq.runtime.maven.VidocqRunMojo;
 import io.vidocq.runtime.maven.dev.TestResults.Trigger;
 import io.vidocq.runtime.maven.PomProject;
+import io.vidocq.runtime.maven.ShutdownHooks;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.execution.MavenSession;
@@ -966,12 +967,8 @@ public class VidocqDevMojo extends AbstractMojo {
         }
         // Stop the dev-mode containers (idempotent — the hook may already have run on Ctrl+C).
         closeDevServices(devs);
-        // Avoid IllegalStateException if the JVM is mid-shutdown.
-        try {
-            Runtime.getRuntime().removeShutdownHook(hook);
-        } catch (IllegalStateException _) {
-            // shutdown already in progress
-        }
+        // On Ctrl+C the JVM is shutting down: wait for it to end rather than let Maven go on (BUG-20270101-57).
+        ShutdownHooks.removeOrAwaitExit(hook);
     }
 
     /** What every child JVM of this session is started with. */

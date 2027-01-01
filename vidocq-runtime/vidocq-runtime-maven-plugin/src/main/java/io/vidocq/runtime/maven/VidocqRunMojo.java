@@ -424,11 +424,8 @@ public class VidocqRunMojo extends AbstractMojo {
             return; // NOSONAR java:S3626 - not redundant: exitCode is unassigned on this path
         } finally {
             running.set(null);
-            try {
-                Runtime.getRuntime().removeShutdownHook(hook);
-            } catch (IllegalStateException _) {
-                // The hook is running: it stops the child itself.
-            }
+            // The hook is running on Ctrl+C: it stops the child, and the JVM ends after it (BUG-20270101-57).
+            ShutdownHooks.removeOrAwaitExit(hook);
         }
 
         if (exitCode != 0 && !stopped.get()) {
