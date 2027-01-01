@@ -87,21 +87,32 @@ public final class ChampollionJsonMergePatch implements JsonMergePatch {
      * RFC 7396 §1 note: if source/target are not both objects, the patch is target.
      */
     public static JsonMergePatch diff(JsonValue source, JsonValue target) {
-        return new ChampollionJsonMergePatch(diffValue(source, target));
+        if (source instanceof JsonObject src && target instanceof JsonObject tgt) {
+            JsonObject patch = diffObjects(src, tgt);
+            return new ChampollionJsonMergePatch(patch == null ? ChampollionJsonObject.of(Map.of()) : patch);
+        }
+        return new ChampollionJsonMergePatch(target);
     }
 
+    /**
+     * What turns {@code source} into {@code target}, or {@code null} when they are equal: a member is compared while
+     * it is walked, so that each value is compared once, not once more at each level above it.
+     */
     private static JsonValue diffValue(JsonValue source, JsonValue target) {
-        if (!(source instanceof JsonObject src) || !(target instanceof JsonObject tgt)) {
-            return target;
-        }
+        if (source instanceof JsonObject src && target instanceof JsonObject tgt) return diffObjects(src, tgt);
+        return ChampollionJsonPatch.equalsByValue(source, target) ? null : target;
+    }
+
+    private static JsonObject diffObjects(JsonObject src, JsonObject tgt) {
         var patch = new LinkedHashMap<String, JsonValue>();
         // Members in target: add or modify
         for (var e : tgt.entrySet()) {
             JsonValue srcVal = src.get(e.getKey());
             if (srcVal == null) {
                 patch.put(e.getKey(), e.getValue());
-            } else if (!ChampollionJsonPatch.equalsByValue(srcVal, e.getValue())) {
-                patch.put(e.getKey(), diffValue(srcVal, e.getValue()));
+            } else {
+                JsonValue difference = diffValue(srcVal, e.getValue());
+                if (difference != null) patch.put(e.getKey(), difference);
             }
         }
         // Members only in source: null to delete
@@ -110,6 +121,6 @@ public final class ChampollionJsonMergePatch implements JsonMergePatch {
                 patch.put(name, JsonValue.NULL);
             }
         }
-        return ChampollionJsonObject.of(patch);
+        return patch.isEmpty() ? null : ChampollionJsonObject.of(patch);
     }
 }

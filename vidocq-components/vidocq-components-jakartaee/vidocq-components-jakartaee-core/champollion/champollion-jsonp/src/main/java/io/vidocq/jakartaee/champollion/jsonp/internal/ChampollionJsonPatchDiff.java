@@ -64,44 +64,84 @@ final class ChampollionJsonPatchDiff {
      */
     static JsonPatch diff(JsonStructure source, JsonStructure target, PointerPath.Copied copied) {
         var ops = new ChampollionJsonArrayBuilder();
-        diffValue(PointerPath.root(copied), source, target, ops);
+        diffValue(Location.root(PointerPath.root(copied)), source, target, ops);
         return new ChampollionJsonPatch(ops.build());
     }
 
-    private static void diffValue(PointerPath pointer, JsonValue source, JsonValue target,
+    /**
+     * Emits what turns {@code source} into {@code target} at {@code pointer}. A pair of objects or of arrays is
+     * compared while it is walked, and nothing is emitted for what is equal: each value is compared once, not once
+     * more at each level above it. Other values are compared here, by value.
+     */
+    private static void diffValue(Location pointer, JsonValue source, JsonValue target,
                                   ChampollionJsonArrayBuilder ops) {
-        if (ChampollionJsonPatch.equalsByValue(source, target)) return;
-
         switch (new Pair(source, target)) {
             case Pair(JsonObject so, JsonObject to) -> diffObject(pointer, so, to, ops);
             case Pair(JsonArray sa, JsonArray ta) -> diffArray(pointer, sa, ta, ops);
             // Different type or different scalar → replace
-            default -> ops.add(replaceOp(pointer, target));
+            default -> {
+                if (!ChampollionJsonPatch.equalsByValue(source, target)) ops.add(replaceOp(pointer.path(), target));
+            }
+        }
+    }
+
+    /**
+     * Where a value sits: the location of its parent and its token, written as a pointer only when an operation names
+     * it, so that values that are equal cost no pointer at all.
+     */
+    private static final class Location {
+        private final Location parent;
+        private final String key;
+        private PointerPath resolved;
+
+        private Location(Location parent, String key) {
+            this.parent = parent;
+            this.key = key;
+        }
+
+        static Location root(PointerPath root) {
+            Location location = new Location(null, null);
+            location.resolved = root;
+            return location;
+        }
+
+        Location child(String token) {
+            return new Location(this, token);
+        }
+
+        PointerPath path() {
+            if (resolved == null) resolved = parent.path().child(escape(key));
+            return resolved;
+        }
+
+        /** Escape RFC 6901 inverse : {@code ~} → {@code ~0}, {@code /} → {@code ~1}. */
+        private static String escape(String s) {
+            return s.replace("~", "~0").replace("/", "~1");
         }
     }
 
     /** The two values compared at one pointer, deconstructed by structure type. */
     private record Pair(JsonValue source, JsonValue target) {}
 
-    private static void diffObject(PointerPath pointer, JsonObject source, JsonObject target,
+    private static void diffObject(Location pointer, JsonObject source, JsonObject target,
                                    ChampollionJsonArrayBuilder ops) {
         var keys = new LinkedHashSet<String>(source.keySet());
         keys.addAll(target.keySet());
         for (String k : keys) {
-            PointerPath childPointer = pointer.child(escape(k));
+            Location childPointer = pointer.child(k);
             boolean inS = source.containsKey(k);
             boolean inT = target.containsKey(k);
             if (inS && !inT) {
-                ops.add(removeOp(childPointer));
+                ops.add(removeOp(childPointer.path()));
             } else if (!inS && inT) {
-                ops.add(addOp(childPointer, target.get(k)));
+                ops.add(addOp(childPointer.path(), target.get(k)));
             } else {
                 diffValue(childPointer, source.get(k), target.get(k), ops);
             }
         }
     }
 
-    private static void diffArray(PointerPath pointer, JsonArray source, JsonArray target,
+    private static void diffArray(Location pointer, JsonArray source, JsonArray target,
                                   ChampollionJsonArrayBuilder ops) {
         // Simple approach: different sizes → emit a sequence of remove operations
         // (from the end) then add. Otherwise recurse position by position.
@@ -113,11 +153,11 @@ final class ChampollionJsonPatchDiff {
         }
         // Remove extra elements in source (from the end for stable indices).
         for (int i = sn - 1; i >= tn; i--) {
-            ops.add(removeOp(pointer.child(Integer.toString(i))));
+            ops.add(removeOp(pointer.child(Integer.toString(i)).path()));
         }
         // Add extra elements in target.
         for (int i = sn; i < tn; i++) {
-            ops.add(addOp(pointer.child(Integer.toString(i)), target.get(i)));
+            ops.add(addOp(pointer.child(Integer.toString(i)).path(), target.get(i)));
         }
     }
 
@@ -142,10 +182,5 @@ final class ChampollionJsonPatchDiff {
                 .add("path", path)
                 .add("value", value)
                 .build();
-    }
-
-    /** Escape RFC 6901 inverse : {@code ~} → {@code ~0}, {@code /} → {@code ~1}. */
-    private static String escape(String s) {
-        return s.replace("~", "~0").replace("/", "~1");
     }
 }

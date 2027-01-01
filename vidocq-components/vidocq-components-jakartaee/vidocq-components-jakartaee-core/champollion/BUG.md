@@ -140,6 +140,21 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   after the declared ones, and replays the `START_OBJECT` the discriminators came after, as for a declared codec.
   A deserializer reads the value as a stream of events from there (`next()`), as it does for a declared codec: the
   discriminator was already consumed, so `getObject()` is not available to it.
+## BUG-20270101-204 — JSON-P: `createDiff` and `createMergeDiff` compare each subtree again at every nesting level
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-diff-single-pass)
+- **Severity**: low (availability: CPU as depth times size, for two documents a party controls)
+- **Module**: `champollion-jsonp` (`ChampollionJsonPatchDiff`, `ChampollionJsonMergePatch`).
+- **Symptom**: two documents that are a chain of 300 nested objects over an array of 2,000 items, differing in its last
+  item, cost 600,000 item comparisons instead of 2,000: the whole remaining subtree was compared at each level before
+  the diff went one level down.
+- **Minimal repro**: `DiffSinglePassTest` (patch diff and merge diff), red before the fix.
+- **Cause**: `diffValue` called `equalsByValue` on each pair, then recursed into the same pair, where each member was
+  compared in full again.
+- **Fix**: a pair of objects or of arrays is compared while it is diffed, and emits nothing where it is equal;
+  `equalsByValue` only compares the values that are not containers. `ChampollionJsonMergePatch.diffValue` returns
+  `null` for no difference. The patches produced are the same.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 
