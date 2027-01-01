@@ -7533,3 +7533,16 @@ where this whole bug class is invisible.
 - **Fix**: the tests read the extension projects through `ReactorExtensions`: a folder its group's pom lists and that
   has a pom of its own (`ReactorExtensionsTest`). With the leftover folder in place, the tooling's 736 tests pass.
   The monorepo README says to delete such a folder by hand.
+
+## BUG-20270101-60 — The development Security page still lists 0.4.x as supported
+
+- **Date**: 2027-01-01
+- **Status**: FIXED on `fix/1537-runtime-support-table`
+- **Severity**: low, affects readers choosing a release line for maintenance.
+- **Issue**: #1537
+- **Project**: Vidocq Runtime documentation
+- **Symptom**: Antora `dev` lists 0.4.x as supported instead of 0.5.x.
+- **Minimal reproduction**: at `c0fc5a1b7e`, compare the runtime `SECURITY.md` and `docs/en/modules/ROOT/pages/security.adoc` support tables.
+- **Cause**: `check-doc-versions.sh` checked artifact versions but not the two copies of the support table.
+- **Investigations**: 2027-01-01: confirmed the drift in the rendered page and reproduced it with the new check.
+- **Fix**: aligned the development page with the policy and compared both tables in the existing documentation gate.

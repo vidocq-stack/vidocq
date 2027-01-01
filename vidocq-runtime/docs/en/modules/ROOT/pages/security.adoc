@@ -2,7 +2,7 @@
 :description: Supported versions, how to report a vulnerability privately, response times and the vulnerability process of Vidocq Runtime.
 
 [.lead]
-How to report a vulnerability in Vidocq Runtime, what to expect in return, and how a fix reaches a release. The same policy, in the same words, is in `vidocq-runtime/SECURITY.md` of the repository.
+How to report a vulnerability in Vidocq Runtime, what to expect in return, and how a fix reaches a release. The reference policy is `vidocq-runtime/SECURITY.md` in the repository.
 
 == Supported versions
 
@@ -13,10 +13,10 @@ How to report a vulnerability in Vidocq Runtime, what to expect in return, and h
 | `main` (development, `-SNAPSHOT`)
 | Fixes land here first
 
-| `0.4.x`
+| `0.5.x` (0.5.0 released on 2026-12-01)
 | Yes
 
-| `0.3.x` and older
+| `0.4.x` and older
 | No
 |===
 

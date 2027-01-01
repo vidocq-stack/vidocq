@@ -68,4 +68,38 @@ while IFS= read -r -d '' pom; do
   fi
 done < <(find vidocq-runtime-examples -maxdepth 2 -name pom.xml -print0)
 
+# 5. SECURITY.md decides which lines receive fixes, not the version being built.
+# Markdown ends each row with a pipe. AsciiDoc starts each cell with one, even
+# when the text of the cell continues on the next line.
+python3 - <<'PY'
+from pathlib import Path
+import re, sys
+
+def support_table(path, marker):
+    text = Path(path).read_text(encoding="utf-8")
+    _, heading, rest = text.partition(f"\n{marker} Supported versions\n")
+    if not heading:
+        sys.exit(f"check-doc-versions: missing Supported versions section in {path}")
+    section = rest.partition(f"\n{marker} ")[0]
+    if marker == "==":
+        parts = section.split("|===")
+        if len(parts) != 3:
+            sys.exit(f"check-doc-versions: expected one Supported versions table in {path}")
+        table = parts[1]
+    else:
+        table = "\n".join(line.rstrip().removesuffix("|") for line in section.splitlines()
+                          if line.startswith("|") and not re.fullmatch(r"\|[-:| ]+", line))
+    cells = [" ".join(cell.split()) for cell in table.split("|")[1:]]
+    if len(cells) < 4 or len(cells) % 2 or not all(cells):
+        sys.exit(f"check-doc-versions: missing or malformed Supported versions table in {path}")
+    return list(zip(cells[::2], cells[1::2]))
+
+page = "docs/en/modules/ROOT/pages/security.adoc"
+policy = support_table("SECURITY.md", "##")
+published = support_table(page, "==")
+if published != policy:
+    sys.exit(f"check-doc-versions: {page}: Supported versions must match SECURITY.md\n"
+             f"  expected: {policy}\n  found:    {published}")
+PY
+
 echo "check-doc-versions: OK (project-version=$POM_VERSION, release-version=$RELEASE_VERSION)"
