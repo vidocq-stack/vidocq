@@ -55,6 +55,10 @@ Configuration keys keep `io.vidocq.<brick>.*` and `vidocq.*`. The names of 0.5 a
   change; there are no companion branches any more.
 - **A change under `vauban/` goes in its own pull request, with its own test in `vauban/`** reproducing the problem
   without the project that found it. It must pass the CDI TCK and every stable dependent.
+- **Exception: a brick in `vidocq-incubator/` may be one mega pull request.** Its increments stay on one branch and
+  one `[WIP]` pull request, including the changes under `vauban/` it needs, as long as that pull request is not
+  merged. Each `vauban/` change keeps its own commits and its own test in `vauban/`, and the CDI TCK and every stable
+  dependent must pass before the merge.
 - **Maturity levels**: an unusable component lives on `main` in `vidocq-incubator/`, never on a long-lived branch; a usable
   but incomplete or uncertified one in `vidocq-preview/`. A move to the next level is one commit: move the folder to the
   same group path, update the grouping POMs, `components.json` and the BOM.
