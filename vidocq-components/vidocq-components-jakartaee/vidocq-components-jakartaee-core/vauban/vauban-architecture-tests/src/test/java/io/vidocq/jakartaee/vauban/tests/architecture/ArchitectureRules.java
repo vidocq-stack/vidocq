@@ -233,8 +233,9 @@ final class ArchitectureRules {
      */
     static final Map<String, String> THREAD_LOCAL_HOLDERS = Map.of(
             "io.vidocq.jakartaee.vauban.core.context.RequestContext",
-            "imperative activation (activate/deactivate), the built-in way outside a ScopedValue scope; a"
-                    + " ScopedValue carries the request inside Cassini and Foy",
+            "imperative activation (activate/deactivate) and the capture/bind frames, the built-in ways outside"
+                    + " a ScopedValue scope; a ScopedValue carries the request inside Cassini and Foy, and a"
+                    + " StructuredTaskScope subtask does not inherit a binding frame",
             "io.vidocq.jakartaee.vauban.webcontexts.SessionContext",
             "the session bound to the current thread: a web container binds and unbinds it from separate"
                     + " request-listener callbacks, which a scoped value cannot span",

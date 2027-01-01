@@ -71,6 +71,45 @@ public final class RequestContext implements AlterableContext {
     @SuppressWarnings("ThreadLocalUsage") // one per container: each container keeps its own activations
     private final ThreadLocal<RequestContextState> threadState = new ThreadLocal<>();
 
+    /** The binding frame of the current thread, installed by {@link #bind}. A {@code StructuredTaskScope}
+     * subtask does not inherit it: subtasks inherit scoped values, not thread-locals. */
+    @SuppressWarnings("ThreadLocalUsage") // one frame per thread: a binding is closed on its binding thread
+    private final ThreadLocal<Frame> currentFrame = new ThreadLocal<>();
+
+    /** A request captured on one thread, to be bound on another with {@link #bind}. Opaque: only {@link #capture}
+     * creates one. */
+    public static final class Captured {
+        /** The capture of an inactive context: binding it leaves the context inactive. */
+        public static final Captured NONE = new Captured(null);
+
+        final RequestContextState state;
+
+        private Captured(RequestContextState state) {
+            this.state = state;
+        }
+    }
+
+    /** A binding installed by {@link #bind}; closed on the thread that installed it. */
+    public interface Binding extends AutoCloseable {
+        @Override
+        void close();
+    }
+
+    /** A binding frame: the bound state wins while the {@link ScopedValue} state is the one visible when the
+     * frame was installed, so a {@link #runInScope} opened inside takes over. */
+    private static final class Frame {
+        final Frame previous;
+        final RequestContextState scopeState; // the ScopedValue state visible at install, null if none
+        RequestContextState boundState; // the captured state, or a state owned by the frame
+        boolean owned; // true when {@link #activate} made the state inside the frame
+
+        Frame(Frame previous, RequestContextState scopeState, RequestContextState boundState) {
+            this.previous = previous;
+            this.scopeState = scopeState;
+            this.boundState = boundState;
+        }
+    }
+
     /** Fires a context event with the given qualifier; set by the container, {@code null} until then. */
     private volatile Consumer<Annotation> lifecycleEvents;
 
@@ -87,9 +126,14 @@ public final class RequestContext implements AlterableContext {
         }
     }
 
-    /** The current state, or {@code null} when neither a scope nor this thread activated the context. */
+    /** The current state, or {@code null} when neither a scope, a binding nor this thread activated the context. */
     private RequestContextState currentState() {
-        return STATE.isBound() ? STATE.get() : threadState.get();
+        var scopeState = STATE.isBound() ? STATE.get() : null;
+        var frame = currentFrame.get();
+        if (frame != null && frame.scopeState == scopeState) {
+            return frame.boundState;
+        }
+        return scopeState != null ? scopeState : threadState.get();
     }
 
     private RequestContextState activeState() {
@@ -111,6 +155,9 @@ public final class RequestContext implements AlterableContext {
         var state = activeState();
         state.lock.lock();
         try {
+            if (!state.active) {
+                throw new ContextNotActiveException("RequestScope is not active");
+            }
             var ci = state.instances.get(contextual);
             if (ci != null) {
                 return (T) ci.instance();
@@ -132,6 +179,9 @@ public final class RequestContext implements AlterableContext {
         var state = activeState();
         state.lock.lock();
         try {
+            if (!state.active) {
+                throw new ContextNotActiveException("RequestScope is not active");
+            }
             var ci = state.instances.get(contextual);
             return ci != null ? (T) ci.instance() : null;
         } finally {
@@ -143,6 +193,64 @@ public final class RequestContext implements AlterableContext {
     public boolean isActive() {
         var state = currentState();
         return state != null && state.active;
+    }
+
+    /**
+     * Captures the current request, to be bound on another thread with {@link #bind}. The capture is the same
+     * state object, not a copy: bindings share its instances under its lock, and closing a binding never destroys
+     * them. A captured request that has ended stays ended: bean access throws {@link ContextNotActiveException}.
+     *
+     * @return the captured request, or {@link Captured#NONE} when the context is not active
+     */
+    public Captured capture() {
+        var state = currentState();
+        if (state == null || !state.active) {
+            return Captured.NONE;
+        }
+        return new Captured(state);
+    }
+
+    /**
+     * Binds a captured request to the current thread. The binding wins over the scope-bound request while the
+     * {@link ScopedValue} state is the one visible when it was installed; a {@link #runInScope} opened inside
+     * takes over. A {@code StructuredTaskScope} subtask forked inside a binding does not inherit it: the frame
+     * is a {@code ThreadLocal}, and subtasks inherit scoped values, not thread-locals.
+     *
+     * <p>Several threads may bind one captured request at the same time. {@code close()} a second time, on
+     * another thread than the one that bound it, or when another binding is still open inside it, throws
+     * {@link IllegalStateException} and changes nothing. {@code close()} restores the previous binding frame;
+     * it destroys a state that {@link #activate} made inside the frame, never a captured one.
+     */
+    public Binding bind(Captured captured) {
+        var scopeState = STATE.isBound() ? STATE.get() : null;
+        var frame = new Frame(currentFrame.get(), scopeState, captured.state);
+        currentFrame.set(frame);
+        var bindThread = Thread.currentThread();
+        return new Binding() {
+            private boolean closed = false;
+
+            @Override
+            public void close() {
+                if (closed) {
+                    throw new IllegalStateException("The binding is already closed");
+                }
+                if (Thread.currentThread() != bindThread) {
+                    throw new IllegalStateException("The binding is closed on another thread than the one that bound it");
+                }
+                if (currentFrame.get() != frame) {
+                    throw new IllegalStateException("The binding is not the innermost one");
+                }
+                closed = true;
+                if (frame.owned && frame.boundState != null) {
+                    endState(frame.boundState);
+                }
+                if (frame.previous != null) {
+                    currentFrame.set(frame.previous);
+                } else {
+                    currentFrame.remove();
+                }
+            }
+        };
     }
 
     @Override
@@ -168,11 +276,23 @@ public final class RequestContext implements AlterableContext {
         }
     }
 
-    /** Activates the context for the current scope, or else for the current thread. */
+    /** Activates the context for the current scope, a binding frame, or else for the current thread. */
     public void activate() {
+        var scopeState = STATE.isBound() ? STATE.get() : null;
+        var frame = currentFrame.get();
         RequestContextState state;
-        if (STATE.isBound()) {
-            state = STATE.get();
+        if (frame != null && frame.scopeState == scopeState) {
+            // Inside a frame that wins
+            if (frame.boundState == null || !frame.boundState.active) {
+                state = new RequestContextState();
+                frame.boundState = state;
+                frame.owned = true;
+            } else {
+                // An active captured state: shared, never cleared or re-initialized here
+                return;
+            }
+        } else if (scopeState != null) {
+            state = scopeState;
         } else {
             state = threadState.get();
             if (state == null) {
@@ -225,12 +345,29 @@ public final class RequestContext implements AlterableContext {
      * created while the request ends, and destroyed with it too (CDI 4.1 §6.3, Vidocq/vidocq#919). Two
      * beans that create each other in their {@code @PreDestroy} would never let the request end: after
      * {@value #DESTRUCTION_ROUNDS} rounds, what is left is discarded with a warning.
+     *
+     * <p>On a captured state bound by a frame, does nothing: the instances belong to the capture, not to
+     * this thread.</p>
      */
     public void deactivate() {
+        var scopeState = STATE.isBound() ? STATE.get() : null;
+        var frame = currentFrame.get();
+        boolean frameWins = frame != null && frame.scopeState == scopeState;
+        if (frameWins && frame.boundState != null && !frame.owned) {
+            return; // deactivate() on a captured state does nothing
+        }
         var state = currentState();
         if (state == null) {
             return;
         }
+        endState(state);
+        if (!frameWins && !STATE.isBound()) {
+            threadState.remove();
+        }
+    }
+
+    /** Ends a request: fires the events, destroys the instances, marks the state inactive. */
+    private void endState(RequestContextState state) {
         try {
             if (state.active) {
                 fire(BeforeDestroyed.Literal.REQUEST);
@@ -244,9 +381,6 @@ public final class RequestContext implements AlterableContext {
                 state.active = false;
             } finally {
                 state.lock.unlock();
-            }
-            if (!STATE.isBound()) {
-                threadState.remove();
             }
             if (wasActive) {
                 fire(Destroyed.Literal.REQUEST);
