@@ -216,6 +216,31 @@ class AcceptLoopTest {
         assertEquals("cannot dispatch", warning.getFirst().thrown().getMessage());
     }
 
+    /** An Error no longer ends the loop: the socket is closed, the error logged, a pause taken, and the next one accepted. */
+    @Test
+    void aDispatcherThatThrowsAnErrorDropsTheSocketAndTheLoopGoesOnAfterAPause() {
+        var refused = new ScriptedSocket(null);
+        var next = new ScriptedSocket(null);
+        var listener = new ScriptedListener(refused, next);
+        AcceptLoop.Dispatcher failingOnce = (accepted, ended) -> {
+            if (accepted.equals(refused)) {
+                throw new OutOfMemoryError("heap is full");
+            }
+            return dispatch(accepted, ended);
+        };
+
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, failingOnce, this::pause, clock::get, log).run();
+
+        assertFalse(refused.isOpen(), "the socket that could not be dispatched must be closed");
+        assertEquals(List.of(next), dispatched, "the loop goes on after an error of the dispatcher");
+        assertEquals(List.of(AcceptLoop.FIRST_PAUSE_MILLIS), pauses, "as for a failed accept(): one pause");
+        var warning = log.entries.stream()
+                .filter(e -> e.level() == System.Logger.Level.WARNING)
+                .toList();
+        assertEquals(1, warning.size());
+        assertEquals("heap is full", warning.getFirst().thrown().getMessage());
+    }
+
     @Test
     void anUncheckedFailureOfAcceptIsAFailedAccept() {
         var socket = new ScriptedSocket(null);

@@ -74,7 +74,10 @@ import io.vidocq.transport.chappe.api.ServerConfig;
  *
  * <h2>A connection that cannot be dispatched</h2>
  * An unchecked exception of the {@link Dispatcher} closes the connection, is logged at {@code WARNING}, and the loop
- * accepts the next one: the server must not keep running with no thread accepting. An {@link Error} still ends the loop.
+ * accepts the next one: the server must not keep running with no thread accepting. An {@link Error} (an {@link
+ * OutOfMemoryError} while the heap is full, say) closes the connection being accepted and is handled as a failed {@code
+ * accept()}: logged at {@code WARNING}, a pause, and the loop goes on, so that the listener is never left with nothing
+ * accepting what its backlog completes (BUG-20270101-109).
  */
 final class AcceptLoop implements Runnable {
 
@@ -175,7 +178,11 @@ final class AcceptLoop implements Runnable {
     public void run() {
         boolean accepting = true;
         while (accepting && running.getAsBoolean()) {
-            accepting = awaitFreeSlot() && acceptOne();
+            try {
+                accepting = awaitFreeSlot() && acceptOne();
+            } catch (Error e) { // NOSONAR java:S1181 - an Error must not end the accept loop (BUG-20270101-109)
+                accepting = acceptFailed(e);
+            }
         }
     }
 
@@ -237,6 +244,9 @@ final class AcceptLoop implements Runnable {
             DispatchOutcome outcome = dispatch(accepted, slot::giveBack);
             if (outcome == DispatchOutcome.HANDED_OVER) slot.handOver();
             return outcome != DispatchOutcome.REFUSED;
+        } catch (Error e) { // NOSONAR java:S1181 - closes the connection, the loop handles the error
+            close(accepted); // not taken by anyone: the loop handles the error after the slot goes back
+            throw e;
         } finally {
             slot.giveBackUnlessHandedOver();
         }
@@ -318,6 +328,9 @@ final class AcceptLoop implements Runnable {
             log.log(System.Logger.Level.WARNING, "Closing an accepted connection that could not be dispatched", e);
             close(accepted);
             return DispatchOutcome.FAILED;
+        } catch (Error e) { // NOSONAR java:S1181 - closes the connection, the loop handles the error
+            close(accepted);
+            throw e; // the loop pauses, as for a failed accept()
         }
     }
 
@@ -346,7 +359,7 @@ final class AcceptLoop implements Runnable {
      *
      * @return whether the loop goes on
      */
-    private boolean acceptFailed(Exception e) {
+    private boolean acceptFailed(Throwable e) {
         if (!running.getAsBoolean()) {
             return false; // stop() is under way
         }

@@ -219,6 +219,25 @@ cause hypothesis, and status.
   arithmetic; the other three length-prefix parsers of the project read an unsigned long.
 - **Fix**: the length is an unsigned `long`, checked against what is left of the body (`len > body.length - i - 5`)
   before anything is copied, and a truncated prefix or payload is an `IOException`.
+## BUG-20270101-109 — The accept loop ended for good on an `Error` while the server stayed marked as running
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-accept-loop-error)
+- **Module**: `chappe-core` (`AcceptLoop.run`, `AcceptLoop.dispatch`, `ChappeServer.dispatch`)
+- **Symptom**: `AcceptLoop` handled an `IOException` or `RuntimeException` of `accept()` and a `RuntimeException` of the
+  dispatcher, and the class comment said "An Error still ends the loop": an `OutOfMemoryError` on the accept thread
+  (a full heap: each TLS connection allocates buffers and an engine before any client byte) ended the virtual thread
+  `chappe-accept`. Nothing restarted it, cleared `running` or closed the listener, so the kernel kept completing
+  handshakes into the backlog and nobody accepted them; the accepted channel of the failing iteration stayed open and
+  registered.
+- **Minimal repro**: `AcceptLoopTest.aDispatcherThatThrowsAnErrorDropsTheSocketAndTheLoopGoesOnAfterAPause`: the loop
+  returned after the error, the next connection was never accepted.
+- **Cause**: no handler for `Error` in `run()`, in `dispatch` of the loop or in `ChappeServer.dispatch`.
+- **Fix**: an `Error` after a connection was accepted closes it (its slot goes back) and reaches `run()`, which handles it
+  as a failed `accept()`: a `WARNING` (rationed as the failed accepts are), a pause that grows to 1 s, and the loop goes
+  on. `ChappeServer.dispatch` deregisters and closes the channel for an `Error` as for a `RuntimeException`. The loop
+  never stops for an error: a server that cannot accept stays visible by its log and is supervised as before.
+- **Not done**: allocating the TLS buffers only once the first bytes of a ClientHello have arrived.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

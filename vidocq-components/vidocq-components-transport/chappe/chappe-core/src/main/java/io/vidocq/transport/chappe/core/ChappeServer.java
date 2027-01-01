@@ -446,7 +446,7 @@ final class ChappeServer implements Server {
 
     /**
      * Registers an accepted connection and submits it to the executor; {@code false} when the server stops. A
-     * connection that is not submitted is deregistered and closed (BUG-20261206-111); an unchecked exception of the
+     * connection that is not submitted is deregistered and closed (BUG-20261206-111); an unchecked exception or error of the
      * executor is rethrown after that, for {@link AcceptLoop} to log it and go on. {@code ended} gives the
      * connection's slot back once it ends.
      */
@@ -477,7 +477,8 @@ final class ChappeServer implements Server {
             // Executor was shut down between our `running` check and submit.
             dropAccepted(clientChannel);
             return false;
-        } catch (RuntimeException e) {
+        } catch (RuntimeException
+                | Error e) { // NOSONAR java:S1181 - the channel is dropped, the error goes on to the accept loop
             dropAccepted(clientChannel);
             throw e;
         }
