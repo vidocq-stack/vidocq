@@ -189,6 +189,30 @@ class CassiniUriBuilderTest {
         assertEquals("/x", UriBuilder.fromUri(HOST_X).scheme(null).host(null).build().toString());
     }
 
+    /** A host is a host: what ends the authority ({@code /}, {@code ?}, {@code #}, {@code @}) is no part of it. */
+    @Test
+    void host_rejects_the_characters_that_end_the_authority() {
+        UriBuilder b = UriBuilder.newInstance().scheme("https");
+        for (String host : new String[] {"a.example/evil", "a.example?x=1", "a.example#frag", "user@a.example",
+                "a.example\\b", "a.example\r\nX: y"}) {
+            assertThrows(IllegalArgumentException.class, () -> b.host(host), host);
+        }
+        assertEquals("https://[::1]/x", UriBuilder.newInstance().scheme("https").host("[::1]").path("x").build().toString());
+    }
+
+    /** The user info is encoded for its component: an {@code @} or a {@code /} in it does not start the host or the path. */
+    @Test
+    void userInfo_is_encoded_for_its_component() {
+        URI u = UriBuilder.newInstance().scheme("https").userInfo("me@evil.example/x:pw").host("h.example")
+                .path("p").build();
+
+        assertEquals("h.example", u.getHost());
+        assertEquals("/p", u.getRawPath());
+        assertEquals("me%40evil.example%2Fx:pw", u.getRawUserInfo());
+        assertEquals("me%40evil.example%2Fx:pw", UriBuilder.newInstance().userInfo("me%40evil.example%2Fx:pw")
+                .host("h.example").build().getRawUserInfo(), "a percent-encoded sequence is kept");
+    }
+
     @Test
     void port_rejects_values_below_minus_one() {
         UriBuilder b = UriBuilder.newInstance();

@@ -39,7 +39,7 @@ import java.util.Map;
  */
 public final class CassiniUriBuilder extends UriBuilder {
 
-    private enum Comp { PATH, QUERY_PARAM, MATRIX_PARAM, FRAGMENT }
+    private enum Comp { PATH, QUERY_PARAM, MATRIX_PARAM, FRAGMENT, USER_INFO }
 
     private String scheme;
     private String ssp;            // pour URI opaques (mailto:, urn:, …)
@@ -233,11 +233,22 @@ public final class CassiniUriBuilder extends UriBuilder {
         return this;
     }
 
-    @Override public UriBuilder userInfo(String ui) { this.userInfo = ui; return this; }
+    @Override public UriBuilder userInfo(String ui) {
+        // Encoded for its component, a template kept: an '@' or a '/' in it would end the user info (RFC 3986 §3.2.1).
+        this.userInfo = ui == null ? null : encodeKeepingTemplates(ui, Comp.USER_INFO);
+        return this;
+    }
 
     @Override public UriBuilder host(String host) {
         if (host != null && host.isEmpty()) throw new IllegalArgumentException("host is empty");
         if (host != null) {
+            // What ends the authority is no part of a host (RFC 3986 §3.2.2): the rest would be a path or a query.
+            for (int i = 0; i < host.length(); i++) {
+                char c = host.charAt(i);
+                if ("/?#@\\".indexOf(c) >= 0 || c <= ' ' || c == 0x7f) {
+                    throw new IllegalArgumentException("The host holds a character that ends the authority");
+                }
+            }
             // Validate that scheme://host can be formed without a syntax error.
             try { new URI(scheme == null ? "http" : scheme, null, host, -1, "/", null, null); }
             catch (URISyntaxException e) { throw new IllegalArgumentException(e); }
@@ -710,6 +721,8 @@ public final class CassiniUriBuilder extends UriBuilder {
             case FRAGMENT -> "!$&'()*+,;=:@/?".indexOf(c) >= 0;
             // ';' and '=' are separators → encode
             case MATRIX_PARAM -> "!$&'()*+,:@/".indexOf(c) >= 0;
+            // userinfo = *( unreserved / pct-encoded / sub-delims / ":" ): '@' and '/' end it
+            case USER_INFO -> "!$&'()*+,;=:".indexOf(c) >= 0;
         };
     }
 

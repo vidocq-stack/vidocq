@@ -2453,3 +2453,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: `StubLinkBuilder.substituteTemplates` appended `String.valueOf(value)`.
 - **Fix**: each value is percent-encoded as data (every byte but an unreserved one), a `%` of it included, as
   `UriBuilder.build(Object...)` does.
+## BUG-20270101-164 — UriBuilder.host() and userInfo() accepted characters that end the authority
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-uri-builder-authority)
+- **Severity**: low (a host or a user info turning into a path, a query or another host)
+- **Symptom**: `host("a.example/evil?x=1")` was accepted, its validation only asking `java.net.URI` to parse the result,
+  and the authority was written raw: the rest became a path and a query. A user info with `@` or `/` ended the user info
+  the same way.
+- **Minimal repro**: `CassiniUriBuilderTest.host_rejects_the_characters_that_end_the_authority`,
+  `userInfo_is_encoded_for_its_component`.
+- **Cause**: no check of the characters of the host, no encoding of the user info.
+- **Fix**: `host` refuses `/ ? # @ \`, spaces and control characters with an `IllegalArgumentException`;
+  `userInfo` percent-encodes what the user info component does not allow, an existing `%XX` and a template kept.
