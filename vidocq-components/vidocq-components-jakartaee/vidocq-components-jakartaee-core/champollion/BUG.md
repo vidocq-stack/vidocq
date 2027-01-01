@@ -123,6 +123,23 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   path: javac resolves the name in a loader built over the class path.
 - **Fix**: the goal gives javac the processor it ships, an instance made from the plugin's own class loader
   (`task.setProcessors`); the project's classpath stays `CLASS_PATH`, for the types the triggers refer to.
+## BUG-20270101-201 — JSON-B: a read through a `@JsonbTypeInfo` parent skips the adapter or deserializer the configuration registers for the subtype
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-jsonb-subtype-codec)
+- **Severity**: low (the codec is applied when the class is read as itself, and not when it is read as its parent)
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry.subtypeReader`).
+- **Symptom**: with `JsonbConfig.withAdapters(new CatFromForm())` for a concrete `Cat` that is a `@JsonbSubtype` of
+  `Animal`, `fromJson(json, Cat.class)` goes through the adapter and `fromJson(json, Animal.class)` binds the members of
+  `Cat` directly, with its public setters and fields. The same for `withDeserializers`. The write side had been fixed
+  (BUG-20261210-117).
+- **Minimal repro**: `SubtypeConfiguredCodecTest` (adapter, deserializer, a subtype without codec), red before the fix.
+- **Cause**: `subtypeReader` consulted the codecs the class declares by annotation only, not the ones of the
+  configuration that `readerFor` applies to the same class.
+- **Fix**: `subtypeReader` looks up the configured adapter, then the configured deserializer, of the concrete class
+  after the declared ones, and replays the `START_OBJECT` the discriminators came after, as for a declared codec.
+  A deserializer reads the value as a stream of events from there (`next()`), as it does for a declared codec: the
+  discriminator was already consumed, so `getObject()` is not available to it.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 

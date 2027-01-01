@@ -1985,10 +1985,17 @@ final class RuntimeReadRegistry {
      */
     private BindingReader subtypeReader(Class<?> concrete) {
         BindingReader declared = declaredReader(concrete);
+        if (declared == null) {
+            // The adapter or deserializer the configuration registers for the class reads it as it does when the class
+            // is read as itself (readerFor), ahead of its members.
+            declared = adapterReaderFor(concrete);
+            if (declared == null) declared = deserializerReaderFor(concrete, concrete);
+        }
         if (declared != null) {
-            // The adapter or deserializer the class declares reads the whole object (BUG-20261210-27): replay the
+            // The adapter or deserializer of the class reads the whole object (BUG-20261210-27): replay the
             // START_OBJECT the discriminators came after.
-            return parser -> declared.read(new PrimedJsonParser(JsonParser.Event.START_OBJECT, parser));
+            BindingReader whole = declared;
+            return parser -> whole.read(new PrimedJsonParser(JsonParser.Event.START_OBJECT, parser));
         }
         if (concrete.isRecord()) return recordMembersReader(concrete);
         var creator = findJsonbCreatorPolymorphic(concrete);
