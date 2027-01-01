@@ -121,6 +121,29 @@ class SseBroadcastIsolationTest {
         assertEquals("data: one\n\ndata: two\n\n", text(healthy));
     }
 
+    /**
+     * The bound is kept by a timer, not by the next broadcast: the stage a broadcast returns completes within the
+     * timeout of a subscriber that is blocked, though nothing is broadcast after it.
+     */
+    @Test
+    void aBlockedSubscriberIsDroppedWithoutAnotherBroadcast() {
+        System.setProperty(TIMEOUT, "200");
+        SseBroadcaster broadcaster = sse.newBroadcaster();
+        List<SseEventSink> closes = new CopyOnWriteArrayList<>();
+        broadcaster.onClose(closes::add);
+        StalledSink blocked = stalledSink();
+        broadcaster.register(blocked);
+
+        assertTimeoutPreemptively(BOUND, () -> {
+            var only = broadcaster.broadcast(sse.newEvent("one"));
+            blocked.sending.await();
+            only.toCompletableFuture().get();
+        }, "the stage of the broadcast waited for a subscriber blocked past the timeout");
+
+        await(blocked::isClosed, "the blocked subscriber is closed");
+        assertEquals(List.of(blocked), closes);
+    }
+
     @Test
     void aSubscriberThatFallsTooFarBehindIsDropped() {
         System.setProperty(QUEUE, "2");

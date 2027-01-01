@@ -2525,3 +2525,17 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: the `IOException` of `sendResponseHeaders` returned `null`, which means "fall back to buffered mode".
 - **Fix**: a sink closed from the start, as `cassini-servlet` answers: a send fails at once and a broadcaster drops it.
   A header the transport refuses still gives no sink.
+## BUG-20270101-172 — An SSE broadcaster dropped a blocked subscriber only at the next broadcast
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-sse-broadcast-timer)
+- **Severity**: low (a stage that never completes, and a thread held for a client that reads nothing)
+- **Symptom**: the bound on a send to a subscriber (`io.vidocq.cassini.sse.broadcastTimeout`) was checked when the next
+  broadcast came. A send that blocked, and no broadcast after it, kept the stage `broadcast` returned open, and the
+  subscriber, for as long as the client stayed connected.
+- **Minimal repro**: `SseBroadcastIsolationTest.aBlockedSubscriberIsDroppedWithoutAnotherBroadcast`.
+- **Cause**: nothing watched a send that was already blocked.
+- **Fix**: a shared watchdog thread schedules one task per send and cancels it when the send ends; when it fires and the
+  send is still the current one, the subscriber is dropped as `broadcast` drops it (closed on a thread of its own, the error
+  and close listeners told, the stages of its events completed).
+

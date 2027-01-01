@@ -64,6 +64,16 @@ public final class CassiniSseBroadcaster implements SseBroadcaster {
 
     private static final System.Logger LOG = System.getLogger(CassiniSseBroadcaster.class.getName());
     private static final String THREAD_NAME = "cassini-sse-broadcast";
+    /** Keeps the bound of a send: one thread, a task per send that is cancelled once it is over. */
+    private static final java.util.concurrent.ScheduledThreadPoolExecutor WATCHDOG = watchdog();
+
+    private static java.util.concurrent.ScheduledThreadPoolExecutor watchdog() {
+        // A virtual thread, as every thread of Cassini: it is a daemon, and stops no JVM from ending.
+        var executor = new java.util.concurrent.ScheduledThreadPoolExecutor(1,
+                Thread.ofVirtual().name("cassini-sse-watchdog").factory());
+        executor.setRemoveOnCancelPolicy(true);
+        return executor;
+    }
 
     private final CopyOnWriteArrayList<Subscriber> subscribers = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<Consumer<SseEventSink>> closeListeners = new CopyOnWriteArrayList<>();
@@ -240,6 +250,8 @@ public final class CassiniSseBroadcaster implements SseBroadcaster {
         private Delivery current;
         /** {@link System#nanoTime()} when {@link #current} started. */
         private long currentStart;
+        /** Ends the subscriber when {@link #current} is still blocked after the timeout. */
+        private java.util.concurrent.ScheduledFuture<?> watchdog;
         /** A virtual thread sends the queue. */
         private boolean sending;
         /** Cascading close: close the sink once the queue is sent. */
@@ -304,6 +316,7 @@ public final class CassiniSseBroadcaster implements SseBroadcaster {
             try {
                 if (stopped) return false;
                 stopped = true;
+                cancelWatchdog();
                 abandoned.addAll(queue);
                 if (current != null) abandoned.add(current);
                 queue.clear();
@@ -334,9 +347,14 @@ public final class CassiniSseBroadcaster implements SseBroadcaster {
             boolean close;
             lock.lock();
             try {
+                cancelWatchdog();
                 current = stopped ? null : queue.poll();
                 if (current != null) {
                     currentStart = System.nanoTime();
+                    Delivery started = current;
+                    // A send that blocks holds its thread, and nothing else would end it: the bound is kept by a timer.
+                    watchdog = WATCHDOG.schedule(() -> Thread.ofVirtual().name(THREAD_NAME).start(() -> expire(started)),
+                            timeoutNanos, TimeUnit.NANOSECONDS);
                     return current;
                 }
                 sending = false;
@@ -346,6 +364,26 @@ public final class CassiniSseBroadcaster implements SseBroadcaster {
             }
             if (close) end(this, Ending.CLOSED, null);
             return null;
+        }
+
+        /** Holding the lock. */
+        private void cancelWatchdog() {
+            if (watchdog != null) {
+                watchdog.cancel(false);
+                watchdog = null;
+            }
+        }
+
+        /** The send of {@code delivery} has lasted the timeout: the subscriber is dropped if it is still blocked. */
+        private void expire(Delivery delivery) {
+            boolean stillBlocked;
+            lock.lock();
+            try {
+                stillBlocked = current == delivery && !stopped;
+            } finally {
+                lock.unlock();
+            }
+            if (stillBlocked) end(this, Ending.DROPPED, blocked());
         }
 
         private void deliver(Delivery delivery) {
