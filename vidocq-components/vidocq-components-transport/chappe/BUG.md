@@ -238,6 +238,24 @@ cause hypothesis, and status.
   on. `ChappeServer.dispatch` deregisters and closes the channel for an `Error` as for a `RuntimeException`. The loop
   never stops for an error: a server that cannot accept stays visible by its log and is supervised as before.
 - **Not done**: allocating the TLS buffers only once the first bytes of a ClientHello have arrived.
+## BUG-20270101-110 — WebSocket: the default origin policy took a port-less `Host` for the port of the origin's scheme, on a TLS connection too
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-websocket-origin-scheme), for the port; the scheme itself stays left aside by default, see below
+- **Module**: `chappe-websocket` (`WebSocketOrigins`)
+- **Symptom**: the default policy of `WebSocketRoutes.webSocket(pattern, handler)` (`sameOrigin()`) never compared the
+  scheme, and gave a `Host` without a port the default port of the *origin's* scheme: `Origin: http://example.com` with
+  `Host: example.com` on a TLS listener at 443 was the server's own origin, so a page served over plain HTTP on the same
+  host, which anyone on the network path can alter, could open the WebSocket with the user's credentials.
+- **Minimal repro**: `WebSocketOriginsTest.aHostWithoutAPortIsTheDefaultPortOfASecureConnection`.
+- **Cause**: `isServerOrigin` did not know the connection: the default port came from the scheme of the origin.
+- **Fix**: on a secure connection, a `Host` without a port is port 443; on a cleartext one it stays the default port of the
+  origin's scheme, so the documented TLS-terminating proxy that keeps `Host` still works. The check applies to the
+  default ports only: an explicit port is compared as before.
+- **Not changed**: `sameOrigin()` and `parse` still leave the scheme aside (`requireSameScheme()` is opt-in: the Vidocq
+  runtime and Foy turn it on). Turning it on by default breaks the documented case of a TLS-terminating proxy that is
+  not declared as trusted, and is left to the maintainer.
+- **Foy**: its `OriginPolicy` (foy-websocket) takes the same rule, as `OriginParsersAgreementTest` requires both parsers to decide alike; three of its tests that leaned on the old default port now use explicit ports.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

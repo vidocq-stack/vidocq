@@ -43,7 +43,9 @@ import io.vidocq.transport.chappe.api.settings.ChappeSettings;
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused: the {@code null}
  *       origin of a sandboxed page or of a {@code file:} document among them;</li>
  *   <li>the server's own origin is allowed: the same host, ignoring case, and the same port. A
- *       {@code Host} without a port stands for the origin's scheme default. The policies this class
+ *       {@code Host} without a port stands for 443 on a secure connection, and for the origin's scheme default on
+ *       a cleartext one (so that {@code http://example.com} is not the origin of a TLS server whose {@code Host}
+ *       is {@code example.com}). The policies this class
  *       builds ({@link #sameOrigin()}, the default of a router built with this API, and
  *       {@link #parse}) leave the scheme aside: a page served over HTTPS by a TLS-terminating proxy
  *       that keeps {@code Host} still reaches a server listening on plain HTTP, and a page served
@@ -214,7 +216,7 @@ public final class WebSocketOrigins {
             return false;
         }
         boolean serverScheme = !checkScheme || "https".equals(parsed.scheme()) == secure;
-        return (serverScheme && isServerOrigin(parsed, host)) || listed.contains(parsed);
+        return (serverScheme && isServerOrigin(parsed, host, secure)) || listed.contains(parsed);
     }
 
     /**
@@ -354,8 +356,14 @@ public final class WebSocketOrigins {
         return port > MAX_PORT ? null : new Origin(scheme, m.group(2).toLowerCase(Locale.ROOT), port);
     }
 
-    /** Whether {@code origin} is the server's: the host of {@code host}, and its port or the origin's scheme default. */
-    private static boolean isServerOrigin(Origin origin, String host) {
+    /**
+     * Whether {@code origin} is the server's: the host of {@code host}, and its port. Without one, {@code host} stands
+     * for port 443 on a {@code secure} connection, whatever the scheme of the origin: a page served over plain HTTP from
+     * the same host is not the origin of a TLS server, and the default ports are the case that rule is about. On a
+     * cleartext connection it stands for the origin's scheme default, so that a TLS-terminating proxy that keeps the
+     * {@code Host} header still reaches a server listening on plain HTTP (BUG-20270101-110).
+     */
+    private static boolean isServerOrigin(Origin origin, String host, boolean secure) {
         if (host == null) {
             return false;
         }
@@ -363,7 +371,12 @@ public final class WebSocketOrigins {
         if (!m.matches()) {
             return false;
         }
-        int port = m.group(2) == null ? defaultPort(origin.scheme()) : Integer.parseInt(m.group(2));
+        int port;
+        if (m.group(2) != null) {
+            port = Integer.parseInt(m.group(2));
+        } else {
+            port = secure ? 443 : defaultPort(origin.scheme());
+        }
         return origin.host().equalsIgnoreCase(m.group(1)) && origin.port() == port;
     }
 

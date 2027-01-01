@@ -59,6 +59,21 @@ class WebSocketOriginsTest {
         assertTrue(origins.allows("http://a:8443", "a:8443"));
     }
 
+    /** A Host without a port is port 443 on a TLS connection: the plain-HTTP page of the same host is not its origin. */
+    @Test
+    void aHostWithoutAPortIsTheDefaultPortOfASecureConnection() {
+        var origins = WebSocketOrigins.sameOrigin();
+
+        assertFalse(origins.allows("http://a", "a", true), "port 80 is not the port of a TLS server");
+        assertTrue(origins.allows("https://a", "a", true));
+        assertTrue(origins.allows("http://a:443", "a", true), "an explicit port is the port");
+        assertTrue(origins.allows("http://a:8443", "a:8443", true), "an explicit port in Host is unchanged");
+        // a TLS-terminating proxy that keeps Host, the server listening on plain HTTP: the origin's default, as before
+        assertTrue(origins.allows("https://a", "a", false));
+        assertTrue(origins.allows("http://a", "a", false));
+        assertTrue(origins.allows("https://a", "a"));
+    }
+
     @Test
     void requireSameSchemeRefusesAnHttpOriginOnASecureConnection() {
         var origins = WebSocketOrigins.sameOrigin().requireSameScheme();
@@ -152,7 +167,7 @@ class WebSocketOriginsTest {
         origins.requireSameScheme();
 
         assertFalse(origins.requiresSameScheme());
-        assertTrue(origins.allows("http://a", "a", true));
+        assertTrue(origins.allows("http://a:8443", "a:8443", true));
     }
 
     @Test

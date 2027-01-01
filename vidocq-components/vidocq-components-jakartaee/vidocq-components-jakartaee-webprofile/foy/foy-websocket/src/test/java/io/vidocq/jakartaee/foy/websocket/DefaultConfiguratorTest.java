@@ -73,7 +73,8 @@ class DefaultConfiguratorTest {
         assertTrue(allows(request(host, true), sameScheme, "https://app.example.com"));
         assertFalse(allows(request(host, false), sameScheme, "https://app.example.com"));
         assertTrue(allows(request(host, false), sameScheme, "http://app.example.com"));
-        assertTrue(allows(request(host, true), OriginPolicy.parse(null), "http://app.example.com"));
+        assertTrue(allows(request(List.of("app.example.com:8443"), true), OriginPolicy.parse(null),
+                "http://app.example.com:8443"));
     }
 
     @Test

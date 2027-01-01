@@ -172,8 +172,19 @@ class OriginPolicyTest {
         var origins = OriginPolicy.parse(null);
 
         assertFalse(origins.requiresSameScheme());
-        assertTrue(origins.allows("http://app.example.com", "app.example.com", true));
+        assertTrue(origins.allows("http://app.example.com:8443", "app.example.com:8443", true));
         assertTrue(origins.allows("https://app.example.com", "app.example.com", false));
+    }
+
+    /** A Host without a port is port 443 on a TLS connection: the plain-HTTP page of the same host is not its origin. */
+    @Test
+    void aHostWithoutAPortIsTheDefaultPortOfASecureConnection() {
+        var origins = OriginPolicy.parse(null);
+
+        assertFalse(origins.allows("http://app.example.com", "app.example.com", true));
+        assertTrue(origins.allows("https://app.example.com", "app.example.com", true));
+        assertTrue(origins.allows("http://app.example.com:443", "app.example.com", true));
+        assertTrue(origins.allows("http://app.example.com", "app.example.com", false));
     }
 
     /** The policy a deployment without the parameter gets, as {@link WebSocketInitializer} builds it. */
@@ -248,7 +259,7 @@ class OriginPolicyTest {
         origins.requireSameScheme();
 
         assertFalse(origins.requiresSameScheme());
-        assertTrue(origins.allows("http://app.example.com", "app.example.com", true));
+        assertTrue(origins.allows("http://app.example.com:8443", "app.example.com:8443", true));
     }
 
     /** The rule without the connection is the default rule, the scheme left aside, as Chappe's. */

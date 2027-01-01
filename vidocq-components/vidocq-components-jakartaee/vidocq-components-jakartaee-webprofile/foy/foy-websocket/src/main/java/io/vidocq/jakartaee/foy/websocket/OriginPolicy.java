@@ -254,7 +254,9 @@ final class OriginPolicy {
             String connectionScheme = secure ? "https" : "http";
             serverOrigin = connectionScheme.equals(parsed.scheme()) && isServerOrigin(parsed, host, connectionScheme);
         } else {
-            serverOrigin = isServerOrigin(parsed, host, parsed.scheme());
+            // A Host without a port stands for 443 on a secure connection, whatever the origin's scheme: a page served
+            // over plain HTTP from the same host is not the origin of a TLS server (as Chappe's WebSocketOrigins).
+            serverOrigin = isServerOrigin(parsed, host, secure ? "https" : parsed.scheme());
         }
         return serverOrigin || listed.contains(parsed);
     }
@@ -294,7 +296,8 @@ final class OriginPolicy {
 
     /**
      * Whether {@code origin} is the server's: the host of {@code host}, and its port or the default port of
-     * {@code portlessScheme}: the origin's own scheme by default, the connection's when the scheme must match.
+     * {@code portlessScheme}: {@code https} on a secure connection, else the origin's own scheme by default, the
+     * connection's when the scheme must match.
      */
     private static boolean isServerOrigin(Origin origin, String host, String portlessScheme) {
         Matcher m = host == null ? null : authority(host);
