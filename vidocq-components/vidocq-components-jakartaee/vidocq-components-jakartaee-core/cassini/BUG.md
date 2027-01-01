@@ -2337,4 +2337,17 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   fallback one included.
 - **Fix**: the response of the fallback writer is `text/plain` (a `text/plain` media type keeps its parameters) with
   `X-Content-Type-Options: nosniff`. A `String` entity keeps the media type the method negotiated (Jakarta REST §4.2.3).
+## BUG-20270101-154 — A typed client call's error, let through a resource method, relayed the upstream response
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-client-error-relay)
+- **Severity**: medium (error text, headers and cookies of another service served from this origin)
+- **Symptom**: a typed client call (`request().get(Type.class)`) throws a `NotFoundException`, `ClientErrorException`,
+  ... that holds the response of the service it called. A resource method that lets it through was answered with that
+  response as it is: its status, its headers (`Set-Cookie`, `Location`) and its body, which the service chose.
+- **Minimal repro**: `UpstreamResponseRelayTest.anUpstreamResponseIsAnsweredByItsStatusOnly`.
+- **Cause**: `Invoker.renderWebAppException` answers the response of a `WebApplicationException` whatever built it.
+- **Fix**: a response that another implementation built (the client's, not `CassiniResponse`) is answered by its
+  status alone, and an `ExceptionMapper` of the exception is asked as for a response with no entity. The response
+  Cassini built is sent as before. The exception keeps its response for the application that catches it.
 

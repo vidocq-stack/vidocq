@@ -129,6 +129,8 @@ An exception, or an error, that a resource method, a filter, a writer or an asyn
 
 A `WebApplicationException` is answered with its own response, and a mapper's response is sent as the mapper built it: to give the client a body, map the exception, or a superclass of it.
 
+The response an exception holds is sent as it is only when Cassini built it. A typed call of the Cassini client, or of another JAX-RS client, throws a `WebApplicationException` that holds the response of the service it called: one that a resource method lets through is answered with its status alone, with none of that service's headers (`Set-Cookie`, `Location`) and no body [.tag-new]#NEW#, and an `ExceptionMapper` can complete it. Up to 0.5.0 the upstream status, headers and body went to the caller of this server (BUG-20270101-154). To pass an upstream answer on, build the response with `Response.status(...)` and the headers and body to pass.
+
 Behaviour change:: Up to 0.4.0-RC2, this `500` was `text/plain` and carried the exception's message (for an `Error`, its class and message): a duplicate insert sent the database's `duplicate key value violates unique constraint` text and the duplicated key to the client (CASSINI-046).
 
 [#unreadable-entities]

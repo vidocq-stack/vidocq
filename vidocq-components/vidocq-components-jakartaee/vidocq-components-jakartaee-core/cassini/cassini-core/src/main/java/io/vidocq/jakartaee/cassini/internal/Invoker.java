@@ -1301,9 +1301,21 @@ public final class Invoker {
         return renderWebAppException(new jakarta.ws.rs.BadRequestException(failure), route, chosen, rctx);
     }
 
+    /**
+     * The response of a {@code WebApplicationException} that this server may answer: the one Cassini built, or the
+     * exception's own status when another implementation built it. A typed call of the client throws an exception that
+     * holds the response of the service it called, and one that a resource method lets through would send that
+     * service's headers ({@code Set-Cookie}, {@code Location}) and body to the caller of this server: the answer keeps
+     * its status and nothing else, which an exception mapper may complete.
+     */
+    private static jakarta.ws.rs.core.Response relayable(jakarta.ws.rs.core.Response r) {
+        if (r == null || r instanceof io.vidocq.jakartaee.cassini.internal.runtime.CassiniResponse) return r;
+        return jakarta.ws.rs.core.Response.status(r.getStatus()).build();
+    }
+
     CassiniHttpResponse renderWebAppException(WebApplicationException wae, ResourceMethod route,
                                            MediaType chosen, CassiniRequestContext rctx) throws IOException {
-        jakarta.ws.rs.core.Response r = wae.getResponse();
+        jakarta.ws.rs.core.Response r = relayable(wae.getResponse());
         // §4.3.1: if the embedded response has an entity, the mapper MUST NOT be invoked.
         if (r != null && r.hasEntity()) {
             if (rctx != null && !filters.responseFilters().isEmpty())
