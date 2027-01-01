@@ -85,7 +85,8 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
         if (period <= 0) {
             throw new IllegalArgumentException("period must be greater than zero: " + period);
         }
-        return startPeriodic(command, unit.toNanos(initialDelay), unit.toNanos(period), true);
+        // A negative initial delay is treated as zero: no burst of catch-up runs.
+        return startPeriodic(command, Math.max(0, unit.toNanos(initialDelay)), unit.toNanos(period), true);
     }
 
     @Override
@@ -95,19 +96,25 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
         if (delay <= 0) {
             throw new IllegalArgumentException("delay must be greater than zero: " + delay);
         }
-        return startPeriodic(command, unit.toNanos(initialDelay), unit.toNanos(delay), false);
+        // A negative initial delay is treated as zero: no burst of catch-up runs.
+        return startPeriodic(command, Math.max(0, unit.toNanos(initialDelay)), unit.toNanos(delay), false);
     }
 
     /**
-     * Starts a periodic task: the submission is notified, the future is tracked so the
-     * shutdown cancels it, and the timer is armed for the first run.
+     * Starts a periodic task: the future is tracked before the submission is notified
+     * so a cancellation from the listener untracks it at once, and the timer is armed
+     * for the first run unless the task was cancelled during the notification.
      */
     private ScheduledFuture<?> startPeriodic(Runnable command, long initialDelayNanos, long periodNanos,
             boolean fixedRate) {
         checkRunning();
         HuygensPeriodicFuture schedule = new HuygensPeriodicFuture(command, huygensContext(), this, fixedRate, periodNanos);
-        schedule.taskSubmitted(this);
         trackTask(schedule);
+        schedule.taskSubmitted(this);
+        if (schedule.isDone()) {
+            // Cancelled during the submission notification: already untracked, not armed.
+            return schedule;
+        }
         try {
             schedule.start(initialDelayNanos);
         } catch (RuntimeException e) {
@@ -120,12 +127,12 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
     }
 
     /**
-     * Starts a trigger-based task: the submission is notified, the future is tracked so
-     * the shutdown cancels it, and the trigger computes the first run time.
+     * Starts a trigger-based task: the future is tracked so the shutdown cancels it,
+     * and the trigger computes the first run time. The submission is notified by the
+     * future itself, exactly once before the first run.
      */
     private <V> ScheduledFuture<V> startTrigger(HuygensTriggerFuture<V> future) {
         checkRunning();
-        future.taskSubmitted(this);
         trackTask(future);
         try {
             future.start();
@@ -144,17 +151,23 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
     }
 
     /**
-     * Tracks the future, notifies the listener of the submission and hands the
-     * dispatch to the timer. A zero or negative delay runs at once, as the timer
-     * does.
+     * Tracks the future before notifying the submission, so a cancellation from the
+     * listener untracks it at once, and hands the dispatch to the timer unless the
+     * task was cancelled during the notification. A zero or negative delay runs at
+     * once, as the timer does.
      */
     private <V> ScheduledFuture<V> schedule0(HuygensScheduledFuture<V> future, long delay, TimeUnit unit) {
         checkRunning();
-        future.taskSubmitted(this);
         trackTask(future);
+        future.taskSubmitted(this);
+        if (future.isDone()) {
+            // Cancelled during the submission notification: already untracked, not armed.
+            return future;
+        }
         try {
+            long number = future.nextArmingNumber();
             ScheduledFuture<?> timerFuture = timer.schedule(() -> dispatch(future), delay, unit);
-            future.timerFuture(timerFuture);
+            future.timerFuture(number, timerFuture);
             return future;
         } catch (RuntimeException e) {
             // The timer is stopped: the executor was shut down while scheduling.

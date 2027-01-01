@@ -576,6 +576,300 @@ class ManagedTriggerTest {
         }
     }
 
+    @Test
+    @Timeout(30)
+    void cronTriggerSurvivesASkippedRun() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            // A CronTrigger that skips the first run, then lets the runs happen.
+            // The skip must not kill the series: the LastExecution of the skipped
+            // run carries non-null runStart/runEnd, so CronTrigger.getNextRunTime
+            // can dereference getRunEnd.
+            CronTrigger trigger = new CronTrigger("* * * * * *", ZoneId.of("UTC")) {
+                private final AtomicInteger skipCalls = new AtomicInteger();
+
+                @Override
+                public boolean skipRun(LastExecution lastExecutionInfo, ZonedDateTime scheduledRunTime) {
+                    return skipCalls.getAndIncrement() == 0;
+                }
+            };
+            CountDownLatch runHappened = new CountDownLatch(1);
+            ScheduledFuture<?> future = executor.schedule(runHappened::countDown, trigger);
+            // The first run is skipped: get() throws SkippedException.
+            assertThrows(SkippedException.class,
+                    () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            // The second run happens: the series survived the skip.
+            assertTrue(runHappened.await(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "the task did not run after the skipped run");
+            future.cancel(false);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void getInTaskDoneReturnsTheRunResult() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            long now = System.currentTimeMillis();
+            ListTrigger trigger = new ListTrigger(List.of(new Date(now + 100)));
+            AtomicReference<Object> getResult = new AtomicReference<>();
+            AtomicReference<Throwable> getError = new AtomicReference<>();
+            CountDownLatch doneCalled = new CountDownLatch(1);
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskDone(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task, Throwable exception) {
+                            super.taskDone(future, executor, task, exception);
+                            try {
+                                getResult.set(((ScheduledFuture<?>) future).get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+                            } catch (Throwable t) {
+                                getError.set(t);
+                            } finally {
+                                doneCalled.countDown();
+                            }
+                        }
+                    };
+            ScheduledFuture<String> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestCallable("result", listener), trigger);
+            assertEquals("result", future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertTrue(doneCalled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "taskDone was not called");
+            assertNull(getError.get(), "get() in taskDone threw: " + getError.get());
+            assertEquals("result", getResult.get(), "get() in taskDone returned the wrong result");
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void getInTaskAbortedOfASkipThrowsSkipped() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            long now = System.currentTimeMillis();
+            List<Date> instants = List.of(new Date(now + 100), new Date(now + 200));
+            SkipTrigger trigger = new SkipTrigger(instants, 1);
+            AtomicReference<Throwable> getError = new AtomicReference<>();
+            CountDownLatch abortedCalled = new CountDownLatch(1);
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskAborted(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task, Throwable exception) {
+                            super.taskAborted(future, executor, task, exception);
+                            try {
+                                ((ScheduledFuture<?>) future).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                            } catch (Throwable t) {
+                                getError.set(t);
+                            } finally {
+                                abortedCalled.countDown();
+                            }
+                        }
+                    };
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                    }, listener), trigger);
+            assertTrue(abortedCalled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "taskAborted was not called");
+            assertInstanceOf(SkippedException.class, getError.get(),
+                    "get() in taskAborted should throw SkippedException, got: " + getError.get());
+            future.cancel(false);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void taskSubmittedFiredExactlyOnceBeforeEachRun() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            long now = System.currentTimeMillis();
+            ListTrigger trigger = new ListTrigger(List.of(
+                    new Date(now + 100), new Date(now + 200)));
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener();
+            CountDownLatch twoRuns = new CountDownLatch(2);
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(twoRuns::countDown, listener), trigger);
+            assertTrue(twoRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "less than two runs");
+            // Wait for the second getNextRunTime call (the series ends after the second run).
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+            while (!future.isDone() && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            // Exactly: submitted, starting, done, submitted, starting, done.
+            // No duplicate submitted before the first run.
+            assertEquals(List.of("submitted", "starting", "done:null", "submitted", "starting", "done:null"),
+                    listener.events);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void nullFirstGetNextRunTimeFiresSubmittedThenDone() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            Trigger trigger = new ListTrigger(List.of());
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener();
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                    }, listener), trigger);
+            assertTrue(future.isDone(), "the future should be done immediately");
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertEquals(List.of("submitted", "done:null"), listener.events);
+            future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS); // returns null
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void throwingFirstGetNextRunTimeFiresSubmittedAbortedThenDone() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            Trigger trigger = new Trigger() {
+                @Override
+                public Date getNextRunTime(LastExecution lastExecutionInfo, Date taskScheduledTime) {
+                    throw new IllegalStateException("trigger failure");
+                }
+
+                @Override
+                public boolean skipRun(LastExecution lastExecutionInfo, Date scheduledRunTime) {
+                    return false;
+                }
+            };
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener();
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                    }, listener), trigger);
+            assertTrue(future.isDone(), "the future should be done immediately");
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertEquals(List.of("submitted", "aborted:IllegalStateException", "done:IllegalStateException"),
+                    listener.events);
+            ExecutionException thrown = assertThrows(ExecutionException.class,
+                    () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            assertInstanceOf(IllegalStateException.class, thrown.getCause());
+            assertEquals("trigger failure", thrown.getCause().getMessage());
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void cancelFromTaskStartingStopsTheRun() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            long now = System.currentTimeMillis();
+            ListTrigger trigger = new ListTrigger(List.of(new Date(now + 100)));
+            AtomicInteger runs = new AtomicInteger();
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskStarting(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task) {
+                            super.taskStarting(future, executor, task);
+                            future.cancel(false);
+                        }
+                    };
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener), trigger);
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertTrue(future.isCancelled());
+            // Let the run thread get past the cancellation: the task must not have run.
+            Thread.sleep(200);
+            assertEquals(0, runs.get(), "the task ran although cancelled during taskStarting");
+            assertEquals(List.of("submitted", "starting", "aborted:CancellationException",
+                    "done:CancellationException"), listener.events);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void cancelFromTaskDoneFiresAbortedThenDone() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            long now = System.currentTimeMillis();
+            ListTrigger trigger = new ListTrigger(List.of(new Date(now + 100)));
+            AtomicInteger runs = new AtomicInteger();
+            CountDownLatch cancelDone = new CountDownLatch(1);
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskDone(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task, Throwable exception) {
+                            super.taskDone(future, executor, task, exception);
+                            if (exception == null) {
+                                // Cancel between the end of the run and the re-arm of the next one.
+                                future.cancel(false);
+                            } else {
+                                cancelDone.countDown();
+                            }
+                        }
+                    };
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener), trigger);
+            assertTrue(cancelDone.await(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "the cancellation did not fire taskAborted then taskDone");
+            assertTrue(future.isCancelled());
+            assertEquals(1, runs.get());
+            assertEquals(List.of("submitted", "starting", "done:null", "aborted:CancellationException",
+                    "done:CancellationException"), listener.events);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void cancelFromTaskSubmittedDoesNotConsultTheTrigger() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger nextRunTimeCalls = new AtomicInteger();
+            Trigger trigger = new Trigger() {
+                @Override
+                public Date getNextRunTime(LastExecution lastExecutionInfo, Date taskScheduledTime) {
+                    nextRunTimeCalls.incrementAndGet();
+                    return new Date(System.currentTimeMillis() + 100);
+                }
+
+                @Override
+                public boolean skipRun(LastExecution lastExecutionInfo, Date scheduledRunTime) {
+                    return false;
+                }
+            };
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskSubmitted(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task) {
+                            super.taskSubmitted(future, executor, task);
+                            future.cancel(false);
+                        }
+                    };
+            ScheduledFuture<?> future = executor.schedule(
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                    }, listener), trigger);
+            assertTrue(future.isCancelled());
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertEquals(List.of("submitted", "aborted:CancellationException", "done:CancellationException"),
+                    listener.events);
+            // Cancelled during the submission notification: the trigger is not consulted.
+            assertEquals(0, nextRunTimeCalls.get());
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
     /** A trigger that returns the given instants in order, then null. */
     static class ListTrigger implements Trigger {
         private final List<Date> instants;

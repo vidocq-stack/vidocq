@@ -83,20 +83,11 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
         long due = dueNanos;
         long now = System.nanoTime();
         if (due - now > 0) {
-            rearm(due - now);
+            // An early wake-up: re-arm for the remainder of the delay.
+            armTimer(due - now);
             return;
         }
         onDue();
-    }
-
-    /** Re-arms the dispatch for the remainder of the delay. */
-    private void rearm(long delayNanos) {
-        try {
-            timerFuture(owner().armTimer(this::dispatch, delayNanos));
-        } catch (RuntimeException e) {
-            // The timer is stopped: the executor was shut down and cancelled this future.
-            cancel(false);
-        }
     }
 
     /** The due time has been reached: the subclass decides to run or to skip. */
@@ -104,8 +95,9 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
 
     /** Arms the timer for the next run; the delay is in nanoseconds. The caller sets dueNanos. */
     protected final void armTimer(long delayNanos) {
+        long number = nextArmingNumber();
         try {
-            timerFuture(owner().armTimer(this::dispatch, delayNanos));
+            timerFuture(number, owner().armTimer(this::dispatch, delayNanos));
         } catch (RuntimeException e) {
             // The timer is stopped: the executor was shut down and cancelled this future.
             cancel(false);
@@ -124,6 +116,11 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
             return;
         }
         runDoneFired.set(false);
+        if (isDone()) {
+            // Cancelled between the first check and the reset of the per-run guard: the
+            // cancellation already fired its events, the run does not happen.
+            return;
+        }
         runningThread = Thread.currentThread();
         try {
             if (capture != null) {
@@ -133,8 +130,7 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
             }
         } catch (Throwable t) {
             // The context could not be applied (a snapshot begin() threw): the run
-            // never happened.
-            fireDone(t);
+            // never happened. The subclass fires the events and completes the future.
             onContextFailure(t);
         } finally {
             runningThread = null;
@@ -159,6 +155,18 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
         }
     }
 
+    /**
+     * Fires {@code taskAborted} and {@code taskDone} with the given error, once.
+     * Used when the series ends before the first run: the trigger refused it
+     * (a null next run time or a failure of getNextRunTime).
+     */
+    protected final void fireAbortedAndDone(Throwable error) {
+        if (listener != null && runDoneFired.compareAndSet(false, true)) {
+            fire(() -> listener.taskAborted(this, owner(), task, error));
+            fire(() -> listener.taskDone(this, owner(), task, error));
+        }
+    }
+
     /** Runs the listener action, swallowing any failure it throws. */
     @SuppressWarnings("java:S1181") // A listener that throws, even an Error, must not break the task.
     protected final void fire(Runnable action) {
@@ -171,9 +179,12 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
 
     @Override
     protected void fireCancelEvents() {
-        // Shares the per-run guard with the taskDone of the run in flight: whichever
-        // fires first claims the done of the run, the cancellation is then silent.
-        if (listener != null && runDoneFired.compareAndSet(false, true)) {
+        // A successful cancel always fires taskAborted then taskDone, once: the per-run
+        // guard is set so that the run in flight stays silent, but the cancellation
+        // itself is never silent, even when the run already fired its taskDone (a
+        // cancel from taskDone, between the end of a run and the re-arm).
+        runDoneFired.set(true);
+        if (listener != null) {
             CancellationException cause = new CancellationException();
             if (capture != null) {
                 capture.run(() -> {

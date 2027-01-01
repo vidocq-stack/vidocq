@@ -36,10 +36,12 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -355,6 +357,224 @@ class ManagedPeriodicTaskTest {
             executor.scheduleAtFixedRate(twoRuns::countDown, 0, 50, TimeUnit.MILLISECONDS);
             assertTrue(twoRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS),
                     "the periodic runs took a permit of the maxAsync bound");
+        } finally {
+            release.countDown();
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void getInTaskDoneOfAFailingRunReturnsTheFailure() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            AtomicReference<Throwable> getError = new AtomicReference<>();
+            CountDownLatch doneCalled = new CountDownLatch(1);
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskDone(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task, Throwable exception) {
+                            super.taskDone(future, executor, task, exception);
+                            if (exception != null) {
+                                try {
+                                    ((ScheduledFuture<?>) future).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                                } catch (Throwable t) {
+                                    getError.set(t);
+                                } finally {
+                                    doneCalled.countDown();
+                                }
+                            }
+                        }
+                    };
+            ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                        if (runs.incrementAndGet() == 1) {
+                            throw new IllegalStateException("boom");
+                        }
+                    }, listener), 0, 50, TimeUnit.MILLISECONDS);
+            assertTrue(doneCalled.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "taskDone was not called");
+            assertInstanceOf(ExecutionException.class, getError.get(),
+                    "get() in taskDone should throw ExecutionException, got: " + getError.get());
+            assertInstanceOf(IllegalStateException.class, ((ExecutionException) getError.get()).getCause());
+            assertEquals("boom", ((ExecutionException) getError.get()).getCause().getMessage());
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void cancelFromTaskStartingStopsTheRun() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskStarting(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task) {
+                            super.taskStarting(future, executor, task);
+                            future.cancel(false);
+                        }
+                    };
+            ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
+                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener),
+                    0, 50, TimeUnit.MILLISECONDS);
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertTrue(future.isCancelled());
+            // Let the run thread get past the cancellation: the command must not have run.
+            Thread.sleep(200);
+            assertEquals(0, runs.get(), "the command ran although cancelled during taskStarting");
+            assertEquals(List.of("submitted", "starting", "aborted:CancellationException",
+                    "done:CancellationException"), listener.events);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void cancelFromTaskDoneFiresAbortedThenDone() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            CountDownLatch cancelDone = new CountDownLatch(1);
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskDone(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task, Throwable exception) {
+                            super.taskDone(future, executor, task, exception);
+                            if (exception == null) {
+                                // Cancel between the end of the run and the re-arm of the next one.
+                                future.cancel(false);
+                            } else {
+                                cancelDone.countDown();
+                            }
+                        }
+                    };
+            ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
+                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener),
+                    0, 50, TimeUnit.MILLISECONDS);
+            assertTrue(cancelDone.await(TIMEOUT_SECONDS, TimeUnit.SECONDS),
+                    "the cancellation did not fire taskAborted then taskDone");
+            assertTrue(future.isCancelled());
+            assertEquals(1, runs.get());
+            assertEquals(List.of("submitted", "starting", "done:null", "aborted:CancellationException",
+                    "done:CancellationException"), listener.events);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void aNegativeInitialDelayOfAFixedRateStartsAtOnceWithoutCatchUpBurst() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            CountDownLatch firstRun = new CountDownLatch(1);
+            ScheduledFuture<?> future = executor.scheduleAtFixedRate(() -> {
+                runs.incrementAndGet();
+                firstRun.countDown();
+            }, -10, 1, TimeUnit.SECONDS);
+            assertTrue(firstRun.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the first run did not start at once");
+            // A negative initial delay is treated as zero: one run at once, then one per
+            // period — no burst of catch-up runs.
+            Thread.sleep(300);
+            assertEquals(1, runs.get(), "a burst of catch-up runs: " + runs.get());
+            future.cancel(false);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void aNegativeInitialDelayOfAFixedDelayStartsAtOnce() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            CountDownLatch firstRun = new CountDownLatch(1);
+            ScheduledFuture<?> future = executor.scheduleWithFixedDelay(() -> {
+                runs.incrementAndGet();
+                firstRun.countDown();
+            }, -10, 1, TimeUnit.SECONDS);
+            assertTrue(firstRun.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the first run did not start at once");
+            Thread.sleep(300);
+            assertEquals(1, runs.get(), "a burst of catch-up runs: " + runs.get());
+            future.cancel(false);
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void cancelFromTaskSubmittedDoesNotArmThePeriodicTask() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            ManagedScheduledListenerTest.RecordingListener listener =
+                    new ManagedScheduledListenerTest.RecordingListener() {
+                        @Override
+                        public void taskSubmitted(Future<?> future, jakarta.enterprise.concurrent.ManagedExecutorService executor,
+                                Object task) {
+                            super.taskSubmitted(future, executor, task);
+                            future.cancel(false);
+                        }
+                    };
+            ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
+                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener),
+                    10, 1, TimeUnit.SECONDS);
+            assertTrue(future.isCancelled());
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertEquals(List.of("submitted", "aborted:CancellationException", "done:CancellationException"),
+                    listener.events);
+            // The future was never armed: no remaining delay.
+            assertEquals(0, future.getDelay(TimeUnit.NANOSECONDS));
+            Thread.sleep(200);
+            assertEquals(0, runs.get(), "a run started although cancelled during taskSubmitted");
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
+    @Timeout(30)
+    void aLateFixedRateRunReArmsWithAFreshTimerFuture() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            AtomicInteger runs = new AtomicInteger();
+            CountDownLatch firstStarted = new CountDownLatch(1);
+            ScheduledFuture<?> future = executor.scheduleAtFixedRate(() -> {
+                if (runs.incrementAndGet() == 1) {
+                    firstStarted.countDown();
+                    awaitQuietly(release);
+                }
+            }, 0, 300, TimeUnit.MILLISECONDS);
+            assertTrue(firstStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            // Let the first run fall late: the following runs start at once (a delay near
+            // zero), the path where the timer can fire before the arming thread stores
+            // its future.
+            Thread.sleep(700);
+            release.countDown();
+            // Once the catch-up is over, the timer future tracks the pending arming: its
+            // delay is positive while the next run is awaited.
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
+            long delay = 0;
+            while (System.nanoTime() < deadline) {
+                delay = future.getDelay(TimeUnit.MILLISECONDS);
+                if (delay > 0) {
+                    break;
+                }
+                Thread.sleep(5);
+            }
+            assertTrue(delay > 0, "the timer future does not track the pending arming: delay=" + delay);
+            future.cancel(false);
         } finally {
             release.countDown();
             Huygens.shutdown(executor);

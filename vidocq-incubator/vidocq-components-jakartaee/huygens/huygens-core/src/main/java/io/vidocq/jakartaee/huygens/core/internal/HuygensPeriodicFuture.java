@@ -53,7 +53,8 @@ public final class HuygensPeriodicFuture extends HuygensRecurringFuture<Void> {
     /** Arms the first run; called by the executor on the scheduling thread. */
     void start(long initialDelayNanos) {
         dueNanos = System.nanoTime() + initialDelayNanos;
-        timerFuture(owner().armTimer(this::dispatch, initialDelayNanos));
+        long number = nextArmingNumber();
+        timerFuture(number, owner().armTimer(this::dispatch, initialDelayNanos));
     }
 
     @Override
@@ -68,19 +69,25 @@ public final class HuygensPeriodicFuture extends HuygensRecurringFuture<Void> {
     @Override
     protected void runInContext() {
         fireStarting();
+        if (isDone()) {
+            // Cancelled during taskStarting: the command does not run.
+            return;
+        }
         Throwable error = null;
         try {
             command.run();
         } catch (Throwable t) {
             error = t;
-        } finally {
-            fireDone(error);
         }
         if (error != null) {
-            // A run that throws ends the series: get() throws an ExecutionException.
+            // A run that throws ends the series: complete the future BEFORE firing
+            // taskDone, so a get() from the listener thread returns the failure
+            // instead of hanging.
             fail(error);
+            fireDone(error);
             return;
         }
+        fireDone(null);
         if (isDone()) {
             // Cancelled during the run: the series is stopped.
             return;
@@ -91,7 +98,10 @@ public final class HuygensPeriodicFuture extends HuygensRecurringFuture<Void> {
     @Override
     protected void onContextFailure(Throwable failure) {
         // The context could not be applied: the run never happened, the series ends.
+        // Complete the future BEFORE firing taskDone, so a get() from the listener
+        // thread returns the failure instead of hanging.
         fail(failure);
+        fireDone(failure);
     }
 
     /**

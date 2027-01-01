@@ -129,9 +129,8 @@ public sealed class HuygensFutureTask<V> extends FutureTask<V> implements Huygen
 
     /**
      * Fires {@code taskAborted} and {@code taskDone}, once, when the task is
-     * cancelled. The recurring tasks override this to share their per-run guard
-     * with the {@code taskDone} of the run in flight, so a cancellation landing
-     * while a run is ending does not fire a second {@code taskDone}.
+     * cancelled. The recurring tasks override this: a successful cancel always
+     * fires both, and sets their per-run guard so the run in flight stays silent.
      */
     protected void fireCancelEvents() {
         if (listener != null && doneFired.compareAndSet(false, true)) {

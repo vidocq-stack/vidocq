@@ -47,9 +47,9 @@ import org.junit.jupiter.api.Timeout;
  * The races and the shutdown of the managed scheduled executor service of
  * {@link Huygens}: a shutdown or a cancellation landing while a run is ending
  * must not let a new run start nor notify a submission after the done of the
- * series, the run gets a single {@code taskDone}, and a schedule racing a
- * shutdown is either rejected or cancelled, never left pending. Each scenario is
- * repeated with latches, without sleeping.
+ * series, the run and the cancellation each fire their done once, and a schedule
+ * racing a shutdown is either rejected or cancelled, never left pending. Each
+ * scenario is repeated with latches, without sleeping.
  */
 class ManagedScheduledShutdownTest {
 
@@ -116,9 +116,10 @@ class ManagedScheduledShutdownTest {
                 assertTrue(future.isCancelled());
                 listener.releaseFirstDone.countDown();
                 awaitRunEnd(runThread);
-                // The run gets a single taskDone, and no submission is notified after it.
-                long doneEvents = listener.events.stream().filter(event -> event.startsWith("done:")).count();
-                assertEquals(1, doneEvents, "the run got several taskDone events: " + listener.events);
+                // The run fired its taskDone once, and the cancellation fired
+                // taskAborted then taskDone: no submission is notified after the done.
+                assertEquals(List.of("submitted", "starting", "done:null", "aborted:CancellationException",
+                        "done:CancellationException"), listener.events);
                 assertNoSubmissionAfterLastDone(listener.events);
                 assertEquals(1, runs.get(), "more than one run: " + runs.get());
             } finally {

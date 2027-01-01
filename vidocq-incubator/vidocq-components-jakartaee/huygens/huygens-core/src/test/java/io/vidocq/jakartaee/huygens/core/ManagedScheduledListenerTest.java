@@ -370,6 +370,31 @@ class ManagedScheduledListenerTest {
         }
     }
 
+    @Test
+    @Timeout(30)
+    void cancelFromTaskSubmittedDoesNotArmTheTimer() throws Exception {
+        ManagedScheduledExecutorService executor = executor();
+        try {
+            RecordingListener listener = new RecordingListener() {
+                @Override
+                public void taskSubmitted(Future<?> future, ManagedExecutorService executor, Object task) {
+                    super.taskSubmitted(future, executor, task);
+                    future.cancel(false);
+                }
+            };
+            ScheduledFuture<?> future = executor.schedule(new TestRunnable(() -> {
+            }, listener), 10, TimeUnit.SECONDS);
+            assertTrue(future.isCancelled());
+            assertTrue(listener.awaitDone(), "taskDone was not called");
+            assertEquals(List.of("submitted", "aborted:CancellationException", "done:CancellationException"),
+                    listener.events);
+            // The future was never armed: no remaining delay.
+            assertEquals(0, future.getDelay(TimeUnit.NANOSECONDS));
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
     /** A runnable task that implements {@link ManagedTask} to provide a listener. */
     static class TestRunnable implements Runnable, ManagedTask {
         private final Runnable delegate;

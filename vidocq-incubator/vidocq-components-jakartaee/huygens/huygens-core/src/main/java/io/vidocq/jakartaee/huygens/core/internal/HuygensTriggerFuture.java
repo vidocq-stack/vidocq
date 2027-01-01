@@ -69,6 +69,11 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
     // Completed with the outcome of the run current or next at the moment of the call,
     // then replaced by a fresh future. A null outcome means the series is over.
     private volatile CompletableFuture<RunOutcome<V>> current = new CompletableFuture<>();
+    // While the run thread notifies the listener events that end a run (taskDone,
+    // taskAborted), a get() from THAT thread returns the outcome in notified instead
+    // of waiting on current, which is not completed yet or already the next run.
+    private volatile Thread notifying;
+    private volatile RunOutcome<V> notified;
 
     public HuygensTriggerFuture(Runnable runnable, HuygensContextService context,
             HuygensScheduledExecutor owner, Trigger trigger) {
@@ -86,26 +91,40 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
 
     /**
      * Computes the first run time and arms the timer; called by the executor on the
-     * scheduling thread. A null answer completes the future immediately; a failure
-     * completes it exceptionally.
+     * scheduling thread. The submission is notified exactly once, before the trigger
+     * is consulted: a null answer fires taskDone and completes the future immediately,
+     * a failure fires taskAborted then taskDone and completes it exceptionally.
      */
     void start() {
+        taskSubmitted(owner());
+        if (isDone()) {
+            // Cancelled during the submission notification: the trigger is not
+            // consulted and the future is not armed.
+            return;
+        }
         Date next;
         try {
             next = trigger.getNextRunTime(null, scheduledAt);
         } catch (Throwable t) {
+            fireAbortedAndDone(t);
             endSeriesExceptionally(t);
             return;
         }
         if (next == null) {
+            fireDone(null);
             endSeries();
             return;
         }
-        arm(next);
+        arm(next, false);
     }
 
-    /** Arms the timer for the given run time. */
-    private void arm(Date next) {
+    /**
+     * Arms the timer for the given run time. When {@code notifySubmission} is true,
+     * the submission of this run is notified after the cancellation check, so a
+     * cancellation landing while the trigger computed the next run time notifies
+     * nothing after the done of the series.
+     */
+    private void arm(Date next, boolean notifySubmission) {
         if (isDone()) {
             // Cancelled while the trigger computed the next run time: the series is stopped.
             return;
@@ -120,7 +139,13 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
         if (isDone()) {
             return;
         }
-        taskSubmitted(owner());
+        if (notifySubmission) {
+            taskSubmitted(owner());
+            if (isDone()) {
+                // Cancelled during the submission notification: the timer is not armed.
+                return;
+            }
+        }
         armTimer(delayNanos);
     }
 
@@ -154,19 +179,38 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
         SkippedException skipped = skipFailure != null
                 ? new SkippedException(skipFailure)
                 : new SkippedException();
-        if (listener != null) {
-            fire(() -> listener.taskAborted(this, owner(), task, skipped));
+        RunOutcome<V> outcome = new RunOutcome<>(null, skipFailure, true);
+        // Fire taskAborted and taskDone with the outcome visible to a get() from the
+        // listener thread: it returns the skipped run's outcome instead of hanging.
+        notifying = Thread.currentThread();
+        notified = outcome;
+        try {
+            if (listener != null) {
+                fire(() -> listener.taskAborted(this, owner(), task, skipped));
+            }
+            fireDone(skipped);
+        } finally {
+            notifying = null;
+            notified = null;
         }
-        fireDone(skipped);
+        // The run never happened: runStart and runEnd are the later of now and the
+        // scheduled instant, so a trigger that dereferences getRunEnd (CronTrigger)
+        // does not fail and the series advances.
+        Date now = new Date();
+        Date runTime = now.before(due) ? due : now;
         lastResult = null;
-        lastExecution = new HuygensLastExecution(task, null, due, null, null);
-        completeCurrent(new RunOutcome<>(null, skipFailure, true));
+        lastExecution = new HuygensLastExecution(task, null, due, runTime, runTime);
+        completeCurrent(outcome);
         computeNext();
     }
 
     /** One run of the task, inside the captured context: starting, task, done, next. */
     private void runTask() {
         fireStarting();
+        if (isDone()) {
+            // Cancelled during taskStarting: the task does not run.
+            return;
+        }
         // The clock of the timer and the wall clock differ by a few ms: the run start
         // and run end are never before the scheduled instant.
         Date scheduled = scheduledInstant;
@@ -180,24 +224,29 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
             result = executeTask();
         } catch (Throwable t) {
             error = t;
-        } finally {
-            fireDone(error);
         }
         Date runEnd = new Date();
         if (runEnd.before(runStart)) {
             runEnd = runStart;
         }
-        if (error == null) {
-            @SuppressWarnings("unchecked")
-            V value = (V) result;
-            lastResult = value;
-            lastExecution = new HuygensLastExecution(task, result, scheduled, runStart, runEnd);
-            completeCurrent(new RunOutcome<>(value, null, false));
-        } else {
-            lastResult = null;
-            lastExecution = new HuygensLastExecution(task, null, scheduled, runStart, runEnd);
-            completeCurrent(new RunOutcome<>(null, error, false));
+        @SuppressWarnings("unchecked")
+        V value = (V) result;
+        RunOutcome<V> outcome = error == null
+                ? new RunOutcome<>(value, null, false)
+                : new RunOutcome<>(null, error, false);
+        // Fire taskDone with the outcome visible to a get() from the listener thread:
+        // it returns that run's result or failure instead of hanging on current.
+        notifying = Thread.currentThread();
+        notified = outcome;
+        try {
+            fireDone(error);
+        } finally {
+            notifying = null;
+            notified = null;
         }
+        lastResult = error == null ? value : null;
+        lastExecution = new HuygensLastExecution(task, error == null ? result : null, scheduled, runStart, runEnd);
+        completeCurrent(outcome);
         computeNext();
     }
 
@@ -215,11 +264,24 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
 
     @Override
     protected void onContextFailure(Throwable failure) {
-        // The context could not be applied: the run never happened. Record the failure
-        // for get(), and let the trigger advance like after a run that threw.
+        // The context could not be applied: the run never happened. Fire taskDone
+        // with the outcome visible to a get() from the listener thread, record the
+        // failure for get(), and let the trigger advance like after a run that threw.
+        RunOutcome<V> outcome = new RunOutcome<>(null, failure, false);
+        Date scheduled = scheduledInstant;
+        Date now = new Date();
+        Date runTime = now.before(scheduled) ? scheduled : now;
         lastResult = null;
-        lastExecution = new HuygensLastExecution(task, null, scheduledInstant, null, null);
-        completeCurrent(new RunOutcome<>(null, failure, false));
+        lastExecution = new HuygensLastExecution(task, null, scheduled, runTime, runTime);
+        notifying = Thread.currentThread();
+        notified = outcome;
+        try {
+            fireDone(failure);
+        } finally {
+            notifying = null;
+            notified = null;
+        }
+        completeCurrent(outcome);
         computeNext();
     }
 
@@ -248,7 +310,7 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
             endSeries();
             return;
         }
-        arm(next);
+        arm(next, true);
     }
 
     /** Ends the series normally: get() returns the last result. */
@@ -287,6 +349,14 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
     @SuppressWarnings("java:S1130")
     private V get0(boolean timed, long timeout, TimeUnit unit)
             throws InterruptedException, ExecutionException, TimeoutException {
+        // A get() from the thread that is notifying the listener events that end a
+        // run returns that run's outcome directly: current is not completed yet, or
+        // already replaced by the next run.
+        Thread notifyingThread = notifying;
+        RunOutcome<V> notifiedOutcome = notified;
+        if (Thread.currentThread() == notifyingThread && notifiedOutcome != null) {
+            return notifiedOutcome.get();
+        }
         CompletableFuture<RunOutcome<V>> pending = current;
         if (isDone()) {
             return seriesResult();
