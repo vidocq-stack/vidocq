@@ -105,6 +105,35 @@ class GrpcWebClientBodyTest {
                 "ab".getBytes(StandardCharsets.US_ASCII), resp.firstMessage().orElseThrow());
     }
 
+    /** A length with the top bit set, one past the body, or a frame cut short: an IOException, never an unchecked one. */
+    @ParameterizedTest
+    @MethodSource("malformedBodies")
+    void aBodyThatIsNotASequenceOfFramesFailsWithAnIoException(String name, byte[] wire) throws Exception {
+        serve("application/grpc-web", out -> {
+            out.write(header(wire.length));
+            out.write(wire);
+        });
+        var client = client(GrpcWebClient.Mode.BINARY, Duration.ofSeconds(10));
+
+        var failure = assertThrows(IOException.class, () -> client.unary("/svc/M", new byte[] {1}), name);
+
+        assertTrue(String.valueOf(failure.getMessage()).contains("truncated gRPC-Web"), failure.getMessage());
+    }
+
+    private static Stream<org.junit.jupiter.params.provider.Arguments> malformedBodies() {
+        return Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of(
+                        "a length with the top bit set",
+                        new byte[] {0, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF}),
+                org.junit.jupiter.params.provider.Arguments.of(
+                        "a length of 2 GiB", new byte[] {0, 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xF0}),
+                org.junit.jupiter.params.provider.Arguments.of(
+                        "a length that overflows past a first frame",
+                        concat(messageFrame("a"), new byte[] {0, 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xF0})),
+                org.junit.jupiter.params.provider.Arguments.of("a prefix cut short", new byte[] {0, 0, 0}),
+                org.junit.jupiter.params.provider.Arguments.of("a payload cut short", new byte[] {0, 0, 0, 0, 9, 1}));
+    }
+
     @Test
     void aTextBodyThatIsNotBase64FailsTheCall() throws Exception {
         byte[] wire = "AB=C!!!!".getBytes(StandardCharsets.US_ASCII);

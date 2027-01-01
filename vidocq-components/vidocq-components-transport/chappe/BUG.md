@@ -205,6 +205,20 @@ cause hypothesis, and status.
   left: the disconnect probe of the HTTP/1.1 connection is armed for the handler's run, not for the body producer
   thread the call runs on, and an idle timeout for a streamed HTTP/1.1 response needs the transport. Left to the
   maintainer.
+## BUG-20270101-108 — gRPC-Web client: the length of a frame was read as a signed int, and a malformed body threw an unchecked exception
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-grpc-web-client-frame-length)
+- **Module**: `chappe-grpc-client` (`GrpcWebClient.parseBody`)
+- **Symptom**: a response body whose frame declared a length with the top bit set (`00 FF FF FF FF`), or a length that
+  overflowed `i + 5 + len`, made `Arrays.copyOfRange` throw `IllegalArgumentException`, and a truncated frame threw
+  `IllegalStateException`: both left `unary()` and `serverStream()`, which declare `IOException` and
+  `InterruptedException` only, and the reference page says a malformed body fails with an `IOException`.
+- **Minimal repro**: `GrpcWebClientBodyTest.aBodyThatIsNotASequenceOfFramesFailsWithAnIoException` (five bodies).
+- **Cause**: the four length bytes were assembled into a signed `int`, and the bound check added to it in `int`
+  arithmetic; the other three length-prefix parsers of the project read an unsigned long.
+- **Fix**: the length is an unsigned `long`, checked against what is left of the body (`len > body.length - i - 5`)
+  before anything is copied, and a truncated prefix or payload is an `IOException`.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

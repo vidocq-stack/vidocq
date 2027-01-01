@@ -340,30 +340,34 @@ public final class GrpcWebClient {
     /**
      * Parses the gRPC-Web body (sequence of 5-byte-framed records): separates application
      * messages from the final trailer frame ({@code 0x80} prefix).
+     *
+     * @throws IOException if a frame is cut short, or declares a length past the body: a body that is not a sequence
+     *     of frames is a failure of the exchange, as a body that is not Base64 is (BUG-20270101-108)
      */
-    private static GrpcWebResponse parseBody(byte[] body) {
+    private static GrpcWebResponse parseBody(byte[] body) throws IOException {
         var messages = new ArrayList<byte[]>();
         Map<String, String> trailers = new LinkedHashMap<>();
         int i = 0;
         while (i < body.length) {
-            if (i + 5 > body.length) {
-                throw new IllegalStateException("truncated gRPC-Web frame at offset " + i);
+            if (body.length - i < 5) {
+                throw new IOException("truncated gRPC-Web frame at offset " + i);
             }
             byte flag = body[i];
-            int len = ((body[i + 1] & 0xFF) << 24)
+            long len = ((long) (body[i + 1] & 0xFF) << 24)
                     | ((body[i + 2] & 0xFF) << 16)
                     | ((body[i + 3] & 0xFF) << 8)
                     | (body[i + 4] & 0xFF);
-            if (i + 5 + len > body.length) {
-                throw new IllegalStateException("truncated gRPC-Web payload at offset " + i + ", need " + len);
+            if (len > body.length - i - 5L) {
+                throw new IOException("truncated gRPC-Web payload at offset " + i + ", need " + len);
             }
-            byte[] payload = java.util.Arrays.copyOfRange(body, i + 5, i + 5 + len);
+            int end = i + 5 + (int) len;
+            byte[] payload = java.util.Arrays.copyOfRange(body, i + 5, end);
             if ((flag & 0x80) != 0) {
                 trailers = parseTrailerPayload(payload);
             } else {
                 messages.add(payload);
             }
-            i += 5 + len;
+            i = end;
         }
         int status = -1;
         String message = null;
