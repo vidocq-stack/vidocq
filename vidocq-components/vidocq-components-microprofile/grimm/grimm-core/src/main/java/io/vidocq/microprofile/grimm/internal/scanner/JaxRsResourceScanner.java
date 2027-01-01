@@ -732,15 +732,17 @@ final class JaxRsResourceScanner {
         Type entityType = (entityIndex >= 0) ? paramGenericTypes[entityIndex] : null;
         var modelBody = OASFactory.createObject(
                 org.eclipse.microprofile.openapi.models.parameters.RequestBody.class);
+        org.eclipse.microprofile.openapi.annotations.media.Schema entitySchemaAnnotation = entityIndex >= 0
+                ? findAnnotation(paramAnnotations[entityIndex], org.eclipse.microprofile.openapi.annotations.media.Schema.class)
+                : null;
         if (explicit != null) {
+            // A hidden entity is not inferred into the content the method declares either.
+            boolean hiddenEntity = entitySchemaAnnotation != null && entitySchemaAnnotation.hidden();
             applyExplicitRequestBody(modelBody, explicit,
-                    body.schemaType() != null ? body.schemaType() : entityType);
+                    body.schemaType() != null ? body.schemaType() : entityType, !hiddenEntity);
         }
         if (modelBody.getContent() == null) {
             // infer content from @Consumes
-            org.eclipse.microprofile.openapi.annotations.media.Schema entitySchemaAnnotation = entityIndex >= 0
-                    ? findAnnotation(paramAnnotations[entityIndex], org.eclipse.microprofile.openapi.annotations.media.Schema.class)
-                    : null;
             modelBody.setContent(inferredRequestContent(consumes, body.schemaType(), entityType, entitySchemaAnnotation));
         }
         if (modelBody.getRequired() == null) {
@@ -822,7 +824,7 @@ final class JaxRsResourceScanner {
     }
 
     private void applyExplicitRequestBody(org.eclipse.microprofile.openapi.models.parameters.RequestBody modelBody, RequestBody explicit,
-                                          Type bodyType) {
+                                          Type bodyType, boolean inferSchemaWhenAbsent) {
         if (!explicit.description().isEmpty()) {
             modelBody.setDescription(explicit.description());
         }
@@ -834,7 +836,7 @@ final class JaxRsResourceScanner {
         }
         AnnotationModelMappings.applyExtensions(modelBody, explicit.extensions());
         if (explicit.content().length > 0) {
-            modelBody.setContent(explicitContent(explicit.content(), bodyType, true));
+            modelBody.setContent(explicitContent(explicit.content(), bodyType, inferSchemaWhenAbsent));
         }
     }
 
@@ -1482,9 +1484,11 @@ final class JaxRsResourceScanner {
                                         MediaType mediaType,
                                         Type schemaType,
                                         boolean inferSchemaWhenAbsent) {
-        if (schemaGenerator != null && SchemaGenerator.hasContent(contentAnnotation.schema())) {
+        // @Content(schema = @Schema(hidden = true)): the media type publishes no schema, and none is inferred.
+        boolean hiddenSchema = contentAnnotation.schema().hidden();
+        if (schemaGenerator != null && !hiddenSchema && SchemaGenerator.hasContent(contentAnnotation.schema())) {
             mediaType.setSchema(schemaGenerator.generate(schemaType, contentAnnotation.schema()));
-        } else if (schemaGenerator != null && inferSchemaWhenAbsent && schemaType != null) {
+        } else if (schemaGenerator != null && !hiddenSchema && inferSchemaWhenAbsent && schemaType != null) {
             mediaType.setSchema(schemaGenerator.generate(schemaType));
         }
         if (!contentAnnotation.example().isEmpty()) {

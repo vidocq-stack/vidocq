@@ -48,6 +48,20 @@ Track reproducible bugs with:
 - **Cause**: the `hidden` attribute was never read for an enum.
 - **Fix**: a hidden enum gives a plain `type: string` schema, no component and no constants, as a hidden class gives a
   plain object.
+### BUG-20270101-261 — A request entity marked hidden was published when the method also declared the content of the body
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-hidden-request-body)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `@Schema(hidden = true)` on the entity argument was read only when the body content was inferred. With an
+  `@RequestBody(content = ...)` on the argument or the method, the schema was inferred from the entity type,
+  registered as a component and referenced. `@Content(schema = @Schema(hidden = true))` counted as no schema and was
+  replaced by the inferred one.
+- **Minimal repro**: `HiddenRequestBodyTest` (the first two tests).
+- **Cause**: the explicit-content path never read the entity's `@Schema` and ignored `hidden` of the content's schema.
+- **Fix**: a hidden entity is not inferred into declared content, and a hidden `@Content` schema publishes no schema and
+  infers none.
 
 ## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 
