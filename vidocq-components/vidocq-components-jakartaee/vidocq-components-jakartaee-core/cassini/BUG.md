@@ -2367,3 +2367,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   captures, fewer default captures) and only ranks those by `@Consumes` and `@Produces`; a request that fits none of
   them gets `415` or `406` with no other template to fall back on. `MediaTypes.quality` and the `qs` weight are
   clamped to 0..1, and NaN is read as 1 (RFC 9110 §12.4.2).
+## BUG-20270101-157 — Application singletons of providers that share an annotated ancestor were collapsed to one
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-application-singletons)
+- **Severity**: medium (a provider, a security filter among them, never registered)
+- **Symptom**: `Application.getSingletons()` instances were kept by the class that carries `@Provider` or `@Path`, the
+  first annotated ancestor. Two singletons of subclasses of one annotated provider shared that key, and the last replaced
+  the others: a filter the application listed never ran.
+- **Minimal repro**: `ApplicationSingletonProvidersTest.everySingletonOfAProviderIsRegistered`.
+- **Cause**: `CassiniStackBuilderImpl.collectApplication` put each singleton under its annotated class.
+- **Fix**: a provider singleton that another replaces under the same key is given back and registered for itself, as
+  the providers given to the builder are; a replaced resource instance is logged as a warning, the last one being
+  served as before.

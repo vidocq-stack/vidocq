@@ -45,6 +45,8 @@ import java.util.function.Function;
  */
 final class CassiniStackBuilderImpl implements CassiniStack.Builder {
 
+    private static final System.Logger LOG = System.getLogger(CassiniStackBuilderImpl.class.getName());
+
     private Application application;
     private ResourceFactory resourceFactory;
     private BeanProvider beanProvider;
@@ -87,7 +89,8 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
     public CassiniStack build() {
         Set<Class<?>> resourceClasses = new LinkedHashSet<>();
         Map<Class<?>, Object> resourceSingletons = new LinkedHashMap<>();
-        collectApplication(resourceClasses, resourceSingletons);
+        List<Object> sharedClassProviders = new ArrayList<>();
+        collectApplication(resourceClasses, resourceSingletons, sharedClassProviders);
         Set<Class<?>> listed = Set.copyOf(resourceClasses);
         Set<Class<?>> providersOnly = mergeBeanClasses(resourceClasses);
 
@@ -97,7 +100,7 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         for (Class<?> c : resourceClasses) {
             if (c.isAnnotationPresent(jakarta.ws.rs.Path.class) && !providersOnly.contains(c)) pathClasses.add(c);
         }
-        registerProviders(providers, resourceClasses, listed, resourceSingletons);
+        registerProviders(providers, resourceClasses, listed, resourceSingletons, sharedClassProviders);
 
         var routes = RouteRegistry.discover(pathClasses.toArray(Class<?>[]::new));
         RuntimeGeneration.stackBuilt(pathClasses);
@@ -130,7 +133,7 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
      * features they hold registered, a class registered already left out (Configurable#register).
      */
     private void registerProviders(Registries providers, Set<Class<?>> classes, Set<Class<?>> listed,
-                                   Map<Class<?>, Object> singletons) {
+                                   Map<Class<?>, Object> singletons, List<Object> sharedClassProviders) {
         Function<Class<?>, Object> maker = c -> makeProvider(c, providers);
         StackFeatures features = new StackFeatures(maker,
                 c -> c.isAnnotationPresent(jakarta.ws.rs.Path.class), applicationProperties());
@@ -144,8 +147,11 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
                 if (inst instanceof jakarta.ws.rs.core.Feature feature) features.configure(feature);
             }
         }
-        // Extra providers passed explicitly via builder.provider()
-        for (Object inst : extraProviders) {
+        // Extra providers passed explicitly via builder.provider(), and the singletons of the Application that another
+        // singleton shares its annotated class with: each one is a provider of its own.
+        List<Object> extras = new ArrayList<>(extraProviders);
+        extras.addAll(sharedClassProviders);
+        for (Object inst : extras) {
             Class<?> c = jaxrsAnnotatedClass(inst.getClass());
             singletons.putIfAbsent(c, inst);
             providers.register(inst, inst.getClass());
@@ -245,16 +251,30 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
                 && StackFeatures.isProviderType(c);
     }
 
-    /** The classes and singletons of the {@link Application}, singletons keyed by their JAX-RS class. */
+    /**
+     * The classes and singletons of the {@link Application}, singletons keyed by their JAX-RS class. Another singleton
+     * that shares that class (two subclasses of an annotated provider, say) took the place of the one kept: a provider it
+     * replaced is given back in {@code sharedClassProviders}, to be registered for itself, and a resource that would be
+     * replaced is logged, the last one being the one served.
+     */
     @SuppressWarnings("java:S1874") // Application.getSingletons() is deprecated, but an application may still override it
-    private void collectApplication(Set<Class<?>> resourceClasses, Map<Class<?>, Object> resourceSingletons) {
+    private void collectApplication(Set<Class<?>> resourceClasses, Map<Class<?>, Object> resourceSingletons,
+                                    List<Object> sharedClassProviders) {
         if (application == null) return;
         if (application.getClasses() != null) resourceClasses.addAll(application.getClasses());
         if (application.getSingletons() != null) {
             for (Object o : application.getSingletons()) {
                 Class<?> jaxrsClass = jaxrsAnnotatedClass(o.getClass());
                 resourceClasses.add(jaxrsClass);
-                resourceSingletons.put(jaxrsClass, o);
+                Object replaced = resourceSingletons.put(jaxrsClass, o);
+                if (replaced == null || replaced == o) continue;
+                if (StackFeatures.isProviderType(replaced.getClass())) {
+                    sharedClassProviders.add(replaced);
+                } else {
+                    LOG.log(System.Logger.Level.WARNING, "The Application lists two singletons of " + jaxrsClass
+                            + " (" + replaced.getClass().getName() + " and " + o.getClass().getName() + "): only the last"
+                            + " one is served");
+                }
             }
         }
     }
