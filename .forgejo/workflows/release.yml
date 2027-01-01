@@ -202,9 +202,10 @@ jobs:
           set -euo pipefail
           if [ "$DRY_RUN" != "true" ]; then
             python3 -I -B .forgejo/scripts/publish-codefloe-maven.py publish --root . --version "$RELEASE_VERSION"
-          # A dry run stops at verify: central-publishing makes its bundle in the deploy phase only.
+          # A dry run stops at verify: central-publishing makes its bundle in the deploy phase only, so the script says
+          # plainly that there is none. It still fails on a bundle that holds a file of another version.
           elif ! python3 -I -B .forgejo/scripts/publish-codefloe-maven.py publish --root . --version "$RELEASE_VERSION" --dry-run; then
-            echo "::warning::no bundle to check in a dry run; the real release uploads the one it sends to Central"
+            echo "::warning::a real release would stop here: the bundle holds a file of another version"
           fi
 
       - name: Notify Slack, release success
