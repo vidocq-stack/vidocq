@@ -102,16 +102,17 @@ public final class WebSocketFrameReader {
         checkHeader(fin, rsv, opcode, masked, role, len7);
         long payloadLen = readPayloadLength(len7, src, channels.inFrame());
         budget.check(opcode, payloadLen);
+        ReadableByteChannel payloadChannel = (opcode & 0x8) == 0 ? channels.dataPayload() : channels.inFrame();
 
         if (!masked) {
-            byte[] payload = readPayload(src, channels.inFrame(), (int) payloadLen);
+            byte[] payload = readPayload(src, payloadChannel, (int) payloadLen);
             return new WebSocketFrame(fin, opcode, ByteBuffer.wrap(payload));
         }
         ensure(src, channels.inFrame(), 4);
         var mask = new byte[4];
         src.get(mask);
 
-        byte[] payload = readPayload(src, channels.inFrame(), (int) payloadLen);
+        byte[] payload = readPayload(src, payloadChannel, (int) payloadLen);
         for (int i = 0; i < payload.length; i++) {
             payload[i] ^= mask[i & 3];
         }
@@ -142,20 +143,30 @@ public final class WebSocketFrameReader {
 
     /**
      * Where a frame is read from: its first byte from {@code idle}, a wait between two frames that nothing
-     * bounds, the rest from {@code inFrame}, which the server bounds by {@code readTimeout}.
+     * bounds, the rest from {@code inFrame}, which the server bounds by {@code readTimeout}, but for the payload of a
+     * data frame, read from {@code dataPayload}: {@code inFrame} too, unless the reader bounds that payload as a whole
+     * (the message deadline {@link MessageBudget#onDataFrame} arms), where a bound on each read of it would end the
+     * session at the same time, without the Close frame the deadline sends.
      */
-    record FrameChannels(ReadableByteChannel idle, ReadableByteChannel inFrame) {}
+    record FrameChannels(ReadableByteChannel idle, ReadableByteChannel inFrame, ReadableByteChannel dataPayload) {
+
+        FrameChannels(ReadableByteChannel idle, ReadableByteChannel inFrame) {
+            this(idle, inFrame, inFrame);
+        }
+    }
 
     /**
      * What a data frame may carry: up to the limit for the first frame of a message, what is left of it after
      * the {@code assembled} bytes of the message for a continuation. Control frames are bounded by RFC 6455
      * §5.5 alone. The limit is read once the frame's header arrived, not before the wait for it: a limit
-     * another thread changed meanwhile applies to that frame.
+     * another thread changed meanwhile applies to that frame. {@code onDataFrame} runs once a data frame's header
+     * passed that check, before its payload is read: the reader of a session starts the deadline of its message there,
+     * so that a payload that comes slowly is bounded as a whole.
      */
-    record MessageBudget(LongSupplier maxMessageSize, long assembled) {
+    record MessageBudget(LongSupplier maxMessageSize, long assembled, Runnable onDataFrame) {
 
         MessageBudget(long maxMessageSize, long assembled) {
-            this(() -> maxMessageSize, assembled);
+            this(() -> maxMessageSize, assembled, () -> {});
         }
 
         void check(int opcode, long payloadLength) throws WebSocketProtocolException {
@@ -167,6 +178,7 @@ public final class WebSocketFrameReader {
                         CloseCodes.MESSAGE_TOO_BIG,
                         "Message of at least " + (already + payloadLength) + " bytes > max " + max);
             }
+            onDataFrame.run();
         }
     }
 

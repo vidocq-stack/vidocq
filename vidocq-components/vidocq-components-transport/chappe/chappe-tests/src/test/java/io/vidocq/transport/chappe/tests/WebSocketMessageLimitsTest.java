@@ -24,11 +24,9 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -153,6 +151,11 @@ class WebSocketMessageLimitsTest {
         }
     }
 
+    /**
+     * A frame whose payload stops is a message left half received: it is bounded from its header by the message
+     * deadline, and the session ends with a Close frame of 1008, as in
+     * {@link #aMessageLeftHalfReceivedEndsTheSessionAfterReadTimeout()} (BUG-20270101-63).
+     */
     @ParameterizedTest(name = "tls={0}")
     @ValueSource(booleans = {false, true})
     void aFrameWhosePayloadStopsEndsTheSessionAfterReadTimeout(boolean tls) throws Exception {
@@ -163,9 +166,11 @@ class WebSocketMessageLimitsTest {
             peer.sendRaw(headerAndMask(true, 0x2, 1000));
             peer.sendRaw(new byte[100]); // then nothing more
 
-            assertEquals(CloseCodes.ABNORMAL_CLOSURE, receiver.closeCode.get(5, SECONDS));
+            assertEquals(CloseCodes.POLICY_VIOLATION, receiver.closeCode.get(5, SECONDS));
+            var close = peer.readFrame();
+            assertEquals(0x8, close.opcode(), "a Close frame");
+            assertEquals(CloseCodes.POLICY_VIOLATION, ((close.payload()[0] & 0xFF) << 8) | (close.payload()[1] & 0xFF));
             assertTrue(peer.awaitEof(Duration.ofSeconds(5)), "the connection must be closed");
-            assertTimedOutInAMessage(receiver);
         }
     }
 
@@ -221,13 +226,6 @@ class WebSocketMessageLimitsTest {
         } catch (IOException _) {
             // the server closed the connection: what the test waits for
         }
-    }
-
-    /** The session ended on a read timeout that names a WebSocket read, not a request body. */
-    private static void assertTimedOutInAMessage(Receiver receiver) throws Exception {
-        Throwable error = receiver.error.get(5, SECONDS);
-        assertInstanceOf(SocketTimeoutException.class, error);
-        assertTrue(error.getMessage().startsWith("WebSocket message read timed out"), error.getMessage());
     }
 
     @Test

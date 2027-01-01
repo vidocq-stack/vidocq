@@ -44,6 +44,31 @@ cause hypothesis, and status.
   and the router answers 400 before any filter. A lone `%` followed by anything else is kept as it came, so the
   routes, mounts, 404 and 405 of BUG-20261216-13 still see `/legacy%zz` and `/%zz`. The key is now the same when
   read again, and a capture is decoded once.
+## BUG-20270101-63 — a WebSocket frame whose payload came slowly was bounded per read only
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-websocket-frame-deadline)
+- **Module**: `chappe-websocket` (`WebSocketConnection`, `WebSocketFrameReader.MessageBudget`)
+- **Symptom**: the open point of BUG-20261219-16. The message deadline started once the first fragment of a message
+  was read whole, so a message of one frame, the first fragment while its payload was read, and each frame of a
+  message taken in parts had none: a peer that sent the payload a byte at a time, each just under `readTimeout`,
+  held the array the frame was read into (up to `maxMessageSize`) as long as it kept going. Each byte was activity,
+  so the idle bound did not end the session either.
+- **Minimal repro**: `WebSocketPartialMessageTest.aFrameWhosePayloadTricklesIsClosedAtTheDeadline` and
+  `aFirstFragmentWhosePayloadTricklesIsClosedAtTheDeadline`: a 100-byte frame, a byte every 100 ms, message timeout
+  600 ms: no Close frame within 10 s before the fix.
+- **Cause**: `startMessageClock` ran in `handleData`, after `readFrame` returned; nothing bounded the time between a
+  data frame's header and the end of its payload but each read.
+- **Fix**: `MessageBudget` runs a callback once a data frame's header passed the size check; when no message is partly
+  received, the connection arms the message deadline there. After the frame is read, the deadline stays the
+  message's when the frame starts a message to assemble, so a message is still bounded from its first fragment, now
+  from that fragment's header; otherwise it ends before the frame is dispatched, and the handler's time is not
+  counted. With a message timeout, the payload of a data frame is read from the channel that is not bounded per
+  read, as the wait for a message's next fragment already is: the per-read bound, also `readTimeout`, raced the
+  deadline and cut the connection before its Close frame went out, so a frame whose payload stops now ends the
+  session with 1008, not 1006 (`WebSocketMessageLimitsTest.aFrameWhosePayloadStopsEndsTheSessionAfterReadTimeout`).
+  A message timeout of zero still means no bound but each read. A bound on the bytes all sessions hold in partial
+  frames is not added (as in BUG-20261219-16).
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 
@@ -349,7 +374,7 @@ cause hypothesis, and status.
   added: the deadline and `maxMessageSize` per connection, with `maxConnectionsPerAddress` and `maxConnections`, bound
   it for now.
 - **Open**: the payload of one frame, once its header arrived, is still bounded per read: a peer that sends one byte
-  of it just under `readTimeout`, again and again, holds that frame.
+  of it just under `readTimeout`, again and again, holds that frame. Closed by BUG-20270101-63 (2027-01-01).
 ## BUG-20261219-17 — `stop()` closed the socket of an HTTP/1.x request in progress as soon as the HTTP/2 streams ended
 
 - **Date**: 2026-12-19

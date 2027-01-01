@@ -170,6 +170,18 @@ public final class WebSocketConnection implements WebSocket {
      */
     private volatile long messageDeadlineNanos;
 
+    /**
+     * Whether {@link #messageDeadlineNanos} was armed for the data frame being read, at its header, with no message
+     * partly received: read by the reading thread only.
+     */
+    private boolean frameClock;
+
+    /**
+     * The deadline the last frame read was bounded by from its header, {@code 0} for none: a message it starts keeps
+     * it. Read by the reading thread only.
+     */
+    private long firstFrameDeadlineNanos;
+
     /** Set by the idle keeper when it ended the session for a message that took too long. */
     private volatile boolean messageExpired;
 
@@ -254,8 +266,12 @@ public final class WebSocketConnection implements WebSocket {
             Runnable onCloseSent) {
         this.messageTimeoutNanos = nanos(messageTimeout);
         this.onCloseSent = onCloseSent;
-        this.frameChannels = new WebSocketFrameReader.FrameChannels(
-                new ActivityChannel(channels.readChannel()), new ActivityChannel(inFrameChannel));
+        var idle = new ActivityChannel(channels.readChannel());
+        var inFrame = new ActivityChannel(inFrameChannel);
+        // With a message timeout, the payload of a data frame is bounded as a whole by the message deadline, which
+        // ends the session with a Close frame: a bound on each of its reads would race it, and cut the connection.
+        this.frameChannels =
+                new WebSocketFrameReader.FrameChannels(idle, inFrame, messageTimeoutNanos > 0L ? idle : inFrame);
         this.writeChannel = channels.writeChannel();
         this.closeable = channels.closeable();
         this.abortCloseable = channels.abortCloseable();
@@ -555,14 +571,25 @@ public final class WebSocketConnection implements WebSocket {
      * fragment, just under it, hold the message for ever. Without a message timeout, the wait for its next fragment is
      * bounded like the rest of a frame (BUG-20261203-20). The limit is read once the frame's header arrived: a limit
      * raised while the session waited applies to that frame.
+     *
+     * <p>A data frame that starts a message is bounded from its header: its payload, read a byte at a time if the peer
+     * sends it so, is bounded as a whole by the message deadline, and not each of its reads alone. Once it is read,
+     * that deadline stays the message's if the frame starts a message to assemble, and ends otherwise.
      */
     private WebSocketFrame readFrameOrNull() throws IOException {
+        firstFrameDeadlineNanos = 0L;
         var budget = new WebSocketFrameReader.MessageBudget(
-                this::maxMessageSize, messageBuf == null ? 0 : messageBuf.size());
+                this::maxMessageSize, messageBuf == null ? 0 : messageBuf.size(), this::startFrameClock);
         try {
             return WebSocketFrameReader.readFrame(readBuffer, channelsForNextFrame(), budget, role);
         } catch (EOFException _) {
             return null;
+        } finally {
+            if (frameClock) {
+                frameClock = false;
+                firstFrameDeadlineNanos = messageDeadlineNanos;
+                messageDeadlineNanos = 0L;
+            }
         }
     }
 
@@ -572,10 +599,27 @@ public final class WebSocketConnection implements WebSocket {
         return new WebSocketFrameReader.FrameChannels(frameChannels.inFrame(), frameChannels.inFrame());
     }
 
-    /** The deadline of the message whose first fragment just arrived: the keeper is woken to wait for it. */
+    /**
+     * The header of a data frame arrived: when no message is partly received, its deadline starts now, while the
+     * payload is read.
+     */
+    private void startFrameClock() {
+        if (messageTimeoutNanos <= 0L || messageDeadlineNanos != 0L) return;
+        frameClock = true;
+        armMessageDeadline(System.nanoTime() + messageTimeoutNanos);
+    }
+
+    /**
+     * The deadline of the message whose first fragment just arrived, counted from that fragment's header: the keeper
+     * is woken to wait for it.
+     */
     private void startMessageClock() {
         if (messageTimeoutNanos <= 0L) return;
-        long deadline = System.nanoTime() + messageTimeoutNanos;
+        long first = firstFrameDeadlineNanos;
+        armMessageDeadline(first != 0L ? first : System.nanoTime() + messageTimeoutNanos);
+    }
+
+    private void armMessageDeadline(long deadline) {
         messageDeadlineNanos = deadline == 0L ? 1L : deadline;
         Thread keeper = idleKeeper.get();
         if (keeper != null) LockSupport.unpark(keeper);

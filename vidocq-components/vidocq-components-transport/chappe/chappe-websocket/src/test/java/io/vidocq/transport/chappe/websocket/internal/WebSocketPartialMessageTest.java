@@ -74,6 +74,40 @@ class WebSocketPartialMessageTest {
         }
     }
 
+    /** A message of one frame whose payload comes a byte at a time is bounded from the frame's header. */
+    @Test
+    void aFrameWhosePayloadTricklesIsClosedAtTheDeadline() throws Exception {
+        try (var session = new Session(MESSAGE_TIMEOUT)) {
+            session.trickle(true, WebSocketFrame.OP_TEXT, new byte[100]);
+
+            assertClosedWith(session, CloseCodes.POLICY_VIOLATION);
+            assertEquals(0, session.messages.size(), "the message never completed");
+        }
+    }
+
+    /** The first fragment of a message, while its payload trickles, is bounded too. */
+    @Test
+    void aFirstFragmentWhosePayloadTricklesIsClosedAtTheDeadline() throws Exception {
+        try (var session = new Session(MESSAGE_TIMEOUT)) {
+            session.trickle(false, WebSocketFrame.OP_BINARY, new byte[100]);
+
+            assertClosedWith(session, CloseCodes.POLICY_VIOLATION);
+        }
+    }
+
+    @Test
+    void aFrameWhosePayloadTricklesWithinTheDeadlineIsDelivered() throws Exception {
+        try (var session = new Session(ROOMY)) {
+            session.trickle(true, WebSocketFrame.OP_TEXT, "slow".getBytes(StandardCharsets.UTF_8));
+
+            assertEquals("slow", session.messages.poll(10, SECONDS));
+            parkFor(GAP.multipliedBy(2));
+            session.send(true, WebSocketFrame.OP_TEXT, "next".getBytes(StandardCharsets.UTF_8));
+            assertEquals("next", session.messages.poll(10, SECONDS));
+            assertFalse(session.closeCode.isDone(), "the session goes on");
+        }
+    }
+
     @Test
     void emptyContinuationFramesDoNotExtendTheDeadline() throws Exception {
         try (var session = new Session(MESSAGE_TIMEOUT)) {
@@ -234,6 +268,32 @@ class WebSocketPartialMessageTest {
                     // the server closed the connection: what the test waits for
                 }
             });
+        }
+
+        /**
+         * Sends the header of a frame at once, then its payload a byte every {@link #GAP}, on a thread of its own,
+         * until the payload is sent or the connection ends.
+         */
+        void trickle(boolean fin, int opcode, byte[] payload) throws IOException {
+            byte[] frame = WebSocketFrameReaderTest.concat(
+                    WebSocketFrameReaderTest.header(fin, opcode, payload.length),
+                    WebSocketFrameReaderTest.masked(payload));
+            int head = frame.length - payload.length;
+            write(ByteBuffer.wrap(frame, 0, head));
+            Thread.ofVirtual().start(() -> {
+                try {
+                    for (int i = head; i < frame.length; i++) {
+                        parkFor(GAP);
+                        write(ByteBuffer.wrap(frame, i, 1));
+                    }
+                } catch (IOException _) {
+                    // the server closed the connection: what the test may wait for
+                }
+            });
+        }
+
+        private synchronized void write(ByteBuffer bytes) throws IOException {
+            while (bytes.hasRemaining()) toServer.sink().write(bytes);
         }
 
         void stopSending() throws InterruptedException {
