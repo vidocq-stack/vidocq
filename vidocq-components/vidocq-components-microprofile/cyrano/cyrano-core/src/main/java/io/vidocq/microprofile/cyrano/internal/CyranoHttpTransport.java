@@ -75,6 +75,14 @@ public class CyranoHttpTransport implements AutoCloseable {
         this(new CyranoClientConfiguration());
     }
 
+    /** How long a client waits for a connection when it is given no connect timeout: 30 seconds. */
+    static final long DEFAULT_CONNECT_TIMEOUT_MS = 30_000L;
+
+    /** The connect timeout of the transport, for a test; empty for no limit. */
+    java.util.Optional<Duration> connectTimeout() {
+        return client.connectTimeout();
+    }
+
     /**
      * @throws IllegalArgumentException if a maximum property of the configuration is not a positive number
      */
@@ -92,8 +100,11 @@ public class CyranoHttpTransport implements AutoCloseable {
                 .followRedirects(configuration.isFollowRedirects()
                         ? HttpClient.Redirect.NORMAL
                         : HttpClient.Redirect.NEVER);
-        if (configuration.getConnectTimeoutMs() > 0) {
-            builder.connectTimeout(Duration.ofMillis(configuration.getConnectTimeoutMs()));
+        // Not given (negative): the default; 0 is the explicit way to ask for no limit (MP Rest Client 4.0).
+        long connectTimeoutMs = configuration.getConnectTimeoutMs() < 0
+                ? DEFAULT_CONNECT_TIMEOUT_MS : configuration.getConnectTimeoutMs();
+        if (connectTimeoutMs > 0) {
+            builder.connectTimeout(Duration.ofMillis(connectTimeoutMs));
         }
         if (configuration.getProxyHost() != null) {
             builder.proxy(ProxySelector.of(new InetSocketAddress(

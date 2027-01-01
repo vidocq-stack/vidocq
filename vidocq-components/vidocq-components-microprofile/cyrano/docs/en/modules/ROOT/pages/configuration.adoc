@@ -43,7 +43,7 @@ The keys of the MicroProfile REST Client specification are read by Cyrano itself
 | Yes, as system properties
 |===
 
-WARNING: *A client has no timeout until you set one.* A service that accepts the connection and never answers blocks the calling thread for ever. Give `connectTimeout` and `readTimeout` to each client: <<timeouts,Timeouts>>.
+WARNING: *A client has no read timeout until you set one.* A service that accepts the connection and never answers blocks the calling thread for ever. Give a `readTimeout` to each client: <<timeouts,Timeouts>>. The wait for a connection is 30 seconds unless you set `connectTimeout`.
 
 [#with-vidocq]
 == With Vidocq
@@ -108,8 +108,8 @@ java.lang.IllegalStateException: Cyrano CDI: no base URI resolved for 'com.acme.
 | Key | Default | Description
 
 | `<client>/mp-rest/connectTimeout`
-| no limit
-| How long to wait for the connection, in milliseconds. Without it, the operating system gives up, often after a minute or two.
+| 30 seconds
+| How long to wait for the connection, in milliseconds. `0` waits for no limit: the operating system then gives up, often after a minute or two. [.tag-new]#NEW#: the default was no limit.
 
 | `<client>/mp-rest/readTimeout`
 | no limit

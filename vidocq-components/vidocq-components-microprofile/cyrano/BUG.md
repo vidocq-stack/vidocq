@@ -132,6 +132,30 @@ only test mutated the very map it had handed out, without a second context.
 the other filters bound after the match have run, so that the clients called by the resource see what the resource
 sees. The snapshot before the match stays for the clients that the filters before the match call (authentication).
 No Cassini-level test is added: it needs the runtime integration tests.
+## BUG-20270101-212 — A client has no connect timeout by default
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-default-connect-timeout)
+### Symptom
+
+A client that was given no `connectTimeout` waited for the operating system to give up on a connection that never
+completes, often a minute or two, holding the calling thread and the request it serves.
+
+### Minimal repro
+
+`CyranoDefaultConnectTimeoutTest` (the transport of a client with no connect timeout has none).
+
+### Cause
+
+`CyranoClientConfiguration` starts with `connectTimeoutMs = -1` and the transport set a timeout only when it was
+positive.
+
+### Fix
+
+A connect timeout that was not given is 30 seconds; `0` is the explicit way to ask for no limit, as MP Rest Client
+asks. The read timeout keeps no default: a stream of server-sent events is silent for as long as its server chooses, and
+a default that cut it would break calls that work. The bound on a whole exchange (a drip-fed body) is not added here.
+The configuration page says so.
 
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 
