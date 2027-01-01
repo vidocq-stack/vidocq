@@ -512,7 +512,7 @@ class ManagedTriggerTest {
                 public boolean skipRun(LastExecution lastExecutionInfo, Date scheduledRunTime) {
                     try {
                         skipMayProceed.await();
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     }
                     return true;
@@ -524,7 +524,7 @@ class ManagedTriggerTest {
             // A one-shot task on the same executor must run even though the trigger is
             // stuck in skipRun: the skip decision must not run on the single timer thread.
             CountDownLatch oneShotRan = new CountDownLatch(1);
-            executor.schedule(() -> oneShotRan.countDown(), 100, TimeUnit.MILLISECONDS);
+            executor.schedule(oneShotRan::countDown, 100, TimeUnit.MILLISECONDS);
             assertTrue(oneShotRan.await(5, TimeUnit.SECONDS), "the one-shot task did not run");
 
             skipped.cancel(false);

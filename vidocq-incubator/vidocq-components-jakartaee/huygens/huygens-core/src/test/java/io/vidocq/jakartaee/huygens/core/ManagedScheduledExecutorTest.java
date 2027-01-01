@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterAll;
@@ -107,8 +108,8 @@ class ManagedScheduledExecutorTest {
         try {
             long start = System.nanoTime();
             ScheduledFuture<String> future = executor.schedule(() -> "done", 300, TimeUnit.MILLISECONDS);
-            Thread.sleep(100);
-            assertFalse(future.isDone(), "the task ran before the delay");
+            assertThrows(TimeoutException.class, () -> future.get(100, TimeUnit.MILLISECONDS),
+                    "the task ran before the delay");
             assertEquals("done", future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             assertTrue(System.nanoTime() - start >= TimeUnit.MILLISECONDS.toNanos(300),
                     "the task ran before the delay");
@@ -139,7 +140,8 @@ class ManagedScheduledExecutorTest {
             ScheduledFuture<?> future = executor.schedule(() -> {
             }, 5, TimeUnit.SECONDS);
             long first = future.getDelay(TimeUnit.MILLISECONDS);
-            Thread.sleep(200);
+            // Lets time pass: nothing counts this latch down.
+            new CountDownLatch(1).await(200, TimeUnit.MILLISECONDS);
             long second = future.getDelay(TimeUnit.MILLISECONDS);
             assertTrue(second < first, "getDelay did not decrease: " + first + " then " + second);
             future.cancel(false);
@@ -227,7 +229,7 @@ class ManagedScheduledExecutorTest {
     }
 
     @Test
-    void shutdownCancelsThePendingFuturesAndRejectsLaterSchedules() throws Exception {
+    void shutdownCancelsThePendingFuturesAndRejectsLaterSchedules() {
         ManagedScheduledExecutorService executor =
                 Huygens.managedScheduledExecutorService("scheduled-shutdown", ExecutorSettings.defaults(), null);
         AtomicBoolean ran = new AtomicBoolean();

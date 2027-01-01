@@ -296,7 +296,7 @@ class ManagedPeriodicTaskTest {
 
     @Test
     @Timeout(30)
-    void theEventsOfTwoRuns() throws Exception {
+    void theEventsOfTwoRuns() {
         ManagedScheduledExecutorService executor = Huygens.managedScheduledExecutorService("periodic-events",
                 ExecutorSettings.defaults(), Huygens.contextService(ContextServiceSettings.defaults()));
         try {
@@ -392,7 +392,7 @@ class ManagedPeriodicTaskTest {
                             }
                         }
                     };
-            ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
+            executor.scheduleWithFixedDelay(
                     new ManagedScheduledListenerTest.TestRunnable(() -> {
                         if (runs.incrementAndGet() == 1) {
                             throw new IllegalStateException("boom");

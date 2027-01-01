@@ -22,6 +22,7 @@ package io.vidocq.jakartaee.huygens.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -204,7 +205,7 @@ class ManagedScheduledShutdownTest {
         }
         assertTrue(lastDone >= 0, "no taskDone event: " + events);
         for (int i = lastDone + 1; i < events.size(); i++) {
-            assertFalse("submitted".equals(events.get(i)), "a submission was notified after the done: " + events);
+            assertNotEquals("submitted", events.get(i), "a submission was notified after the done: " + events);
         }
     }
 

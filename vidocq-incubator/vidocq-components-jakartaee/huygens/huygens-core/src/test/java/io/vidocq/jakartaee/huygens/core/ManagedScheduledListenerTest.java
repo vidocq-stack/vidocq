@@ -20,7 +20,6 @@
 package io.vidocq.jakartaee.huygens.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -234,7 +233,7 @@ class ManagedScheduledListenerTest {
 
     @Test
     @Timeout(30)
-    void throwingListenerDoesNotChangeACancellation() throws Exception {
+    void throwingListenerDoesNotChangeACancellation() {
         ManagedScheduledExecutorService executor = executor();
         try {
             ManagedTaskListener throwing = new ManagedTaskListener() {
