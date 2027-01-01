@@ -144,12 +144,17 @@ class ExtensionIdsTest {
         assertEquals(Optional.empty(), KnownExtensions.byId("health"));
     }
 
+    /** BUG-20270101-59: {@code rest} is in the catalog several times over; the message said it was not in it. */
     @Test
     void aFunctionSeveralExtensionsStartWithNamesThemAll() {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> KnownExtensions.resolve("rest"));
 
-        assertEquals("not in the Vidocq catalog. Did you mean: rest-cassini, rest-client-cyrano?"
-                + " An extension outside the catalog is added as groupId:artifactId.", e.getMessage());
+        assertEquals("ambiguous: several extensions of the Vidocq catalog start with it: rest-cassini,"
+                + " rest-client-cyrano. Name one of them.", e.getMessage());
+        IllegalArgumentException openapi = assertThrows(IllegalArgumentException.class,
+                () -> KnownExtensions.resolve("OpenAPI"));
+        assertTrue(openapi.getMessage().startsWith("ambiguous: several extensions of the Vidocq catalog start with"
+                + " it: openapi-"), openapi.getMessage());
         assertEquals("rest", KnownExtensions.canonicalId("rest"));
         assertFalse(KnownExtensions.isKnown("rest"));
     }

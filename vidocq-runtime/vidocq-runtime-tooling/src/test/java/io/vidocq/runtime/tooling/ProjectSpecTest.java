@@ -60,7 +60,7 @@ class ProjectSpecTest {
         var e = assertThrows(IllegalArgumentException.class,
                 () -> ProjectSpec.of("demo", null, null, typo, null, false, "--package"));
 
-        assertTrue(e.getMessage().startsWith("unknown extension 'knock-helth': not in the Vidocq catalog."
+        assertTrue(e.getMessage().startsWith("extension 'knock-helth': not in the Vidocq catalog."
                 + " Did you mean: health-knock?"), e.getMessage());
     }
 

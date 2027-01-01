@@ -150,7 +150,7 @@ class CreatePromptsTest {
         assertEquals(Set.of("config-ravel", "rest-cassini"), spec.extensions());
         assertTrue(prompter.shown.stream().anyMatch(l -> l.contains("'io.example.ft.030' is not a valid Java package")),
                 prompter.shown.toString());
-        assertTrue(prompter.shown.stream().anyMatch(l -> l.contains("unknown extension 'cassini-rst'")
+        assertTrue(prompter.shown.stream().anyMatch(l -> l.contains("extension 'cassini-rst': not in the Vidocq catalog")
                 && l.contains("Did you mean: rest-cassini")), prompter.shown.toString());
     }
 

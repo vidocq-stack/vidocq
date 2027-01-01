@@ -171,13 +171,18 @@ public final class KnownExtensions {
             return null;
         }
         String trimmed = id.trim();
-        String prefix = trimmed.toLowerCase(Locale.ROOT) + "-";
         Optional<RegistryEntry> known = byId(trimmed);
         if (known.isPresent()) {
             return known.get().id();
         }
-        List<String> starting = CATALOG.stream().map(RegistryEntry::id).filter(c -> c.startsWith(prefix)).toList();
+        List<String> starting = startingWith(trimmed);
         return starting.size() == 1 ? starting.getFirst() : trimmed;
+    }
+
+    /** The catalog ids that start with the function {@code id} names ({@code rest} → {@code rest-cassini}, ...). */
+    private static List<String> startingWith(String id) {
+        String prefix = id.toLowerCase(Locale.ROOT) + "-";
+        return CATALOG.stream().map(RegistryEntry::id).filter(c -> c.startsWith(prefix)).toList();
     }
 
     /** {@link #canonicalId(String)} of each of {@code ids}, in order, each once. */
@@ -200,10 +205,11 @@ public final class KnownExtensions {
      *       ({@link #canonicalId(String)}) → its (category-specific) coordinate;</li>
      *   <li>an explicit {@code groupId:artifactId} → parsed verbatim.</li>
      * </ol>
-     * Any other id is refused, naming the closest catalog ids: every Vidocq extension is in the catalog, under a
-     * groupId of its category, so a coordinate guessed from the id could only be wrong (BUG-20261024-04).
+     * A function several ids start with is refused as ambiguous, naming them (BUG-20270101-59). Any other id is
+     * refused, naming the closest catalog ids: every Vidocq extension is in the catalog, under a groupId of its
+     * category, so a coordinate guessed from the id could only be wrong (BUG-20261024-04).
      *
-     * @throws IllegalArgumentException for a blank id, or a short id outside the catalog
+     * @throws IllegalArgumentException for a blank id, an ambiguous one, or a short id outside the catalog
      */
     public static ExtensionCoordinate resolve(String id) {
         if (id == null || id.isBlank()) {
@@ -217,6 +223,15 @@ public final class KnownExtensions {
     }
 
     private static IllegalArgumentException unknown(String id) {
+        List<String> starting = startingWith(id);
+        if (starting.size() > 1) {
+            return new IllegalArgumentException("ambiguous: several extensions of the Vidocq catalog start with it: "
+                    + String.join(", ", starting) + ". Name one of them.");
+        }
+        return notInTheCatalog(id);
+    }
+
+    private static IllegalArgumentException notInTheCatalog(String id) {
         List<String> close = closest(id);
         return new IllegalArgumentException("not in the Vidocq catalog."
                 + (close.isEmpty() ? "" : " Did you mean: " + String.join(", ", close) + "?")

@@ -112,7 +112,7 @@ public record ProjectSpec(String name, String groupId, String pkg, Set<String> e
             try {
                 KnownExtensions.resolve(id);
             } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException("unknown extension '" + id + "': " + e.getMessage(), e);
+                throw new IllegalArgumentException("extension '" + id + "': " + e.getMessage(), e);
             }
         }
         Set<String> ids = new LinkedHashSet<>(
