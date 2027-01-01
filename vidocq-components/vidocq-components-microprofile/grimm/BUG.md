@@ -90,6 +90,24 @@ Track reproducible bugs with:
 - **Cause**: the tags were registered before the hidden check of the operation, and nothing pruned them.
 - **Fix**: a hidden operation's tags are not registered, nor the class tags of a resource class none of whose operations
   is published; a class that is no resource keeps its tags.
+### BUG-20270101-264 — The OASFilter was not applied to webhooks, path items of components and callbacks, and several nested elements
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-filter-traversal)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `FilterInvoker.applyFilter` walked `paths` and eight component maps. It never read `webhooks` or
+  `components.pathItems`, did not descend into the path items of callbacks, and did not hand the content schemas,
+  headers and links of reusable responses and request bodies, the schema of reusable parameters and headers, or the schemas
+  nested in other schemas to the filter. A filter that removes internal operations, parameters, servers or schemas through
+  the per-element callbacks left them in the document there.
+- **Minimal repro**: `FilterWalksEveryElementTest` (four tests).
+- **Cause**: the traversal was written for the paths and the top level of the components only.
+- **Fix**: a path item is walked the same way wherever it sits (paths, webhooks, components, callbacks, whose own
+  path items are walked before `filterCallback`); reusable responses, request bodies, parameters and headers are walked as
+  the ones of an operation are; `SchemaFilter` hands every nested schema (properties, items, `allOf`/`anyOf`/`oneOf`,
+  `not`, ...) to `filterSchema` before its parent, and removes one the filter returns `null` for. Not covered: the headers of
+  `encoding` entries.
 
 ## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 

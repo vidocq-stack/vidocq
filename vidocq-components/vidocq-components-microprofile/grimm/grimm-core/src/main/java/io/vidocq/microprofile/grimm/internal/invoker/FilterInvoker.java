@@ -26,6 +26,8 @@ import org.eclipse.microprofile.openapi.models.Components;
 import org.eclipse.microprofile.openapi.models.OpenAPI;
 import org.eclipse.microprofile.openapi.models.Operation;
 import org.eclipse.microprofile.openapi.models.PathItem;
+import org.eclipse.microprofile.openapi.models.callbacks.Callback;
+import org.eclipse.microprofile.openapi.models.headers.Header;
 import org.eclipse.microprofile.openapi.models.media.Content;
 import org.eclipse.microprofile.openapi.models.media.MediaType;
 import org.eclipse.microprofile.openapi.models.parameters.Parameter;
@@ -69,11 +71,13 @@ public final class FilterInvoker {
             return model;
         }
         OASFilter filter = instantiateFilter(config.filterClassName());
+        SchemaFilter schemas = new SchemaFilter(filter);
 
-        filterPaths(model, filter);
+        filterPaths(model, filter, schemas);
+        filterMap(model.getWebhooks(), item -> filterPathItemTree(item, filter, schemas), model::setWebhooks);
         filterTopLevelTags(model, filter);
         filterServers(model.getServers(), filter, model::setServers);
-        filterComponents(model, filter);
+        filterComponents(model, filter, schemas);
 
         filter.filterOpenAPI(model);
         return model;
@@ -81,19 +85,14 @@ public final class FilterInvoker {
 
     // -------------- Paths / PathItems / Operations --------------
 
-    private void filterPaths(OpenAPI model, OASFilter filter) {
+    private void filterPaths(OpenAPI model, OASFilter filter, SchemaFilter schemas) {
         var paths = model.getPaths();
         Map<String, PathItem> pathItems = paths == null ? null : paths.getPathItems();
         if (pathItems == null || pathItems.isEmpty()) return;
 
         Map<String, PathItem> kept = new LinkedHashMap<>();
         for (Map.Entry<String, PathItem> e : pathItems.entrySet()) {
-            PathItem candidate = e.getValue();
-            filterOperations(candidate, filter);
-            filterParameters(candidate.getParameters(), filter, candidate::setParameters);
-            filterServers(candidate.getServers(), filter, candidate::setServers);
-
-            PathItem filteredItem = filter.filterPathItem(candidate);
+            PathItem filteredItem = filterPathItemTree(e.getValue(), filter, schemas);
             if (filteredItem == null) {
                 continue;
             }
@@ -102,37 +101,38 @@ public final class FilterInvoker {
         paths.setPathItems(kept);
     }
 
-    private void filterOperations(PathItem item, OASFilter filter) {
+    /** A path item, wherever it sits (paths, webhooks, components, callbacks): what it holds, then the item itself. */
+    private PathItem filterPathItemTree(PathItem candidate, OASFilter filter, SchemaFilter schemas) {
+        filterOperations(candidate, filter, schemas);
+        filterParameters(candidate.getParameters(), filter, schemas, candidate::setParameters);
+        filterServers(candidate.getServers(), filter, candidate::setServers);
+        return filter.filterPathItem(candidate);
+    }
+
+    private void filterOperations(PathItem item, OASFilter filter, SchemaFilter schemas) {
         for (PathItem.HttpMethod m : PathItem.HttpMethod.values()) {
             Operation op = getOperation(item, m);
             if (op != null) {
-                filterOperationDetails(op, filter);
+                filterOperationDetails(op, filter, schemas);
                 // A null result removes the operation (spec §4.3.1).
                 setOperation(item, m, filter.filterOperation(op));
             }
         }
     }
 
-    private void filterOperationDetails(Operation op, OASFilter filter) {
-        filterParameters(op.getParameters(), filter, op::setParameters);
+    private void filterOperationDetails(Operation op, OASFilter filter, SchemaFilter schemas) {
+        filterParameters(op.getParameters(), filter, schemas, op::setParameters);
 
         RequestBody rb = op.getRequestBody();
         if (rb != null) {
-            RequestBody fr = filter.filterRequestBody(rb);
-            op.setRequestBody(fr);
-            if (fr != null) filterContentSchemas(fr.getContent(), filter);
+            op.setRequestBody(filterRequestBodyTree(rb, filter, schemas));
         }
 
         APIResponses responses = op.getResponses();
         if (responses != null && responses.getAPIResponses() != null) {
             Map<String, APIResponse> keptResponses = new LinkedHashMap<>();
             for (Map.Entry<String, APIResponse> entry : responses.getAPIResponses().entrySet()) {
-                APIResponse candidate = entry.getValue();
-                filterContentSchemas(candidate.getContent(), filter);
-                filterMap(candidate.getHeaders(), filter::filterHeader, candidate::setHeaders);
-                filterMap(candidate.getLinks(), filter::filterLink, candidate::setLinks);
-
-                APIResponse filtered = filter.filterAPIResponse(candidate);
+                APIResponse filtered = filterResponseTree(entry.getValue(), filter, schemas);
                 if (filtered == null) {
                     continue;
                 }
@@ -142,32 +142,65 @@ public final class FilterInvoker {
         }
 
         if (op.getCallbacks() != null) {
-            filterMap(op.getCallbacks(), filter::filterCallback, op::setCallbacks);
+            filterMap(op.getCallbacks(), callback -> filterCallbackTree(callback, filter, schemas), op::setCallbacks);
         }
         filterServers(op.getServers(), filter, op::setServers);
     }
 
-    private void filterParameters(List<Parameter> params, OASFilter filter,
+    private RequestBody filterRequestBodyTree(RequestBody body, OASFilter filter, SchemaFilter schemas) {
+        RequestBody filtered = filter.filterRequestBody(body);
+        if (filtered != null) filterContentSchemas(filtered.getContent(), schemas);
+        return filtered;
+    }
+
+    private APIResponse filterResponseTree(APIResponse candidate, OASFilter filter, SchemaFilter schemas) {
+        filterContentSchemas(candidate.getContent(), schemas);
+        filterMap(candidate.getHeaders(), header -> filterHeaderTree(header, filter, schemas), candidate::setHeaders);
+        filterMap(candidate.getLinks(), filter::filterLink, candidate::setLinks);
+        return filter.filterAPIResponse(candidate);
+    }
+
+    private Header filterHeaderTree(Header header, OASFilter filter, SchemaFilter schemas) {
+        Header filtered = filter.filterHeader(header);
+        if (filtered != null) {
+            if (filtered.getSchema() != null) filtered.setSchema(schemas.apply(filtered.getSchema()));
+            filterContentSchemas(filtered.getContent(), schemas);
+        }
+        return filtered;
+    }
+
+    /** A callback: the path items it holds, then the callback itself. */
+    private Callback filterCallbackTree(Callback callback, OASFilter filter, SchemaFilter schemas) {
+        filterMap(callback.getPathItems(), item -> filterPathItemTree(item, filter, schemas), callback::setPathItems);
+        return filter.filterCallback(callback);
+    }
+
+    private Parameter filterParameterTree(Parameter parameter, OASFilter filter, SchemaFilter schemas) {
+        Parameter filtered = filter.filterParameter(parameter);
+        if (filtered != null) {
+            if (filtered.getSchema() != null) filtered.setSchema(schemas.apply(filtered.getSchema()));
+            filterContentSchemas(filtered.getContent(), schemas);
+        }
+        return filtered;
+    }
+
+    private void filterParameters(List<Parameter> params, OASFilter filter, SchemaFilter schemas,
                                   Consumer<List<Parameter>> setter) {
         if (params == null || params.isEmpty()) return;
         List<Parameter> kept = new ArrayList<>();
         for (Parameter p : params) {
-            Parameter filtered = filter.filterParameter(p);
-            if (filtered == null) continue;
-            if (filtered.getSchema() != null) {
-                filtered.setSchema(filter.filterSchema(filtered.getSchema()));
-            }
-            kept.add(filtered);
+            Parameter filtered = filterParameterTree(p, filter, schemas);
+            if (filtered != null) kept.add(filtered);
         }
         setter.accept(kept);
     }
 
-    private void filterContentSchemas(Content content, OASFilter filter) {
+    private void filterContentSchemas(Content content, SchemaFilter schemas) {
         if (content == null || content.getMediaTypes() == null) return;
         for (Map.Entry<String, MediaType> e : content.getMediaTypes().entrySet()) {
             MediaType mt = e.getValue();
             if (mt != null && mt.getSchema() != null) {
-                mt.setSchema(filter.filterSchema(mt.getSchema()));
+                mt.setSchema(schemas.apply(mt.getSchema()));
             }
         }
     }
@@ -196,16 +229,17 @@ public final class FilterInvoker {
 
     // -------------- Components --------------
 
-    private void filterComponents(OpenAPI model, OASFilter filter) {
+    private void filterComponents(OpenAPI model, OASFilter filter, SchemaFilter schemas) {
         Components c = model.getComponents();
         if (c == null) return;
-        filterMap(c.getSchemas(), filter::filterSchema, c::setSchemas);
-        filterMap(c.getHeaders(), filter::filterHeader, c::setHeaders);
-        filterMap(c.getParameters(), filter::filterParameter, c::setParameters);
-        filterMap(c.getRequestBodies(), filter::filterRequestBody, c::setRequestBodies);
-        filterMap(c.getResponses(), filter::filterAPIResponse, c::setResponses);
+        filterMap(c.getSchemas(), schemas::apply, c::setSchemas);
+        filterMap(c.getHeaders(), header -> filterHeaderTree(header, filter, schemas), c::setHeaders);
+        filterMap(c.getParameters(), parameter -> filterParameterTree(parameter, filter, schemas), c::setParameters);
+        filterMap(c.getRequestBodies(), body -> filterRequestBodyTree(body, filter, schemas), c::setRequestBodies);
+        filterMap(c.getResponses(), response -> filterResponseTree(response, filter, schemas), c::setResponses);
         filterMap(c.getLinks(), filter::filterLink, c::setLinks);
-        filterMap(c.getCallbacks(), filter::filterCallback, c::setCallbacks);
+        filterMap(c.getCallbacks(), callback -> filterCallbackTree(callback, filter, schemas), c::setCallbacks);
+        filterMap(c.getPathItems(), item -> filterPathItemTree(item, filter, schemas), c::setPathItems);
         filterMap(c.getSecuritySchemes(), filter::filterSecurityScheme, c::setSecuritySchemes);
     }
 
