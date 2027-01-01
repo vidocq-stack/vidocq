@@ -367,8 +367,8 @@ public final class ProjectDoctor {
             }
         }
         List<String> missing = new ArrayList<>();
-        missingDirectives(facts, extensions).forEach((id, directives) ->
-                directives.forEach(d -> missing.add(id + ": " + d)));
+        List<String> extensionModules = new ArrayList<>();
+        sortMissing(missingDirectives(facts, extensions), missing, extensionModules);
         if (beansLackTheirApi(facts.moduleInfo(), facts.resources().resolveSibling("java"))) {
             missing.add(BeanApi.DIRECTIVE + " (the beans of the application)");
         }
@@ -377,6 +377,8 @@ public final class ProjectDoctor {
         }
         List<String> problems = new ArrayList<>();
         if (!missing.isEmpty()) {
+            // The fix adds the requires of the extensions' modules too: named with the rest.
+            missing.addAll(extensionModules);
             problems.add("missing from module-info.java — " + String.join(", ", missing));
         }
         // BUG-20270101-12: the Java module of a removed extension, which javac reports as "module not found".
@@ -390,7 +392,13 @@ public final class ProjectDoctor {
                     "The application does not compile, the module path refuses it, or its first request fails:"
                             + " vidocq:check-module-info fails the build on it.").asFixable();
         }
-        // No count: the pom's extensions are not the VidocqExtension providers the Extensions check counts.
+        if (!extensionModules.isEmpty()) {
+            return Diagnostic.warn(MODULE_CHECK, "module-info.java does not require the Java module of "
+                            + String.join(", ", extensionModules),
+                    "Needed only when the application uses the API of that extension, and javac then says so"
+                            + " (\"package … is not visible\"): the application starts without it.").asFixable();
+        }
+        // No count: the pom's extensions are not the extensions of the runtime dependencies the Extensions check counts.
         return Diagnostic.ok(MODULE_CHECK, facts.unopenedPackages() == null
                 ? "module-info.java declares what the extensions need; compile to check the packages reached by"
                         + " reflection"
@@ -744,6 +752,29 @@ public final class ProjectDoctor {
                 .flatMap(e -> KnownExtensions.codegenBundle(e.id()).stream())
                 .filter(paths::contains)
                 .toList();
+    }
+
+    /**
+     * Sorts the directives {@code byId} lacks into {@code missing}, which the build checks, and {@code
+     * extensionModules}, the {@code requires} of the extensions' own Java modules, which it does not
+     * ({@link #requiresItsModule}); each as {@code <id>: <directive>}.
+     */
+    private static void sortMissing(Map<String, List<String>> byId, List<String> missing,
+                                    List<String> extensionModules) {
+        byId.forEach((id, directives) -> {
+            for (String d : directives) {
+                (requiresItsModule(id, d) ? extensionModules : missing).add(id + ": " + d);
+            }
+        });
+    }
+
+    /**
+     * Whether {@code directive} is the {@code requires} of the Java module of extension {@code id}. javac asks for it
+     * when the application uses the extension's API, {@code vidocq:check-module-info} never does, and the application
+     * starts without it: every module of the module path is resolved (BUG-20270101-58).
+     */
+    private static boolean requiresItsModule(String id, String directive) {
+        return KnownExtensions.moduleName(id).map(module -> directive.equals("requires " + module)).orElse(false);
     }
 
     /** The directives each extension needs that {@code module-info.java} lacks, by extension id. */

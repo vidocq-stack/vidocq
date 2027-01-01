@@ -518,23 +518,49 @@ class ProjectDoctorTest {
     // Module directives
     // -------------------------------------------------------------------------
 
+    /**
+     * BUG-20270101-58: the {@code requires} of an extension's own Java module is needed only when the application uses
+     * its API, and then javac says so; {@code vidocq:check-module-info} does not ask for it, and the application starts
+     * without it (every module of the module path is resolved). Doctor warns, and no longer says the build fails.
+     */
     @Test
-    void aMissingRequiresFailsAndIsAddedWithItsMarker(@TempDir Path dir) throws IOException {
-        Path project = create(dir, Set.of("rest-cassini"), false);
+    void aMissingRequiresOfTheExtensionModuleWarnsAndIsAddedWithItsMarker(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("rest-cassini"), true);
         Path moduleInfo = project.resolve("src/main/java/module-info.java");
         String text = Files.readString(moduleInfo);
         Files.writeString(moduleInfo, text.lines().filter(l -> !l.contains("io.vidocq.runtime.extensions.jakartaee.cassini"))
                 .collect(Collectors.joining("\n", "", "\n")));
 
         Diagnostic directives = check(project).get("Module directives");
-        assertEquals(Diagnostic.Status.FAIL, directives.status());
+        assertEquals(Diagnostic.Status.WARN, directives.status(), directives.detail());
         assertTrue(directives.detail().contains("rest-cassini: requires io.vidocq.runtime.extensions.jakartaee.cassini"), directives.detail());
+        assertFalse(directives.hint().contains("check-module-info fails"), directives.hint());
         assertTrue(directives.fixable());
 
         ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
 
         assertTrue(Files.readString(moduleInfo).contains("requires io.vidocq.runtime.extensions.jakartaee.cassini; // vidocq:rest-cassini"),
                 Files.readString(moduleInfo));
+        assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
+    }
+
+    /** BUG-20270101-58: a created project without {@code requires} of Ravel builds and starts; doctor fails nothing. */
+    @Test
+    void aProjectThatDoesNotRequireRavelIsNotFailed(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("config-ravel"), true);
+        Path moduleInfo = project.resolve("src/main/java/module-info.java");
+        String text = Files.readString(moduleInfo);
+        assertTrue(text.contains("io.vidocq.runtime.extensions.microprofile.ravel"), text);
+        Files.writeString(moduleInfo, text.lines().filter(l -> !l.contains("io.vidocq.runtime.extensions.microprofile.ravel"))
+                .collect(Collectors.joining("\n", "", "\n")));
+
+        Diagnostic directives = check(project).get("Module directives");
+        assertEquals(Diagnostic.Status.WARN, directives.status(), directives.detail());
+        assertTrue(directives.detail().contains("config-ravel: requires io.vidocq.runtime.extensions.microprofile.ravel"),
+                directives.detail());
+
+        ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
+
         assertEquals(Diagnostic.Status.OK, check(project).get("Module directives").status());
     }
 

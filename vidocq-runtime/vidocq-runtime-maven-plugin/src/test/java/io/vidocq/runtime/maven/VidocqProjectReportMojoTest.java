@@ -170,9 +170,10 @@ class VidocqProjectReportMojoTest {
                     <build>
                 """.formatted(CASSINI_GROUP, CASSINI)));
 
-        assertThrows(MojoFailureException.class, () -> mojo(new VidocqDoctorMojo(), project).execute());
+        // The module of rest-cassini is not required: a warning since BUG-20270101-58, javac asks for it when used.
+        mojo(new VidocqDoctorMojo(), project).execute();
 
-        assertTrue(lines.contains("error:     ↳ Fix: mvn vidocq:doctor -Dvidocq.doctor.fix"), lines.toString());
+        assertTrue(lines.contains("warn:     ↳ Fix: mvn vidocq:doctor -Dvidocq.doctor.fix"), lines.toString());
     }
 
     /** The diagnosis of {@code vidocq doctor}, line for line, without the CLI's colours (Vidocq/vidocq#779). */
