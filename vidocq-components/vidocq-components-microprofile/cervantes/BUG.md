@@ -63,6 +63,28 @@ A declaration also matches when the parameter types of the running method, once 
 class are in, are those of the declaration. Matching more declarations only adds constraints. Read through reflection;
 the class-file path (`ClassFileDeclarations`), used when a generic signature names a class missing at run time, does
 not match this direction yet.
+## BUG-20270101-209 — The set of weak RSA keys already warned about has no bound
+
+- **Opening date**: 2027-01-01
+- **Status**: FIXED (fix/cervantes-warned-keys-bound)
+### Symptom
+
+Every distinct RSA key shorter than 2048 bits that a JWK Set holds is added to a process-wide set and logged once.
+A JWK Set fetched from a remote location (up to 1 MiB, thousands of short keys, at each refresh) made the set, and the
+log, grow without limit.
+
+### Minimal repro
+
+`WeakRsaKeyWarningTest.manyDistinctWeakKeysAreNotAllKeptNorAllWarned`: 300 distinct 512-bit keys gave 300 warnings.
+
+### Cause
+
+`WeakRsaKeys.WARNED` was never cleared and never bounded.
+
+### Fix
+
+At most 64 keys are kept and said; the next weak key writes one line saying that no more of them are listed, and
+nothing after it. A key still warned about is accepted as before.
 
 ## BUG-20261224-53 — A weak RSA verification key is accepted silently
 

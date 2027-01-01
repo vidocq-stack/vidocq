@@ -24,6 +24,7 @@ import java.security.PublicKey;
 import java.security.interfaces.RSAPublicKey;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Says when an RSA verification key is shorter than the recommended 2048 bits. Such a key is still accepted:
@@ -38,8 +39,14 @@ final class WeakRsaKeys {
 
     private static final System.Logger LOG = System.getLogger(WeakRsaKeys.class.getName());
 
-    /** The moduli already warned: public values, kept only to say each key once. */
+    /** The most keys said, and kept to say each once: a key set from a remote location may hold thousands. */
+    static final int MAX_WARNED = 64;
+
+    /** The moduli already warned: public values, kept only to say each key once, at most {@link #MAX_WARNED}. */
     private static final Set<BigInteger> WARNED = ConcurrentHashMap.newKeySet();
+
+    /** Whether the line that says the others are not listed was written. */
+    private static final AtomicBoolean CEILING_SAID = new AtomicBoolean();
 
     private WeakRsaKeys() {}
 
@@ -53,12 +60,30 @@ final class WeakRsaKeys {
     static PublicKey check(PublicKey key, String source) {
         if (key instanceof RSAPublicKey rsa) {
             int bits = rsa.getModulus().bitLength();
-            if (bits < RECOMMENDED_BITS && WARNED.add(rsa.getModulus())) {
-                LOG.log(System.Logger.Level.WARNING, "An RSA verification key of " + bits + " bits was read from "
-                        + source + ". It is accepted, as MicroProfile JWT requires, but a key of "
-                        + RECOMMENDED_BITS + " bits or more is recommended.");
-            }
+            if (bits < RECOMMENDED_BITS) warnOnce(rsa, bits, source);
         }
         return key;
+    }
+
+    /** Forgets the keys said, for a test that fills the set. */
+    static void forgetWarned() {
+        WARNED.clear();
+        CEILING_SAID.set(false);
+    }
+
+    /** Says the key once, until {@link #MAX_WARNED} keys are kept; then one line says that the others are not. */
+    private static void warnOnce(RSAPublicKey rsa, int bits, String source) {
+        if (WARNED.size() >= MAX_WARNED) {
+            if (CEILING_SAID.compareAndSet(false, true)) {
+                LOG.log(System.Logger.Level.WARNING, "More than " + MAX_WARNED + " RSA verification keys of less than "
+                        + RECOMMENDED_BITS + " bits were read from " + source + ": no more of them are listed.");
+            }
+            return;
+        }
+        if (WARNED.add(rsa.getModulus())) {
+            LOG.log(System.Logger.Level.WARNING, "An RSA verification key of " + bits + " bits was read from "
+                    + source + ". It is accepted, as MicroProfile JWT requires, but a key of "
+                    + RECOMMENDED_BITS + " bits or more is recommended.");
+        }
     }
 }

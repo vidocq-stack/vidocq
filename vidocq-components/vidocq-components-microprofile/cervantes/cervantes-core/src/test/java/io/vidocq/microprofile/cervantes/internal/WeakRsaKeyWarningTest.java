@@ -20,6 +20,8 @@
 package io.vidocq.microprofile.cervantes.internal;
 
 import io.vidocq.microprofile.cervantes.api.SignatureAlgorithm;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -46,6 +48,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * said once, at {@code WARNING}, with its size and never its material.
  */
 class WeakRsaKeyWarningTest {
+
+    /** The keys said are a static set: a test starts, and leaves, with none. */
+    @BeforeEach
+    @AfterEach
+    void forgetTheKeysSaid() {
+        WeakRsaKeys.forgetWarned();
+    }
 
     private static KeyPair rsa(int bits) throws Exception {
         KeyPairGenerator g = KeyPairGenerator.getInstance("RSA");
@@ -109,6 +118,20 @@ class WeakRsaKeyWarningTest {
             PemKeys.fromPem(pem(ec.generateKeyPair().getPublic()));
 
             assertEquals(List.of(), log.warnings());
+        }
+    }
+
+    @Test
+    void manyDistinctWeakKeysAreNotAllKeptNorAllWarned() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(512);
+        try (CapturedLog log = new CapturedLog()) {
+            for (int i = 0; i < 300; i++) {
+                WeakRsaKeys.check(generator.generateKeyPair().getPublic(), "a JWK Set");
+            }
+            // The keys already said are bounded, and one line says that the others are not listed.
+            assertTrue(log.warnings().size() <= WeakRsaKeys.MAX_WARNED + 1, log.warnings().size() + " warnings");
+            assertTrue(log.warnings().stream().anyMatch(m -> m.contains("no more")), log.warnings().toString());
         }
     }
 
