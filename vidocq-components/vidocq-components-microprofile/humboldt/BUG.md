@@ -133,6 +133,22 @@
   `SecurityContext.isSecure()` otherwise, and left out when unknown; the path stays the name of the span but is no
   longer the `http.route` of the histogram. Documented in the reference page ("Applied semantic conventions"). The
   aggregators of `humboldt-sdk-metric` still have no series limit: not done here.
+## BUG-20270101-251 — A request target that is no URI gave a 500 and an ERROR log line with humboldt-rest installed
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-invalid-request-uri)
+- **Severity**: low
+- **Module**: humboldt-rest
+- **Symptom**: on the Chappe transport, a request target that `java.net.URI` refuses (`|`, `{`, a bad `%` escape) is served,
+  and only `Request.uri()` fails on it. `HumboldtServerRequestFilter` asked `getRequestUri()` on every matched request, so the
+  `IllegalArgumentException` failed the request: `HumboldtSpanFinalizer` logged it at ERROR with its stack trace and answered
+  500, at the rate a client chose. Without Humboldt the request is served.
+- **Minimal repro**: `InvalidRequestTargetTest.a_request_uri_that_does_not_parse_does_not_fail_the_request`.
+- **Cause**: the filter read the request URI for its query, and for the scheme, host and port when there is no base URI,
+  with no guard.
+- **Fix**: the filter reads the request URI through a guard; when it is no URI the span is started without the
+  attributes the URI would give (`url.query`, and the base URI attributes when that is absent too), and the request goes on
+  as it does without Humboldt.
 
 ## BUG-20260712-01 — hardcoded implementation version constant in the published api artifact
 

@@ -140,17 +140,18 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
 
         String method = requestContext.getMethod();
         UriInfo uriInfo = requestContext.getUriInfo();
-        URI requestUri = uriInfo.getRequestUri();
+        URI requestUri = requestUri(uriInfo);
         URI baseUri = uriInfo.getBaseUri();
 
         // url.path must include the context root (base path) because the OTel HTTP spec expects
         // the full path as seen by the client. Some stacks (including in-process Cassini)
         // return a requestUri stripped of the context — reconstruct from baseUri + getPath().
         String urlPath = buildFullPath(uriInfo);
-        String urlQuery = requestUri.getRawQuery(); // null if absent
-        String scheme = httpScheme((baseUri != null) ? baseUri.getScheme() : requestUri.getScheme(), requestContext);
-        String serverAddress = (baseUri != null) ? baseUri.getHost() : requestUri.getHost();
-        int serverPort = (baseUri != null) ? baseUri.getPort() : requestUri.getPort();
+        URI source = (baseUri != null) ? baseUri : requestUri;
+        String urlQuery = requestUri != null ? requestUri.getRawQuery() : null; // null if absent
+        String scheme = httpScheme(source != null ? source.getScheme() : null, requestContext);
+        String serverAddress = source != null ? source.getHost() : null;
+        int serverPort = source != null ? source.getPort() : -1;
         // The template of the matched resource: a bounded set. Without one the span is named by the path, and the
         // path is not a label of the duration histogram (it is chosen by the client, one series per value).
         String templatedRoute = buildRoute(uriInfo, resourceInfo);
@@ -199,6 +200,18 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         jakarta.ws.rs.core.SecurityContext security = requestContext.getSecurityContext();
         if (security == null) return null;
         return security.isSecure() ? HTTPS : HTTP;
+    }
+
+    /**
+     * The request URI, or {@code null} when the request target is no URI (a bar, a brace, a bad percent escape:
+     * a transport may serve it and fail only when the URI is asked for). The request is then served as it is, and the span goes without the attributes that the URI would give.
+     */
+    private static URI requestUri(UriInfo uriInfo) {
+        try {
+            return uriInfo.getRequestUri();
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
     }
 
     /** Templated HTTP route property — used by {@link HumboldtServerResponseFilter} for the Histogram. */
