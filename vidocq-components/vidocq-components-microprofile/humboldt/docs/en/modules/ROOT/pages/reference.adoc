@@ -298,10 +298,13 @@ The warning is logged when a scope is closed while another context, attached aft
 | The path of `getUriInfo().getBaseUri()` (the context root) + `getUriInfo().getPath()`, normalized to `/`
 
 | `url.scheme`
-| `getUriInfo().getBaseUri().getScheme()`
+| `getUriInfo().getBaseUri().getScheme()`, in lower case, when it is `http` or `https`. Any other scheme (a transport may take it from the request line) is replaced by `https` or `http` from `SecurityContext.isSecure()`, and the attribute is left out when the request has no security context. It is a label of `http.server.request.duration`, so it comes from a bounded set.
 
 | `http.response.status_code`
 | `ContainerResponseContext.getStatus()` (long)
+
+| `http.route` of `http.server.request.duration`
+| The template of the matched resource. A request that matches none is named by its path on the span, and carries no `http.route` on the histogram: a path is chosen by the client, one series per value.
 
 | `error.type`
 | Added to the `http.server.request.duration` histogram attributes when `status_code ≥ 400` (the status code as a string — OTel SemConv 1.27+ §HTTP).

@@ -116,6 +116,24 @@
 
 ---
 
+## BUG-20270101-250 — A request target could add a series to the HTTP server duration histogram
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-url-scheme-metric)
+- **Severity**: medium
+- **Module**: humboldt-rest
+- **Symptom**: `HumboldtServerRequestFilter` took `url.scheme` from the base URI of the request, and `HumboldtServerResponseFilter`
+  put it as a label of `http.server.request.duration`. On a transport that takes the scheme from an absolute-form request
+  target (`cassini-jdk-http`) the scheme is any string the client sends, and the histogram aggregator keeps one series per
+  distinct attribute set, never dropped: memory grew with the values sent. The same held for the path used as
+  `http.route` when no `ResourceInfo` was available.
+- **Minimal repro**: `ServerMetricLabelsTest` (three tests).
+- **Cause**: the scheme and the fallback route were copied as they were into the attributes of a metric.
+- **Fix**: the scheme is `http` or `https` in lower case, from the URI when it is one and from
+  `SecurityContext.isSecure()` otherwise, and left out when unknown; the path stays the name of the span but is no
+  longer the `http.route` of the histogram. Documented in the reference page ("Applied semantic conventions"). The
+  aggregators of `humboldt-sdk-metric` still have no series limit: not done here.
+
 ## BUG-20260712-01 — hardcoded implementation version constant in the published api artifact
 
 - **Date** : 2026-07-12

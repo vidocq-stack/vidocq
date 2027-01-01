@@ -73,6 +73,9 @@ import java.util.concurrent.ConcurrentHashMap;
 @jakarta.enterprise.context.Dependent
 public class HumboldtServerRequestFilter implements ContainerRequestFilter {
 
+    private static final String HTTP = "http";
+    private static final String HTTPS = "https";
+
     public static final String SPAN_PROPERTY = "io.vidocq.microprofile.humboldt.rest.span";
     public static final String SCOPE_PROPERTY = "io.vidocq.microprofile.humboldt.rest.scope";
 
@@ -145,11 +148,13 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         // return a requestUri stripped of the context — reconstruct from baseUri + getPath().
         String urlPath = buildFullPath(uriInfo);
         String urlQuery = requestUri.getRawQuery(); // null if absent
-        String scheme = (baseUri != null) ? baseUri.getScheme() : requestUri.getScheme();
+        String scheme = httpScheme((baseUri != null) ? baseUri.getScheme() : requestUri.getScheme(), requestContext);
         String serverAddress = (baseUri != null) ? baseUri.getHost() : requestUri.getHost();
         int serverPort = (baseUri != null) ? baseUri.getPort() : requestUri.getPort();
-        String route = buildRoute(uriInfo, resourceInfo);
-        if (route == null) route = urlPath; // non-templated fallback when ResourceInfo is absent
+        // The template of the matched resource: a bounded set. Without one the span is named by the path, and the
+        // path is not a label of the duration histogram (it is chosen by the client, one series per value).
+        String templatedRoute = buildRoute(uriInfo, resourceInfo);
+        String route = templatedRoute != null ? templatedRoute : urlPath;
         String spanName = method + " " + route;
 
         SpanBuilder builder = tracer().spanBuilder(spanName)
@@ -178,8 +183,22 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         requestContext.setProperty(SPAN_PROPERTY, span);
         requestContext.setProperty(SCOPE_PROPERTY, scope);
         requestContext.setProperty(START_NANOS_PROPERTY, System.nanoTime());
-        if (route != null) requestContext.setProperty(HTTP_ROUTE_PROPERTY, route);
+        if (templatedRoute != null) requestContext.setProperty(HTTP_ROUTE_PROPERTY, templatedRoute);
         if (scheme != null) requestContext.setProperty(URL_SCHEME_PROPERTY, scheme);
+    }
+
+    /**
+     * {@code url.scheme} from the scheme of the request URI, in lower case, when it is {@code http} or
+     * {@code https}. On a transport that takes the scheme from the request line (absolute-form target) the URI may
+     * carry any string, and the scheme is a label of the duration histogram: another value is replaced by what the
+     * connection says ({@link jakarta.ws.rs.core.SecurityContext#isSecure()}), and left out when that is unknown.
+     */
+    private static String httpScheme(String uriScheme, ContainerRequestContext requestContext) {
+        if (HTTP.equalsIgnoreCase(uriScheme)) return HTTP;
+        if (HTTPS.equalsIgnoreCase(uriScheme)) return HTTPS;
+        jakarta.ws.rs.core.SecurityContext security = requestContext.getSecurityContext();
+        if (security == null) return null;
+        return security.isSecure() ? HTTPS : HTTP;
     }
 
     /** Templated HTTP route property — used by {@link HumboldtServerResponseFilter} for the Histogram. */
@@ -349,8 +368,8 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
     }
 
     private static boolean isDefaultPortForScheme(int port, String scheme) {
-        return ("http".equalsIgnoreCase(scheme) && port == 80)
-                || ("https".equalsIgnoreCase(scheme) && port == 443);
+        return (HTTP.equalsIgnoreCase(scheme) && port == 80)
+                || (HTTPS.equalsIgnoreCase(scheme) && port == 443);
     }
 
     protected Tracer tracer() {
