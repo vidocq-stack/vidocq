@@ -12,7 +12,8 @@ files the plugin bundles too (maven-metadata-local.xml, _remote.repositories).
         anything is released, that the token can write to the registry
     publish-codefloe-maven.py publish --root DIR --version V [--dry-run]
         uploads every file of every bundle under DIR; stops before any upload when a file is not at version V;
-        --dry-run only counts them
+        --dry-run only counts them; no bundle is not an error there: release.sh's dry run stops at verify, and
+        central-publishing makes its bundle in the deploy phase
 
 Environment: CODEFLOE_URL (default GITHUB_SERVER_URL), CODEFLOE_OWNER (default Vidocq), CODEFLOE_USER, CODEFLOE_TOKEN.
 A file the registry already holds (409) is not an error, so a failed run can be run again.
@@ -67,9 +68,13 @@ def call(method, url, user, token, body=None):
     return status, b""
 
 
+def find_bundles(root):
+    return sorted(pathlib.Path(root).glob("**/target/central-publishing/*.zip"))
+
+
 def bundle_entries(root, version):
     """(path in the repository layout, bytes) of every file to upload, or an error message."""
-    bundles = sorted(pathlib.Path(root).glob("**/target/central-publishing/*.zip"))
+    bundles = find_bundles(root)
     if not bundles:
         return None, "no central-publishing bundle under %s" % root
     entries, wrong = [], []
@@ -92,6 +97,12 @@ def bundle_entries(root, version):
 
 def publish(root, version, dry_run=False):
     server, owner, user, token = settings()
+    if dry_run and not find_bundles(root):
+        # release.sh's dry run stops at verify, and central-publishing makes its bundle in the deploy phase only:
+        # a dry run never has one, which is not an error. A real release without a bundle still is (below).
+        print("%s: no central-publishing bundle under %s, as in every dry run (release.sh stops at verify, "
+              "central-publishing bundles in the deploy phase); nothing would be uploaded" % (version, root))
+        return 0
     entries, error = bundle_entries(root, version)
     if error:
         print("::error::" + error)

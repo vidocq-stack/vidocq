@@ -177,7 +177,22 @@ class PublishTest(unittest.TestCase):
     def test_no_bundle_fails(self):
         code, out = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0")
         self.assertEqual(1, code)
-        self.assertIn("no central-publishing bundle", out)
+        self.assertIn("::error::no central-publishing bundle", out)
+
+    def test_a_dry_run_without_a_bundle_says_so_plainly_and_succeeds(self):
+        # release.sh's dry run stops at verify: central-publishing makes its bundle in the deploy phase only.
+        code, out = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0", "--dry-run")
+        self.assertEqual(0, code)
+        self.assertNotIn("::error::", out)
+        self.assertNotIn("::warning::", out)
+        self.assertIn("0.4.0: no central-publishing bundle under %s, as in every dry run" % self.root, out)
+        self.assertEqual([], self.registry.requests)
+
+    def test_a_dry_run_still_stops_on_a_file_of_another_version(self):
+        self.bundle(extra=["io/vidocq/transport/chappe-http/0.4.1/chappe-http-0.4.1.jar"])
+        code, out = self.run_main("publish", "--root", str(self.root), "--version", "0.4.0", "--dry-run")
+        self.assertEqual(1, code)
+        self.assertIn("::error::files not at version 0.4.0", out)
 
     def test_the_probe_uploads_a_file_then_deletes_its_package(self):
         self.registry.packages = [{"name": "io.vidocq.ci:codefloe-probe", "version": "0.0.0-probe-7"}]
