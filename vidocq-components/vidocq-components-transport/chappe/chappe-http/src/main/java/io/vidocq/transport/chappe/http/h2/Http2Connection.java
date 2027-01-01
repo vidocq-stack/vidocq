@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -44,6 +45,7 @@ import java.util.function.Supplier;
 
 import io.vidocq.transport.chappe.api.Body;
 import io.vidocq.transport.chappe.api.ConnectionUpgrade;
+import io.vidocq.transport.chappe.api.FileBody;
 import io.vidocq.transport.chappe.api.Handler;
 import io.vidocq.transport.chappe.api.Headers;
 import io.vidocq.transport.chappe.api.HttpMethod;
@@ -153,6 +155,15 @@ public final class Http2Connection {
      * each stream write and flush a DATA frame per byte (BUG-20261204-03).
      */
     static final int MIN_DATA_FRAME = 1_024;
+
+    /**
+     * The file bodies a connection has open at once: a response that sends a file holds a descriptor while it is
+     * sent, and a peer may leave its windows nearly closed for as long as {@code writeTimeout} lets a stream wait; the
+     * other streams with a file wait for a permit, holding nothing (BUG-20270101-106).
+     */
+    static final int MAX_OPEN_FILE_BODIES = 16;
+
+    private final Semaphore fileBodyPermits = new Semaphore(MAX_OPEN_FILE_BODIES);
 
     /** Longest wait applied, about 73 years: the saturation the other timeouts apply (CHAPPE-022). */
     private static final long MAX_WAIT_NANOS = Long.MAX_VALUE / 4;
@@ -1971,6 +1982,13 @@ public final class Http2Connection {
      * ends the exchange, it is read to its end and nothing is sent.
      */
     private void sendBody(Http2Stream stream, Body body, long limit, boolean checkEnd) throws IOException {
+        // The body is opened once the stream can send its first bytes: a peer that leaves its windows closed holds no
+        // descriptor, no deflater and no source, whatever its number of streams (BUG-20270101-106). A file body also
+        // takes a permit of the connection, so that a peer that opens its windows a few bytes at a time holds a few
+        // descriptors only.
+        if (limit != 0) awaitOpenSendWindow(stream, limit);
+        boolean file = body instanceof FileBody && limit != 0;
+        if (file) acquireFileBodyPermit(stream);
         try (InputStream is = body.asInputStream()) {
             byte[] buf = new byte[DATA_CHUNK_SIZE];
             if (limit == 0) {
@@ -1986,6 +2004,43 @@ public final class Http2Connection {
             if (remaining > 0 || (checkEnd && is.read() != -1)) {
                 throw new IOException("stream " + stream.streamId() + ": response body is not its content-length");
             }
+        } finally {
+            if (file) fileBodyPermits.release();
+        }
+    }
+
+    /**
+     * Waits until both send windows of {@code stream} hold what its first frame needs: the {@code limit} bytes of the
+     * body (every byte for {@code -1}), {@link #MIN_DATA_FRAME} at most, as {@link #reserveSendWindow} waits for them.
+     * Nothing is reserved: the window may be taken meanwhile, and the first write waits for it again.
+     */
+    private void awaitOpenSendWindow(Http2Stream stream, long limit) throws IOException {
+        int remaining = limit < 0 ? MIN_DATA_FRAME : (int) Math.min(limit, MIN_DATA_FRAME);
+        try {
+            while (!stream.isCancelled()) {
+                if (connectionSendWindow.get() < sendFloor(remaining)) {
+                    refuseUnboundedWaitOfIdleStream(stream);
+                    if (!awaitConnectionWindow(stream, remaining)) connectionWindowStalled();
+                } else if (stream.sendWindow() < sendFloor(remaining)) {
+                    refuseUnboundedWaitOfIdleStream(stream);
+                    if (!awaitStreamWindow(stream, remaining)) streamStalled(stream);
+                } else {
+                    return;
+                }
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            throw new IOException("Interrupted while waiting for flow control window");
+        }
+    }
+
+    /** Waits for one of the {@link #MAX_OPEN_FILE_BODIES} permits of the connection, held while a file body is open. */
+    private void acquireFileBodyPermit(Http2Stream stream) throws IOException {
+        try {
+            fileBodyPermits.acquire();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            throw new IOException("stream " + stream.streamId() + ": interrupted while waiting to open a file");
         }
     }
 

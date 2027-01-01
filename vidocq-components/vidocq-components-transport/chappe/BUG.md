@@ -69,6 +69,42 @@ cause hypothesis, and status.
   session with 1008, not 1006 (`WebSocketMessageLimitsTest.aFrameWhosePayloadStopsEndsTheSessionAfterReadTimeout`).
   A message timeout of zero still means no bound but each read. A bound on the bytes all sessions hold in partial
   frames is not added (as in BUG-20261219-16).
+## BUG-20270101-107 — `Filter.gzip()` created one native deflater per response in flight, with no bound
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-h2-response-body-open)
+- **Module**: `chappe-api` (`GzipBody`), `chappe-http` (`Http2Connection.sendBody`)
+- **Symptom**: each gzipped response built a `GzipInputStream`, whose deflater holds about 256 KiB of native memory,
+  when the transport opened its body, before the send window was reserved; over HTTP/2 a client that announced
+  `SETTINGS_INITIAL_WINDOW_SIZE` 0 or opened its windows a few bytes at a time kept 100 deflaters per connection alive
+  for the price of 100 HEADERS frames, and nothing counted them.
+- **Minimal repro**: `Http2ResponseBodyOpenTest.aBodyIsNotOpenedWhileTheStreamWindowIsClosed` (nothing is opened
+  while the window is closed), `GzipBodyTest.aStreamPastTheDeflatersTheProcessMayHoldWaitsForOneToClose`.
+- **Cause**: see BUG-20270101-106 (the body opened first), and no bound on the open gzip streams.
+- **Fix**: the body of a stream is no longer opened before its window is (BUG-20270101-106), and the process holds at
+  most 512 open gzip streams (`GzipBody.MAX_DEFLATERS`): a stream past them waits, holding nothing, for one to close. A
+  response could not be sent uncompressed instead: its headers say `Content-Encoding: gzip` before its body opens.
+  Reference page updated.
+
+## BUG-20270101-106 — HTTP/2: a response body was opened before its stream had a send window, and a connection could hold a file descriptor per stream
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-h2-response-body-open)
+- **Module**: `chappe-http` (`Http2Connection.sendBody`)
+- **Symptom**: `sendBody` opened the body of a response (for `Body.ofFile`, a `FileInputStream`) before any flow-control
+  window was reserved, and kept it open while the stream waited up to `writeTimeout` for a window. A client that
+  announced `SETTINGS_INITIAL_WINDOW_SIZE` 0, or opened its windows a few bytes at a time, held a descriptor per
+  stream: 100 per connection, where HTTP/1.1 holds one, while the documentation sized the descriptors against
+  `maxConnections` alone.
+- **Minimal repro**: `Http2ResponseBodyOpenTest.aBodyIsNotOpenedWhileTheStreamWindowIsClosed` and
+  `aFewFilesAreOpenAtOnceWhateverTheNumberOfStreamsThatSendOne`.
+- **Cause**: the body was opened at the top of `sendBody`, then each chunk waited for the windows.
+- **Fix**: `sendBody` waits until both windows of the stream hold what its first frame needs before it opens the body
+  (`awaitOpenSendWindow`, no reservation), and a file body takes one of the 16 permits of its connection while it is
+  open (`MAX_OPEN_FILE_BODIES`); the streams past them wait, holding nothing. Reference page updated.
+- **Not fixed**: a stream given a little window at a time still keeps its file open between two writes, up to the 16 of
+  its connection; a budget per client address and per server, or a body that reopens its file at its position after a
+  wait, would close that. The number of permits is a choice of this fix.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

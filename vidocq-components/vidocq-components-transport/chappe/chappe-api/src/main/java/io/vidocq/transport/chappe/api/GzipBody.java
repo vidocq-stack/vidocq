@@ -21,9 +21,12 @@ package io.vidocq.transport.chappe.api;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.Flow;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
@@ -38,17 +41,38 @@ import java.util.zip.Deflater;
  * flushed: the client gets the bytes of a live source as they come, not when the deflater's block is full.
  * <p>
  * Its length is unknown: the response is sent chunked over HTTP/1.1.
+ * <p>
+ * The deflater of a response holds native memory (about 256 KiB) from the moment its stream is opened until that stream
+ * is closed, and a peer that leaves its windows nearly closed keeps responses in flight: at most {@value #MAX_DEFLATERS}
+ * streams are open at once, in the process; another waits, holding nothing, for one to close (BUG-20270101-107).
  */
 final class GzipBody implements Body {
 
+    /** The gzip streams that may be open at once in the process, each with a deflater of native memory. */
+    static final int MAX_DEFLATERS = 512;
+
+    private static final Semaphore DEFLATERS = new Semaphore(MAX_DEFLATERS);
+
     private final Body source;
+    private final Semaphore permits;
     private final AtomicBoolean released = new AtomicBoolean();
 
     /** The stream last handed out, closed by {@link #release()}: its deflater's memory is native. */
     private final AtomicReference<InputStream> opened = new AtomicReference<>();
 
     GzipBody(Body source) {
+        this(source, DEFLATERS);
+    }
+
+    /** A body whose streams draw on {@code permits}: a test gives it permits of its own. */
+    GzipBody(Body source, Semaphore permits) {
         this.source = Objects.requireNonNull(source, "source");
+        this.permits = permits;
+    }
+
+    /** The streams that may still be opened before one has to wait, for the process. */
+    static int availableDeflaters() {
+        return DEFLATERS.availablePermits();
     }
 
     @Override
@@ -58,7 +82,20 @@ final class GzipBody implements Body {
 
     @Override
     public InputStream asInputStream() {
-        var in = new GzipInputStream(source.asInputStream());
+        try {
+            permits.acquire();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            throw new UncheckedIOException(new InterruptedIOException("Interrupted while waiting for a gzip stream"));
+        }
+        InputStream opening;
+        try {
+            opening = source.asInputStream();
+        } catch (RuntimeException e) {
+            permits.release(); // the source could not be opened: no stream will give the permit back
+            throw e;
+        }
+        var in = new GzipInputStream(opening, permits::release);
         opened.set(in);
         return in;
     }
@@ -96,6 +133,9 @@ final class GzipBody implements Body {
         private static final int TRAILER_LENGTH = 8;
 
         private final InputStream source;
+        /** Given back once, when the stream is closed and its deflater ended. */
+        private final Runnable onClose;
+
         private final Deflater deflater = new Deflater(Deflater.DEFAULT_COMPRESSION, true);
         private final CRC32 crc = new CRC32();
         private final byte[] input = new byte[8192];
@@ -115,7 +155,12 @@ final class GzipBody implements Body {
         private volatile boolean closed;
 
         GzipInputStream(InputStream source) {
+            this(source, () -> {});
+        }
+
+        GzipInputStream(InputStream source, Runnable onClose) {
             this.source = source;
+            this.onClose = onClose;
         }
 
         @Override
@@ -234,6 +279,7 @@ final class GzipBody implements Body {
                     deflater.end();
                 } finally {
                     deflaterLock.unlock();
+                    onClose.run();
                 }
             }
         }

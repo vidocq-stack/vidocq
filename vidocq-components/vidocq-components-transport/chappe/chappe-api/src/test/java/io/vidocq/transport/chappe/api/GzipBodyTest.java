@@ -62,6 +62,89 @@ class GzipBodyTest {
         assertArrayEquals(TEXT, gunzip(response.body().asInputStream()));
     }
 
+    /** A stream beyond what the process may hold waits, holding nothing, for one to close (BUG-20270101-107). */
+    @Test
+    void aStreamPastTheDeflatersTheProcessMayHoldWaitsForOneToClose() throws Exception {
+        var permits = new java.util.concurrent.Semaphore(2);
+        var body = new GzipBody(Body.of(TEXT), permits);
+        InputStream first = body.asInputStream();
+        InputStream second = body.asInputStream();
+        assertEquals(0, permits.availablePermits());
+
+        var third = new java.util.concurrent.CompletableFuture<InputStream>();
+        Thread.ofVirtual().start(() -> third.complete(body.asInputStream()));
+        Thread.sleep(200); // NOSONAR java:S2925 - gives the third stream time to wait
+        assertFalse(third.isDone(), "the third stream waits for a deflater");
+
+        first.close();
+        first.close(); // closed once: no second permit
+        InputStream opened = third.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(0, permits.availablePermits());
+        second.close();
+        opened.close();
+        assertEquals(2, permits.availablePermits());
+    }
+
+    @Test
+    void aStreamInterruptedWhileWaitingForADeflaterFailsAndKeepsTheInterrupt() {
+        var permits = new java.util.concurrent.Semaphore(0);
+        var body = new GzipBody(Body.of(TEXT), permits);
+
+        Thread.currentThread().interrupt();
+        try {
+            var failure = assertThrows(java.io.UncheckedIOException.class, body::asInputStream);
+            assertTrue(failure.getCause() instanceof java.io.InterruptedIOException);
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept for the caller");
+        } finally {
+            Thread.interrupted(); // clears the flag for the tests that follow
+        }
+        assertEquals(0, permits.availablePermits());
+    }
+
+    @Test
+    void aSourceThatCannotBeOpenedGivesItsDeflaterBack() {
+        var permits = new java.util.concurrent.Semaphore(1);
+        var unopenable = new Body() {
+            @Override
+            public long contentLength() {
+                return -1;
+            }
+
+            @Override
+            public InputStream asInputStream() {
+                throw new IllegalStateException("cannot open");
+            }
+
+            @Override
+            public Flow.Publisher<ByteBuffer> asPublisher() {
+                throw new UnsupportedOperationException();
+            }
+        };
+
+        var body = new GzipBody(unopenable, permits);
+        var failure = assertThrows(IllegalStateException.class, body::asInputStream);
+
+        assertEquals("cannot open", failure.getMessage());
+        assertEquals(1, permits.availablePermits(), "the permit is back: no stream will close to give it");
+    }
+
+    @Test
+    void aStreamOfASourceAloneCompressesWithoutAPermit() throws Exception {
+        try (var in = new GzipBody.GzipInputStream(new java.io.ByteArrayInputStream(TEXT))) {
+            assertArrayEquals(TEXT, gunzip(in));
+        }
+    }
+
+    @Test
+    void theDeflatersOfTheProcessAreGivenBackWhenItsStreamsClose() throws Exception {
+        int before = GzipBody.availableDeflaters();
+        try (var in = new GzipBody(Body.of(TEXT)).asInputStream()) {
+            assertEquals(before - 1, GzipBody.availableDeflaters());
+            assertTrue(in.read() >= 0);
+        }
+        assertEquals(before, GzipBody.availableDeflaters());
+    }
+
     @Test
     void anEndlessBodyIsCompressedAsItIsRead() throws Exception {
         var endless = new InputStream() {

@@ -187,6 +187,8 @@ Every client behind one reverse proxy or NAT shares its address, and so its shar
 
 Keep the limit below the number of file descriptors the process may open, with room for its files, its database connections and its other sockets. The limit may otherwise never be reached: `accept()` fails with `EMFILE` (`Too many open files`) first, and the accept loop backs off and tries again, as on any failure of `accept()`, without the `WARNING` of the limit. On macOS the hard limit of a process is 10,240 by default; on some Linux systems the soft limit is 1,024 and the hard limit 4,096. Check `ulimit -n` (and `ulimit -Hn`) where the server runs, and raise it or lower `maxConnections`.
 
+Over HTTP/2 a connection carries up to 100 streams, and each stream with a file body (`Body.ofFile`, `StaticFileHandler` over a directory) holds a file descriptor while its body is sent. Chappe opens a response body once its stream can send its first bytes, so a client that leaves its windows closed holds nothing open, and a connection has at most 16 file bodies open at once (the other streams with a file wait for one to end, holding nothing): size the descriptors for `maxConnections` connections of up to 16 files each in the worst case, not for `maxConnections` alone (BUG-20270101-106). `Filter.gzip()` likewise allows 512 gzip streams open at once in the process, each with about 256 KiB of native memory for its deflater: a response past them waits for one to end (BUG-20270101-107).
+
 [#request-body-limits]
 ==== Request body limits
 
