@@ -2490,3 +2490,14 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: `format` writes a value as a token, else as a quoted-string with `\` and `"` escaped, refuses a control
   character, a parameter name or a type that is no token; `parse` splits on `;` and `,` outside quoted-strings, resolves
   the escapes of a quoted value and refuses an unquoted value with a comma, a space, a quote or a control character.
+## BUG-20270101-167 — Percent-encoded unreserved characters were not decoded before the route matching
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-router-unreserved-escapes)
+- **Severity**: low (two components disagreeing about which resource a path names)
+- **Symptom**: `/%61dmin` matched no route of `/admin`, while a component in front that decodes the unreserved
+  escapes sees `/admin`.
+- **Minimal repro**: `UriRouterEscapesTest`.
+- **Cause**: `UriRouter` matched the templates on the path as it was sent.
+- **Fix**: `UriRouter.normalize` decodes the escapes of unreserved characters (RFC 3986 §2.3) and upper-cases the hex
+  digits of the others (§6.2.2.2) before the templates are tried; an escaped `/` stays an escape.

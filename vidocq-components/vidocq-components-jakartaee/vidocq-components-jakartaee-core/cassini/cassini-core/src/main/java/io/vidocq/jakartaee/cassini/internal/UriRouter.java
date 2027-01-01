@@ -137,8 +137,50 @@ public record UriRouter(List<ResourceMethod> routes) {
 
     private static String normalize(String raw) {
         if (raw == null || raw.isEmpty()) return "/";
-        String s = raw.startsWith("/") ? raw : "/" + raw;
+        String s = canonicalEscapes(raw.startsWith("/") ? raw : "/" + raw);
         if (s.length() > 1 && s.endsWith("/")) s = s.substring(0, s.length() - 1);
         return s;
+    }
+
+    /**
+     * RFC 3986 §2.3, §6.2.2.2: an escape of an unreserved character (letter, digit, {@code -._~}) is the character, and
+     * the hex digits of every other escape are upper case. The templates match the path in that one form, whatever
+     * the client or a proxy in front wrote.
+     */
+    private static String canonicalEscapes(String path) {
+        if (path.indexOf('%') < 0) return path;
+        StringBuilder out = new StringBuilder(path.length());
+        int i = 0;
+        while (i < path.length()) {
+            int hex = escapeAt(path, i);
+            if (hex < 0) {
+                out.append(path.charAt(i));
+                i++;
+            } else {
+                appendEscape(out, path, i, hex);
+                i += 3;
+            }
+        }
+        return out.toString();
+    }
+
+    /** The value of the escape {@code %XX} that starts at {@code at}, or -1 when none does. */
+    private static int escapeAt(String path, int at) {
+        if (path.charAt(at) != '%' || at + 2 >= path.length()) return -1;
+        int hi = Character.digit(path.charAt(at + 1), 16);
+        int lo = Character.digit(path.charAt(at + 2), 16);
+        return hi < 0 || lo < 0 ? -1 : hi * 16 + lo;
+    }
+
+    /** The escape of {@code path} at {@code at}, as the character when it is unreserved, else in upper case. */
+    private static void appendEscape(StringBuilder out, String path, int at, int value) {
+        boolean unreserved = value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z'
+                || value >= '0' && value <= '9' || value == '-' || value == '.' || value == '_' || value == '~';
+        if (unreserved) {
+            out.append((char) value);
+        } else {
+            out.append('%').append(Character.toUpperCase(path.charAt(at + 1)))
+                    .append(Character.toUpperCase(path.charAt(at + 2)));
+        }
     }
 }
