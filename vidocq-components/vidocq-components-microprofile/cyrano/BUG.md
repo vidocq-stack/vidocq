@@ -179,6 +179,31 @@ setter is `@JsonbTransient`: a field the class hides received what the remote se
 A `transient` field, and a field with a `@JsonbTransient` getter, `is` getter or setter, is no longer patched. The
 patch itself stays, for the fields a class does not hide: removing it, or making it opt-in per client, would change
 what the clients that rely on it receive; left to the maintainer.
+## BUG-20270101-219 — An event stream buffers 256 events, of up to 1 Mi characters each, per subscriber
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-sse-buffer-by-size)
+### Symptom
+
+A subscriber that took events more slowly than the server sent them made the stream hold up to 256 events, of the
+maximum size (1 Mi characters by default), before it stopped reading the connection: hundreds of MiB per stream.
+
+### Minimal repro
+
+`SseEventPublisherBufferTest.aSubscriberThatAsksForNothingHoldsAFewEventsNotHundreds`: a subscriber with no demand
+made the stream read 258 buffers of the body, red before the fix.
+
+### Cause
+
+The `SubmissionPublisher` of the stream had the default buffer, `Flow.defaultBufferSize()` = 256 events, a count and
+not a size.
+
+### Fix
+
+The buffer is 16 events: at most 16 times the maximum event size, 16 MiB of characters by default. The events are not
+weighed in bytes (a budget by size would need the mapped objects sized); the maximum event size keeps its default.
+The configuration page says so. Throughput of a fast subscriber is not changed; a burst is absorbed by the
+connection, which the stream reads again as soon as the subscriber takes events.
 
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 

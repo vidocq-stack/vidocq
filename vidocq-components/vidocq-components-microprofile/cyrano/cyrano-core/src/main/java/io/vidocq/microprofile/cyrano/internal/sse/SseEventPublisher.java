@@ -70,6 +70,12 @@ import java.util.function.ToIntFunction;
  */
 public final class SseEventPublisher<T> implements Flow.Publisher<T> {
 
+    /**
+     * The events a stream holds for a subscriber that has not taken them, before it stops reading from the server:
+     * {@code 16}, so that a stream holds at most 16 times the maximum event size, not 256 times.
+     */
+    static final int BUFFERED_EVENTS = 16;
+
     private final SubmissionPublisher<T> delegate;
     private final Supplier<CompletableFuture<HttpResponse<Flow.Publisher<List<ByteBuffer>>>>> connection;
     private final Function<SseEventParser.SseEventData, InboundSseEvent> eventFactory;
@@ -120,7 +126,7 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
         //Virtual-thread executor: SubmissionPublisher delivery tasks are cheap,
         //possibly blocking (subscriber code) — one virtual thread per task.
         this.delegate = new SubmissionPublisher<>(
-                Executors.newVirtualThreadPerTaskExecutor(), Flow.defaultBufferSize());
+                Executors.newVirtualThreadPerTaskExecutor(), BUFFERED_EVENTS);
         this.connection = connection;
         this.eventFactory = eventFactory;
         this.mapper = mapper;

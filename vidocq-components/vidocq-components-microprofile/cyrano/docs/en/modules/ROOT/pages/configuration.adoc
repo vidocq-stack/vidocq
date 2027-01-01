@@ -170,7 +170,7 @@ A client reads the body of an answer into memory, and one event of an event stre
 | The most characters one event of a `Publisher` method may have: its `data:` and comment lines together, one more for each of them, and the line being read. A server that never ends a line, or an event, fails the stream.
 |===
 
-The event limit is per event, not per stream. A stream also holds the events it has read and its subscriber has not taken yet, up to 256 of them (`Flow.defaultBufferSize()`), before it stops reading from the server: a slow subscriber may keep up to 256 times the maximum event size in memory. Lower `io.vidocq.cyrano.max-sse-event-chars` when your events are small.
+The event limit is per event, not per stream. A stream also holds the events it has read and its subscriber has not taken yet, up to 16 of them, before it stops reading from the server: a slow subscriber may keep up to 16 times the maximum event size in memory [.tag-new]#NEW#: it was up to 256 (`Flow.defaultBufferSize()`). Lower `io.vidocq.cyrano.max-sse-event-chars` when your events are small.
 
 *What you observe.* A call whose body is too long fails like a lost connection, and a stream gets `onError`:
 
