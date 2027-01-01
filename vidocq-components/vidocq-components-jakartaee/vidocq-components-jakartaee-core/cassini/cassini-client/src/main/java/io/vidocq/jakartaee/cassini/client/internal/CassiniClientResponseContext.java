@@ -57,6 +57,8 @@ final class CassiniClientResponseContext implements ClientResponseContext {
     private final MultivaluedMap<String, String> headers;
     private byte[] body;
     private InputStream entityStreamOverride;
+    /** At most this many bytes of a stream a filter set are read; 0: no bound. */
+    private long maxBytes;
 
     private CassiniClientResponseContext(int status, byte[] body,
                                           MultivaluedMap<String, String> headers) {
@@ -83,16 +85,37 @@ final class CassiniClientResponseContext implements ClientResponseContext {
         return new CassiniClientResponseContext(response.getStatus(), body, hs);
     }
 
+    /**
+     * Bounds what is read from a stream a filter set, as the wire body is bounded: a decompressing filter expands the
+     * body that came. A stream past {@code maxBytes} fails the call.
+     *
+     * @return this context
+     */
+    CassiniClientResponseContext bound(long maxBytes) {
+        this.maxBytes = maxBytes;
+        return this;
+    }
+
     byte[] body() {
         if (entityStreamOverride != null) {
             try {
-                body = entityStreamOverride.readAllBytes();
+                body = maxBytes > 0 ? boundedRead(entityStreamOverride) : entityStreamOverride.readAllBytes();
                 entityStreamOverride = null;
             } catch (java.io.IOException e) {
                 throw new jakarta.ws.rs.ProcessingException("Failed to drain entity stream", e);
             }
         }
         return body;
+    }
+
+    /** At most {@code maxBytes} bytes, one more fails the call. */
+    private byte[] boundedRead(InputStream in) throws java.io.IOException {
+        byte[] read = in.readNBytes((int) Math.min(maxBytes + 1, (long) Integer.MAX_VALUE - 16));
+        if (read.length > maxBytes) {
+            throw new jakarta.ws.rs.ProcessingException("The response body is larger than " + maxBytes
+                    + " bytes (property " + CassiniInvocationBuilder.MAX_ENTITY_SIZE + ")");
+        }
+        return read;
     }
 
     @Override public int getStatus() { return status; }

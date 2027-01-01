@@ -322,7 +322,7 @@ final class CassiniInvocationBuilder implements Invocation.Builder {
         try {
             runRequestFilters(reqCtx);
             if (reqCtx.abortResponse() != null) {
-                respCtx = CassiniClientResponseContext.fromAborted(reqCtx.abortResponse());
+                respCtx = CassiniClientResponseContext.fromAborted(reqCtx.abortResponse()).bound(maxEntitySize());
             } else {
                 respCtx = sendHttp(reqCtx);
             }
@@ -414,7 +414,7 @@ final class CassiniInvocationBuilder implements Invocation.Builder {
             HttpResponse<byte[]> httpResponse = client.httpClient().send(
                     requestBuilder.build(),
                     BoundedBody.handler(maxEntitySize(), readMs));
-            return CassiniClientResponseContext.from(httpResponse);
+            return CassiniClientResponseContext.from(httpResponse).bound(maxEntitySize());
         } catch (IOException e) {
             throw new ProcessingException("HTTP I/O failed for " + reqCtx.getMethod() + " " + reqCtx.getUri(), e);
         } catch (InterruptedException e) {

@@ -2307,3 +2307,20 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: when only a bridge has the erased signature, `implementationOf` follows it to the method of the class whose
   parameter types narrow the bridge's (the only one, else the route keeps the interface method). The bridge itself is
   never the implementation.
+## BUG-20270101-152 — A stream a reader interceptor or a client response filter set was read with no bound
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-replaced-stream-bound)
+- **Severity**: medium (heap or temporary disk exhaustion by a small body that a decompressing stream expands)
+- **Symptom**: the request body bound (`io.vidocq.cassini.maxEntitySize`) covers what the transport delivers and a
+  stream a request filter sets, but a `ReaderInterceptor` that calls `setInputStream` (a decompressing one) handed the
+  built-in readers a stream of any length, which they read whole. The client did the same with a stream a
+  `ClientResponseFilter` sets: `readAllBytes()` with no bound, past `io.vidocq.cassini.client.maxEntitySize`.
+- **Minimal repro**: `RequestEntityLimitTest.aStreamAReaderInterceptorSetIsBoundedWhateverTheTransport`,
+  `ResponseBoundsTest.aStreamAResponseFilterSetPastTheBoundFailsTheCall`.
+- **Cause**: the bound was applied where the body is read from the exchange, before the interceptors and the filters.
+- **Fix**: `CassiniReaderInterceptorContext` wraps a stream that is not the one it was built with in a stream that
+  fails with `413` at the first byte past the bound; `CassiniClientResponseContext` reads what a filter's stream holds
+  up to the client bound, one byte more fails the call with a `ProcessingException`. A stream the interceptor only
+  wraps stays readable up to the bound.
+

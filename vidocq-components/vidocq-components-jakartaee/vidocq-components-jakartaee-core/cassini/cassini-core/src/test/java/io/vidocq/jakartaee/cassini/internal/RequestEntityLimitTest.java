@@ -90,6 +90,24 @@ class RequestEntityLimitTest {
         }
     }
 
+    /** Replaces the stream the reader gets with a larger one, as a decompressing reader interceptor does. */
+    public static class InflatingReader implements jakarta.ws.rs.ext.ReaderInterceptor {
+        @Override
+        public Object aroundReadFrom(jakarta.ws.rs.ext.ReaderInterceptorContext context) throws IOException {
+            context.setInputStream(new ByteArrayInputStream((SEVENTEEN + SEVENTEEN).getBytes(StandardCharsets.UTF_8)));
+            return context.proceed();
+        }
+    }
+
+    /** Passes the stream on, wrapped as a buffering or a logging interceptor does. */
+    public static class PassingReader implements jakarta.ws.rs.ext.ReaderInterceptor {
+        @Override
+        public Object aroundReadFrom(jakarta.ws.rs.ext.ReaderInterceptorContext context) throws IOException {
+            context.setInputStream(new java.io.BufferedInputStream(context.getInputStream()));
+            return context.proceed();
+        }
+    }
+
     @Test
     void aBodyAtTheBoundIsRead() {
         InMemoryExchange exchange = dispatch(InMemoryExchange.post("/in", MediaType.TEXT_PLAIN, SIXTEEN));
@@ -145,6 +163,23 @@ class RequestEntityLimitTest {
         InMemoryExchange exchange = InMemoryExchange.post("/in", MediaType.TEXT_PLAIN, "small").transportBoundsBody();
 
         assertEquals(413, dispatch(exchange, new Inflating()).status());
+    }
+
+    @Test
+    void aStreamAReaderInterceptorSetIsBoundedWhateverTheTransport() {
+        InMemoryExchange exchange = InMemoryExchange.post("/in", MediaType.TEXT_PLAIN, "small").transportBoundsBody();
+
+        assertEquals(413, dispatch(exchange, new InflatingReader()).status());
+    }
+
+    @Test
+    void aStreamAReaderInterceptorWrappedStaysReadUpToTheBound() {
+        InMemoryExchange exchange = InMemoryExchange.post("/in", MediaType.TEXT_PLAIN, SIXTEEN);
+
+        InMemoryExchange done = dispatch(exchange, new PassingReader());
+
+        assertEquals(200, done.status());
+        assertEquals(SIXTEEN, done.responseText());
     }
 
     private static InMemoryExchange dispatch(InMemoryExchange exchange, Object... providers) {

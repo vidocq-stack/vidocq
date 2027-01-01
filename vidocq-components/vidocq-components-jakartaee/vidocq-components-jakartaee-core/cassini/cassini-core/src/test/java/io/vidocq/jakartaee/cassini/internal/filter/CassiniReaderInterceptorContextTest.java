@@ -40,6 +40,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -138,5 +139,92 @@ class CassiniReaderInterceptorContextTest {
         var e = assertThrows(WebApplicationException.class, ctx::proceed);
         assertEquals(415, e.getResponse().getStatus());
         assertTrue(e.getMessage().contains(Unknown.class.getName()));
+    }
+
+    /** What a reader does with the stream it gets. */
+    @FunctionalInterface
+    private interface StreamUse {
+        Object apply(InputStream in) throws IOException;
+    }
+
+    private static MessageBodyReader<Object> readerUsing(StreamUse use) {
+        return new MessageBodyReader<>() {
+            @Override public boolean isReadable(Class<?> type, Type genericType, Annotation[] annotations,
+                                                MediaType mediaType) {
+                return true;
+            }
+
+            @Override public Object readFrom(Class<Object> type, Type genericType, Annotation[] annotations,
+                                             MediaType mediaType,
+                                             jakarta.ws.rs.core.MultivaluedMap<String, String> httpHeaders,
+                                             InputStream entityStream) throws IOException {
+                return use.apply(entityStream);
+            }
+        };
+    }
+
+    /** An interceptor that sets a stream of {@code size} bytes, as a decompressing one does. */
+    private static ReaderInterceptor replacingWith(int size) {
+        return c -> {
+            c.setInputStream(new ByteArrayInputStream(new byte[size]));
+            return c.proceed();
+        };
+    }
+
+    private static Object readWithBound(long bound, int replacedSize, StreamUse use) throws IOException {
+        return context(List.of(FilterEntry.of(replacingWith(replacedSize))), readerUsing(use),
+                new MessageBodyRegistry(), String.class).boundReplacedStream(bound).proceed();
+    }
+
+    @Test
+    void aReplacedStreamReadByteByByteFailsWithA413AtTheFirstBytePastTheBound() {
+        StreamUse oneByteAtATime = in -> {
+            int count = 0;
+            while (in.read() >= 0) count++;
+            return count;
+        };
+
+        var failure = assertThrows(WebApplicationException.class, () -> readWithBound(5, 6, oneByteAtATime));
+
+        assertEquals(413, failure.getResponse().getStatus());
+    }
+
+    @Test
+    void aReplacedStreamWithinTheBoundIsReadWhole() throws IOException {
+        StreamUse oneByteAtATime = in -> {
+            int count = 0;
+            while (in.read() >= 0) count++;
+            return count;
+        };
+
+        assertEquals(5, readWithBound(5, 5, oneByteAtATime));
+        assertEquals(5, readWithBound(5, 5, in -> in.readAllBytes().length));
+    }
+
+    @Test
+    void skippingPastTheBoundOfAReplacedStreamFailsWithA413() throws IOException {
+        assertEquals(3L, readWithBound(5, 100, in -> in.skip(3)));
+
+        var failure = assertThrows(WebApplicationException.class, () -> readWithBound(5, 100, in -> in.skip(100)));
+
+        assertEquals(413, failure.getResponse().getStatus());
+    }
+
+    @Test
+    void aBoundedReplacedStreamCannotBeMarked() throws IOException {
+        assertFalse((boolean) readWithBound(5, 3, InputStream::markSupported));
+    }
+
+    @Test
+    void theStreamTheContextWasBuiltWithReachesTheReaderAsItIs() throws IOException {
+        InputStream[] seen = new InputStream[1];
+        var ctx = new CassiniReaderInterceptorContext(List.of(), readerUsing(in -> {
+            seen[0] = in;
+            return "read";
+        }), new MessageBodyRegistry(), new EntityDescriptor(String.class, String.class, null, MediaType.TEXT_PLAIN_TYPE),
+                new MultivaluedHashMap<>(), body()).boundReplacedStream(2);
+
+        assertEquals("read", ctx.proceed());
+        assertTrue(seen[0] instanceof ByteArrayInputStream, "the request body bound already covers it: " + seen[0]);
     }
 }

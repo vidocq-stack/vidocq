@@ -267,7 +267,7 @@ final class ResponsePipeline {
             }
             return new CassiniReaderInterceptorContext(rInterceptors,
                     reader, host.registry(), new EntityDescriptor(type, genericType, anns, ct), headers, in)
-                    .shareProperties(request).proceed();
+                    .shareProperties(request).boundReplacedStream(RequestBodies.maxEntitySize()).proceed();
         } catch (NoContentException nce) {
             // §4.2.4: a NoContentException thrown while reading a server request
             // entity MUST be translated into a BadRequestException wrapping it and

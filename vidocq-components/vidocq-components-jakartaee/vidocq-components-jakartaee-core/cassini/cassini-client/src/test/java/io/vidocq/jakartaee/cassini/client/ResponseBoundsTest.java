@@ -86,6 +86,37 @@ class ResponseBoundsTest {
         }
     }
 
+    /** A decompressing response filter: the stream it sets holds more than the bytes that came over the wire. */
+    private static final jakarta.ws.rs.client.ClientResponseFilter INFLATING =
+            (request, response) -> response.setEntityStream(new java.io.ByteArrayInputStream(new byte[4096]));
+
+    @Test
+    void aStreamAResponseFilterSetPastTheBoundFailsTheCall() throws Exception {
+        try (FakeHttpServer server = new FakeHttpServer(exchange -> FakeHttpServer.respond(exchange, 200, "small"));
+             Client client = ClientBuilder.newBuilder().property(MAX, 1024).register(INFLATING).build()) {
+            var request = client.target(server.baseUrl()).request();
+
+            ProcessingException failure = assertThrows(ProcessingException.class, () -> bodyOf(request));
+
+            assertTrue(String.valueOf(failure.getMessage()).contains("1024")
+                    || String.valueOf(failure.getCause()).contains("1024"), String.valueOf(failure));
+        }
+    }
+
+    private static String bodyOf(jakarta.ws.rs.client.Invocation.Builder request) {
+        return request.get().readEntity(String.class);
+    }
+
+    @Test
+    void aStreamAResponseFilterSetWithinTheBoundIsRead() throws Exception {
+        try (FakeHttpServer server = new FakeHttpServer(exchange -> FakeHttpServer.respond(exchange, 200, "small"));
+             Client client = ClientBuilder.newBuilder().property(MAX, 4096).register(INFLATING).build()) {
+            Response response = client.target(server.baseUrl()).request().get();
+
+            assertEquals(4096, response.readEntity(byte[].class).length);
+        }
+    }
+
     @Test
     void aServerThatFallsSilentInTheBodyTimesOut() throws Exception {
         CountDownLatch end = new CountDownLatch(1);
