@@ -54,7 +54,8 @@ get a database, Keycloak or a collector without a step of your own.
 
 | `telemetry-humboldt`
 | `vidocq-runtime-devservice-otel`
-| The provider on the plugin only: a test needs no collector
+| The provider on the plugin only: a test needs no collector, and sends nothing to the one the application's files
+  name (xref:{page-component-version}@humboldt::configuration.adoc#in-tests[Humboldt, What do the tests send?])
 |===
 
 Maven versions no plugin dependency from a BOM, so the provider on the plugin carries

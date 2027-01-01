@@ -16,6 +16,9 @@ tracing, metrics, logs) into the Vidocq lifecycle.
   `chappe-grpc-client`), which `humboldt-runtime` leaves `provided`, and requires
   its Java module so that it resolves on the module path.
 - **`onStop()`**: ordered flush + shutdown (5 s timeout each).
+- **In a test launch** no collector runs: a signal that only the application's files send over OTLP is
+  not exported (`TestLaunchExport`, BUG-20270101-51). A test that sets `otel.exporter.otlp.endpoint` in its
+  properties, as a system property or in the environment exports to it.
 
 Priority **100** — starts before application extensions
 (`cassini=500`, `cyrano`, `mansart`, etc.) so that `GlobalOpenTelemetry`

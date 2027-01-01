@@ -30,10 +30,12 @@ import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.VidocqExtension;
+import io.vidocq.runtime.spi.report.LaunchMode;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
@@ -64,6 +66,11 @@ import java.util.concurrent.TimeUnit;
  * <p>{@code MP_TELEMETRY_SDK_DISABLED=true} → the extension log a message and
  * does not install anything (useful for tests that want to force an OpenTelemetry
  * custom via {@code GlobalOpenTelemetry.set} manual).</p>
+ *
+ * <h3>Tests</h3>
+ * <p>In a test launch, no collector runs: a signal that only the application's files send over OTLP is not exported,
+ * and the start says so. A test that names the endpoint itself, in its properties, a system property or the
+ * environment, exports to it ({@link TestLaunchExport}, BUG-20270101-51).</p>
  *
  * <h3>Checkpoint and restore</h3>
  * <p>{@link Suspendable}: the OTLP exporters keep their connections to the collector, which a CRaC checkpoint refuses.
@@ -120,6 +127,11 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
             return;
         }
         Map<String, String> otelEnv = bridgeFromVidocqConfig(cfg::getValue);
+        // No collector runs for the tests: what only the application's files send over OTLP is not sent
+        // (BUG-20270101-51).
+        List<String> notExported = context != null && context.launchMode() == LaunchMode.TEST
+                ? TestLaunchExport.turnOffThePackagedCollector(otelEnv, TestLaunchExport.explicitIn(cfg))
+                : List.of();
         // Discover OTel SDK autoconfigure SPI providers (span/metric exporters,
         // samplers, propagators, resources, customizers) on the deployment's TCCL
         // and bridge them to the Humboldt SDK. This is how the MP Telemetry TCK
@@ -143,6 +155,12 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
             LOG.log(Level.INFO,
                     "Humboldt ready: traces/metrics/logs pipeline active (propagators={0})",
                     humboldt.getPropagators().getTextMapPropagator().fields());
+            if (!notExported.isEmpty()) {
+                LOG.log(Level.INFO, "Humboldt, test launch: " + String.join(", ", notExported)
+                        + " not exported over OTLP, as no collector runs for the tests and only the application's"
+                        + " files name one. To export from a test, set otel.exporter.otlp.endpoint in its properties,"
+                        + " as a system property or in the environment");
+            }
         }
     }
 

@@ -188,6 +188,21 @@ otel.logs.exporter=none
 *What is kept.* At most 2048 spans and 2048 logs wait to be sent. Nothing is written on disk: what could not be sent is lost. A normal stop sends what waits, for five seconds at most.
 ====
 
+[#in-tests%collapsible]
+.What do the tests send? [.tag-new]#NEW#
+====
+*What you observe.* No collector runs for the tests: the OpenTelemetry dev service starts under `vidocq dev` only. In a test launch (`@VidocqTest`, `@VidocqIntegrationTest`, Arquillian), a signal that only the application's files send over OTLP is not sent, and the start says so once:
+
+[source,text]
+----
+[INFO ] Humboldt, test launch: traces, metrics, logs not exported over OTLP, as no collector runs for the tests and only the application's files name one. ...
+----
+
+The SDK stays on: spans, metrics and logs are recorded, and a signal with the `in-memory` or `logging` exporter works as anywhere else. On 0.5.0 and the 1.0.0 release candidates, the tests exported to the endpoint of `vidocq.properties`, found nothing there, and each `mvn test` ended with one `OTLP ... export to http://localhost:4318/... failed` warning per signal.
+
+*What to do.* To export from a test, name the collector for the run: `@VidocqTest(properties = "otel.exporter.otlp.endpoint=http://localhost:4318")`, a system property or the environment variable `OTEL_EXPORTER_OTLP_ENDPOINT`. `otel.sdk.disabled`, `otel.<signal>.exporter` or `otel.exporter.otlp.<signal>.endpoint` given there count too, the last two for their signal only. A value of `vidocq.properties`, `application.properties`, `microprofile-config.properties` or the file outside the application does not: it names the collector of the running application.
+====
+
 [#sampling]
 === Keep only some of the traces
 

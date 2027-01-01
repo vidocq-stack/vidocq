@@ -5,6 +5,32 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20270101-51 — Each `mvn test` of an application with Telemetry ends with three OTLP export warnings
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/otlp-export-in-tests`)
+- **Project**: `vidocq-runtime-humboldt-telemetry-extension` (`HumboldtExtension.onStart`, `TestLaunchExport`)
+- **Symptom**: `mvn test` of the vidocq-tutorial at `step-09` (project `library/`) passes, then logs, right after
+  `HumboldtExtension#onStop : Shutting down Humboldt - flushing spans/metrics/logs`, `OTLP traces export to
+  http://localhost:4318/v1/traces failed, its data is dropped: java.net.ConnectException`, and the same for metrics
+  and logs. The stop of the application takes 1.4 s instead of a few milliseconds.
+- **Repro**: `TestLaunchExportTest.aTestLaunchSendsNothingToTheCollectorOfTheApplicationFiles` (a collector on the
+  loopback that the files name received `/v1/traces`, `/v1/logs`, `/v1/metrics` from a test launch);
+  `git -C vidocq-tutorial archive step-09 | tar -x`, then `mvn test` in `library/`: 3 warnings.
+- **Cause**: `vidocq extension add telemetry-humboldt` and `vidocq create` write `otel.sdk.disabled=false` and
+  `otel.exporter.otlp.endpoint=http://localhost:4318` in `vidocq.properties` (`config.03`, `config.05` of the
+  extension's descriptor), the values of the running application. The OpenTelemetry dev service, which replaces them
+  under `vidocq dev`, does not start in tests on purpose (`devservice.in-tests = false`: Grafana LGTM would start with
+  every `mvn test`). Humboldt's default is off (MicroProfile Telemetry), but the files switch it on, so a test launch
+  exported to a collector nobody runs, and `FailureLog` warned once per signal at the flush of the stop.
+- **Fix**: in a test launch (`ExtensionContext.launchMode() == TEST`), the extension sets the exporter of each signal
+  that would go over OTLP to `none`, unless a source given to the run (ordinal 300 and above: the environment, the
+  system properties, `@VidocqTest(properties)`) sets `otel.sdk.disabled`, `otel.exporter.otlp.endpoint`, or the
+  signal's `otel.<signal>.exporter` or `otel.exporter.otlp.<signal>.endpoint`; the start says so in one INFO line.
+  The rule of the dev services: a value of the application's files never decides for the run. `in-memory`, `logging`
+  and the SPI exporters are left as they are; the MicroProfile Telemetry TCK of the runtime stays at 85/85. After the
+  fix, `step-09` ends its `mvn test` with no warning. The tutorial's `vidocq.properties` needs no change.
+
 ## BUG-20270101-10 — `vidocq doctor` finds no blocking issue in a 0.5 application that declares an artifact 1.0.0 no longer publishes
 
 - **Date**: 2027-01-01
