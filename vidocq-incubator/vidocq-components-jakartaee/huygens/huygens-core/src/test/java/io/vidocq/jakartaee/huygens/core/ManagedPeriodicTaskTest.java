@@ -20,6 +20,7 @@
 package io.vidocq.jakartaee.huygens.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -156,14 +158,9 @@ class ManagedPeriodicTaskTest {
             ScheduledFuture<?> future = executor.scheduleAtFixedRate(() -> {
                 int current = running.incrementAndGet();
                 maxRunning.accumulateAndGet(current, Math::max);
-                try {
-                    // Longer than the period: the next run is due while this one runs.
-                    Thread.sleep(120);
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                } finally {
-                    running.decrementAndGet();
-                }
+                // Longer than the period: the next run is due while this one runs.
+                awaitQuietly(120);
+                running.decrementAndGet();
                 twoRuns.countDown();
             }, 0, 50, TimeUnit.MILLISECONDS);
             assertTrue(twoRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "less than two runs");
@@ -180,6 +177,7 @@ class ManagedPeriodicTaskTest {
         ManagedScheduledExecutorService executor = executor();
         CountDownLatch firstStarted = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch secondRunStarted = new CountDownLatch(1);
         try {
             AtomicInteger runs = new AtomicInteger();
             AtomicLong firstEnded = new AtomicLong();
@@ -192,19 +190,16 @@ class ManagedPeriodicTaskTest {
                     firstEnded.set(System.nanoTime());
                 } else if (run == 2) {
                     secondStarted.set(System.nanoTime());
+                    secondRunStarted.countDown();
                 }
             }, 0, 400, TimeUnit.MILLISECONDS);
             assertTrue(firstStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             // Let two periods elapse while the first run is blocked: the due times
             // of the next runs have passed when it ends.
-            Thread.sleep(900);
+            awaitQuietly(900);
             release.countDown();
             // The second run starts at once, not at the next period boundary.
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(200);
-            while (secondStarted.get() == 0 && System.nanoTime() < deadline) {
-                Thread.sleep(5);
-            }
-            assertTrue(secondStarted.get() > 0, "the late run did not start at once");
+            assertTrue(secondRunStarted.await(200, TimeUnit.MILLISECONDS), "the late run did not start at once");
             assertTrue(secondStarted.get() - firstEnded.get() < TimeUnit.MILLISECONDS.toNanos(200),
                     "the late fixed-rate run waited for the next period");
             future.cancel(false);
@@ -220,9 +215,14 @@ class ManagedPeriodicTaskTest {
         ManagedScheduledExecutorService executor = executor();
         try {
             AtomicInteger runs = new AtomicInteger();
+            CountDownLatch thirdRun = new CountDownLatch(1);
             ScheduledFuture<?> future = executor.scheduleWithFixedDelay(() -> {
-                if (runs.incrementAndGet() == 2) {
+                int n = runs.incrementAndGet();
+                if (n == 2) {
                     throw new IllegalStateException("boom");
+                }
+                if (n >= 3) {
+                    thirdRun.countDown();
                 }
             }, 0, 50, TimeUnit.MILLISECONDS);
             ExecutionException thrown = assertThrows(ExecutionException.class,
@@ -230,7 +230,7 @@ class ManagedPeriodicTaskTest {
             assertInstanceOf(IllegalStateException.class, thrown.getCause());
             assertEquals("boom", thrown.getCause().getMessage());
             // Wait beyond several periods: the series is over, no third run.
-            Thread.sleep(300);
+            assertFalse(thirdRun.await(300, TimeUnit.MILLISECONDS), "a run started after the failure");
             assertEquals(2, runs.get(), "a run started after the failure");
         } finally {
             Huygens.shutdown(executor);
@@ -244,19 +244,23 @@ class ManagedPeriodicTaskTest {
         try {
             AtomicInteger runs = new AtomicInteger();
             CountDownLatch twoRuns = new CountDownLatch(2);
+            CountDownLatch runAfterCancel = new CountDownLatch(1);
+            AtomicBoolean cancelCalled = new AtomicBoolean(false);
             ScheduledFuture<?> future = executor.scheduleWithFixedDelay(() -> {
+                if (cancelCalled.get()) {
+                    runAfterCancel.countDown();
+                }
                 runs.incrementAndGet();
                 twoRuns.countDown();
             }, 0, 50, TimeUnit.MILLISECONDS);
             assertTrue(twoRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "less than two runs");
             assertTrue(future.cancel(false));
+            cancelCalled.set(true);
             assertTrue(future.isCancelled());
             assertThrows(CancellationException.class, () -> future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            // Let an in-flight run finish, then check that no run starts anymore.
-            Thread.sleep(200);
-            int afterCancel = runs.get();
-            Thread.sleep(300);
-            assertEquals(afterCancel, runs.get(), "a run started after the cancellation");
+            // Check that no run starts after the cancellation.
+            assertFalse(runAfterCancel.await(500, TimeUnit.MILLISECONDS), "a run started after the cancellation");
+            assertEquals(2, runs.get(), "a run started after the cancellation");
         } finally {
             Huygens.shutdown(executor);
         }
@@ -419,13 +423,18 @@ class ManagedPeriodicTaskTest {
                             future.cancel(false);
                         }
                     };
+            CountDownLatch commandRan = new CountDownLatch(1);
             ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
-                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener),
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                        runs.incrementAndGet();
+                        commandRan.countDown();
+                    }, listener),
                     0, 50, TimeUnit.MILLISECONDS);
             assertTrue(listener.awaitDone(), "taskDone was not called");
             assertTrue(future.isCancelled());
             // Let the run thread get past the cancellation: the command must not have run.
-            Thread.sleep(200);
+            assertFalse(commandRan.await(200, TimeUnit.MILLISECONDS),
+                    "the command ran although cancelled during taskStarting");
             assertEquals(0, runs.get(), "the command ran although cancelled during taskStarting");
             assertEquals(List.of("submitted", "starting", "aborted:CancellationException",
                     "done:CancellationException"), listener.events);
@@ -476,14 +485,18 @@ class ManagedPeriodicTaskTest {
         try {
             AtomicInteger runs = new AtomicInteger();
             CountDownLatch firstRun = new CountDownLatch(1);
+            CountDownLatch secondRun = new CountDownLatch(1);
             ScheduledFuture<?> future = executor.scheduleAtFixedRate(() -> {
-                runs.incrementAndGet();
-                firstRun.countDown();
+                if (runs.incrementAndGet() == 1) {
+                    firstRun.countDown();
+                } else {
+                    secondRun.countDown();
+                }
             }, -10, 1, TimeUnit.SECONDS);
             assertTrue(firstRun.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the first run did not start at once");
             // A negative initial delay is treated as zero: one run at once, then one per
             // period — no burst of catch-up runs.
-            Thread.sleep(300);
+            assertFalse(secondRun.await(300, TimeUnit.MILLISECONDS), "a burst of catch-up runs: " + runs.get());
             assertEquals(1, runs.get(), "a burst of catch-up runs: " + runs.get());
             future.cancel(false);
         } finally {
@@ -498,12 +511,16 @@ class ManagedPeriodicTaskTest {
         try {
             AtomicInteger runs = new AtomicInteger();
             CountDownLatch firstRun = new CountDownLatch(1);
+            CountDownLatch secondRun = new CountDownLatch(1);
             ScheduledFuture<?> future = executor.scheduleWithFixedDelay(() -> {
-                runs.incrementAndGet();
-                firstRun.countDown();
+                if (runs.incrementAndGet() == 1) {
+                    firstRun.countDown();
+                } else {
+                    secondRun.countDown();
+                }
             }, -10, 1, TimeUnit.SECONDS);
             assertTrue(firstRun.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "the first run did not start at once");
-            Thread.sleep(300);
+            assertFalse(secondRun.await(300, TimeUnit.MILLISECONDS), "a burst of catch-up runs: " + runs.get());
             assertEquals(1, runs.get(), "a burst of catch-up runs: " + runs.get());
             future.cancel(false);
         } finally {
@@ -526,8 +543,12 @@ class ManagedPeriodicTaskTest {
                             future.cancel(false);
                         }
                     };
+            CountDownLatch runStarted = new CountDownLatch(1);
             ScheduledFuture<?> future = executor.scheduleWithFixedDelay(
-                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener),
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                        runs.incrementAndGet();
+                        runStarted.countDown();
+                    }, listener),
                     10, 1, TimeUnit.SECONDS);
             assertTrue(future.isCancelled());
             assertTrue(listener.awaitDone(), "taskDone was not called");
@@ -535,7 +556,8 @@ class ManagedPeriodicTaskTest {
                     listener.events);
             // The future was never armed: no remaining delay.
             assertEquals(0, future.getDelay(TimeUnit.NANOSECONDS));
-            Thread.sleep(200);
+            assertFalse(runStarted.await(200, TimeUnit.MILLISECONDS),
+                    "a run started although cancelled during taskSubmitted");
             assertEquals(0, runs.get(), "a run started although cancelled during taskSubmitted");
         } finally {
             Huygens.shutdown(executor);
@@ -560,7 +582,7 @@ class ManagedPeriodicTaskTest {
             // Let the first run fall late: the following runs start at once (a delay near
             // zero), the path where the timer can fire before the arming thread stores
             // its future.
-            Thread.sleep(700);
+            awaitQuietly(700);
             release.countDown();
             // Once the catch-up is over, the timer future tracks the pending arming: its
             // delay is positive while the next run is awaited.
@@ -571,7 +593,7 @@ class ManagedPeriodicTaskTest {
                 if (delay > 0) {
                     break;
                 }
-                Thread.sleep(5);
+                awaitQuietly(5);
             }
             assertTrue(delay > 0, "the timer future does not track the pending arming: delay=" + delay);
             future.cancel(false);
@@ -584,6 +606,14 @@ class ManagedPeriodicTaskTest {
     private static void awaitQuietly(CountDownLatch latch) {
         try {
             latch.await();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void awaitQuietly(long millis) {
+        try {
+            new CountDownLatch(1).await(millis, TimeUnit.MILLISECONDS);
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }

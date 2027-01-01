@@ -19,11 +19,12 @@
  */
 package io.vidocq.jakartaee.huygens.core;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -127,7 +128,7 @@ class ManagedTriggerTest {
             // Wait for the series to end (getNextRunTime returns null after the third run).
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
             while (!future.isDone() && System.nanoTime() < deadline) {
-                Thread.sleep(10);
+                awaitQuietly(10);
             }
             assertTrue(future.isDone(), "the series did not end");
             assertEquals(3, runs.get());
@@ -172,7 +173,7 @@ class ManagedTriggerTest {
             // Wait for the third getNextRunTime call, the one that ends the series.
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
             while (trigger.lastExecutions.size() < 3 && System.nanoTime() < deadline) {
-                Thread.sleep(10);
+                awaitQuietly(10);
             }
             assertEquals(3, trigger.lastExecutions.size(), "expected one getNextRunTime call more than runs");
             LastExecution first = trigger.lastExecutions.get(0);
@@ -219,7 +220,7 @@ class ManagedTriggerTest {
             // The series ends: get() returns the last result.
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
             while (!future.isDone() && System.nanoTime() < deadline) {
-                Thread.sleep(10);
+                awaitQuietly(10);
             }
             assertTrue(future.isDone());
             assertEquals("result-3", future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
@@ -385,7 +386,7 @@ class ManagedTriggerTest {
             // getNextRunTime throws after the first run: the series ends exceptionally.
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
             while (!future.isDone() && System.nanoTime() < deadline) {
-                Thread.sleep(10);
+                awaitQuietly(10);
             }
             assertTrue(future.isDone(), "the series did not end");
             assertEquals(1, runs.get(), "no run should have started after the trigger failure");
@@ -697,7 +698,7 @@ class ManagedTriggerTest {
             // Wait for the second getNextRunTime call (the series ends after the second run).
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
             while (!future.isDone() && System.nanoTime() < deadline) {
-                Thread.sleep(10);
+                awaitQuietly(10);
             }
             // Exactly: submitted, starting, done, submitted, starting, done.
             // No duplicate submitted before the first run.
@@ -779,12 +780,17 @@ class ManagedTriggerTest {
                             future.cancel(false);
                         }
                     };
+            CountDownLatch taskRan = new CountDownLatch(1);
             ScheduledFuture<?> future = executor.schedule(
-                    new ManagedScheduledListenerTest.TestRunnable(runs::incrementAndGet, listener), trigger);
+                    new ManagedScheduledListenerTest.TestRunnable(() -> {
+                        runs.incrementAndGet();
+                        taskRan.countDown();
+                    }, listener), trigger);
             assertTrue(listener.awaitDone(), "taskDone was not called");
             assertTrue(future.isCancelled());
             // Let the run thread get past the cancellation: the task must not have run.
-            Thread.sleep(200);
+            assertFalse(taskRan.await(200, TimeUnit.MILLISECONDS),
+                    "the task ran although cancelled during taskStarting");
             assertEquals(0, runs.get(), "the task ran although cancelled during taskStarting");
             assertEquals(List.of("submitted", "starting", "aborted:CancellationException",
                     "done:CancellationException"), listener.events);
@@ -985,6 +991,14 @@ class ManagedTriggerTest {
         @Override
         public ZoneId getZoneId() {
             return zone;
+        }
+    }
+
+    private static void awaitQuietly(long millis) {
+        try {
+            new CountDownLatch(1).await(millis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
         }
     }
 }

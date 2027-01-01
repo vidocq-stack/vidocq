@@ -67,6 +67,7 @@ public final class HuygensPeriodicFuture extends HuygensRecurringFuture<Void> {
      * done, next.
      */
     @Override
+    @SuppressWarnings("java:S1181") // A command that throws an Error must end the series exceptionally.
     protected void runInContext() {
         fireStarting();
         if (isDone()) {

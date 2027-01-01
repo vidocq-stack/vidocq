@@ -24,6 +24,7 @@ import jakarta.enterprise.concurrent.ManagedTaskListener;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The base of the recurring tasks of the managed scheduled executor service of Huygens:
@@ -50,7 +51,7 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
     // The due time of the run the timer is armed for, in nanoTime.
     protected volatile long dueNanos;
     // The thread of the current run, interrupted by a cancel(true).
-    protected volatile Thread runningThread;
+    protected final AtomicReference<Thread> runningThread = new AtomicReference<>();
     // The per-run guard of the taskDone event: reset at the start of each run and
     // tripped by a cancellation, so an in-flight run does not fire a second taskDone.
     protected final AtomicBoolean runDoneFired = new AtomicBoolean();
@@ -98,7 +99,7 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
         long number = nextArmingNumber();
         try {
             timerFuture(number, owner().armTimer(this::dispatch, delayNanos));
-        } catch (RuntimeException e) {
+        } catch (RuntimeException _) {
             // The timer is stopped: the executor was shut down and cancelled this future.
             cancel(false);
         }
@@ -121,7 +122,7 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
             // cancellation already fired its events, the run does not happen.
             return;
         }
-        runningThread = Thread.currentThread();
+        runningThread.set(Thread.currentThread());
         try {
             if (capture != null) {
                 capture.run(this::runInContext);
@@ -133,7 +134,7 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
             // never happened. The subclass fires the events and completes the future.
             onContextFailure(t);
         } finally {
-            runningThread = null;
+            runningThread.set(null);
         }
     }
 
@@ -207,7 +208,7 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
             // run must not fire a second taskDone.
             runDoneFired.set(true);
             if (mayInterruptIfRunning) {
-                Thread thread = runningThread;
+                Thread thread = runningThread.get();
                 if (thread != null) {
                     thread.interrupt();
                 }

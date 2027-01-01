@@ -146,6 +146,7 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
     }
 
     /** Arms a dispatch on the timer; the delay is in nanoseconds. */
+    @SuppressWarnings("java:S1452") // The JDK schedule method returns ScheduledFuture<?>, the wildcard is imposed.
     ScheduledFuture<?> armTimer(Runnable dispatch, long delayNanos) {
         return timer.schedule(dispatch, delayNanos, TimeUnit.NANOSECONDS);
     }
@@ -188,7 +189,7 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
         }
         try {
             executeUnbounded(future::run);
-        } catch (RejectedExecutionException e) {
+        } catch (RejectedExecutionException _) {
             // The executor was shut down while the timer fired: the shutdown already
             // cancelled the tracked futures.
             future.cancel(false);
