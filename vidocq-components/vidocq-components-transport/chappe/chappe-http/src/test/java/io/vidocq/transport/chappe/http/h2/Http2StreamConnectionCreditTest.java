@@ -108,14 +108,54 @@ class Http2StreamConnectionCreditTest {
         assertEquals(0, stream.offerData(bytes(10)), "a frame dropped after the rejection holds no room");
     }
 
-    /** Bytes a stream queues after its end (a cancelled stream its connection still feeds) hold no room of the window. */
+    /** A cancelled stream queues nothing more, the body it received is cut: its reader fails, whatever arrives. */
     @Test
-    void bytesQueuedAfterTheEndHoldNoRoom() throws IOException {
+    void bytesQueuedAfterACancelAreDroppedAndHoldNoRoom() {
         stream.cancel();
 
         assertEquals(0, stream.offerData(bytes(10)), "the caller gives these back at once");
         stream.signalEndStream();
-        assertEquals(10, stream.createBody().asInputStream().readAllBytes().length);
+        assertThrows(
+                IOException.class, () -> stream.createBody().asInputStream().readAllBytes());
         assertEquals(0, credited.get(), "and the reader gives nothing back for them");
+    }
+
+    /** The bytes a stream queued and nobody read are dropped when it is cancelled, not kept for a handler that runs on. */
+    @Test
+    void aCancelDropsTheBodyQueuedAndUnread() {
+        stream.offerData(bytes(1_000));
+        stream.offerData(bytes(500));
+        var in = stream.createBody().asInputStream();
+
+        stream.cancel();
+
+        assertEquals(1_500, credited.get(), "their room goes back to the connection window");
+        assertThrows(IOException.class, in::read);
+        assertEquals(1_500, credited.get(), "once");
+    }
+
+    /** A body that ended and was cancelled before it was read is not a whole body: no clean end of file. */
+    @Test
+    void aBodyThatEndedAndWasCancelledUnreadIsNotReadAsWhole() {
+        stream.offerData(bytes(1_000));
+        stream.signalEndStream();
+        stream.cancel();
+
+        assertThrows(
+                IOException.class, () -> stream.createBody().asInputStream().readAllBytes());
+    }
+
+    /** A cancel drops what was queued, not what the reader already took. */
+    @Test
+    void aCancelKeepsWhatTheReaderAlreadyHolds() throws IOException {
+        stream.offerData(bytes(1_000));
+        stream.offerData(bytes(500));
+        InputStream in = stream.createBody().asInputStream();
+        assertEquals(10, in.read(new byte[10]));
+
+        stream.cancel();
+
+        assertEquals(990, in.read(new byte[2_000]));
+        assertThrows(IOException.class, in::read);
     }
 }

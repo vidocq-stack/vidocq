@@ -125,6 +125,29 @@ cause hypothesis, and status.
   upload that keeps sending 1 KiB within each `readTimeout` is not. `RequestBodyReadTimeoutTest` and
   `Http1BodyWaitBoundsTest` sent a byte per gap: they send 1 KiB now. Reference, configuration and `ServerConfig`
   Javadoc updated.
+## BUG-20270101-114 — HTTP/2: a cancelled stream kept its unread request body queued, and went on queueing what the peer sent
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-h2-cancelled-stream-body)
+- **Module**: `chappe-http` (`Http2Stream.cancel`, `offerData`, `Http2BodyInputStream`)
+- **Symptom**: (1) `cancel()` (the peer's `RST_STREAM`, an error the peer provoked, the end of the connection) gave the
+  connection receive window back for the request body bytes still unread, but left them in the stream's queue; the
+  handler of a reset stream is neither interrupted nor ended, so while it ran on without reading, the queue stayed
+  reachable and the peer could refill the connection window again and again: up to 100 running handlers each held a
+  full stream window of dead body, against the documented bound (a connection never holds more unread body bytes than
+  its window). (2) A stream cancelled for its gRPC deadline (`expire()`) stays in the connection's map until its handler
+  returns: `offerData` went on queueing what the client sent, counting none of it, and `handleData` credited every frame
+  back, so only the stream window bounded each queue.
+- **Minimal repro**: `Http2StreamConnectionCreditTest.aCancelDropsTheBodyQueuedAndUnread` and
+  `bytesQueuedAfterACancelAreDroppedAndHoldNoRoom`.
+- **Cause**: `cancelKeepingResponseBody` released the unread count and woke the reader but never cleared `dataQueue`
+  (only `rejectBody()` did), and `offerData` had no check of the cancelled state.
+- **Fix**: a cancel drops the queued body under the queue lock, and a cancelled stream queues nothing more (the caller
+  gives the frame's room back at once, as before). The body is then cut: its reader fails, even when END_STREAM was
+  received (`Http2Stream.isBodyDropped`), never reads a truncated body as a whole one. What the reader already took is
+  still readable.
+- **Behaviour change**: `bytesQueuedAfterTheEndHoldNoRoom` asserted that a body offered to a cancelled stream could
+  still be read; it now asserts that the read fails.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

@@ -223,6 +223,7 @@ public final class Http2Stream {
      */
     void cancelKeepingResponseBody() {
         cancelled = true;
+        dropQueuedBody();
         dataQueue.add(ByteBuffer.allocate(0)); // sentinel to unblock pollData(); not an END_STREAM
         close();
         sendLock.lock();
@@ -597,6 +598,9 @@ public final class Http2Stream {
 
     private long buffersTaken;
 
+    /** Body bytes were dropped, queued or not, as the stream was cancelled; under {@link #queueLock}, read freely. */
+    private volatile boolean bodyDropped;
+
     /**
      * Queues a copy of the remaining bytes of {@code data}, which the caller may reuse once this returns. While the
      * reader has not taken the last buffer queued, the bytes go into its free room first, so DATA frames nobody reads
@@ -618,6 +622,12 @@ public final class Http2Stream {
         try {
             // Rejected between the limit check of the connection thread and this call: the queue was cleared.
             if (bodyTooLarge()) return 0;
+            // A cancelled stream stays in the connection's map until its handler returns, and the peer may go on
+            // sending: a handler that is not reading keeps the queue reachable, so nothing more is queued.
+            if (cancelled) {
+                bodyDropped = true;
+                return 0;
+            }
             // Bytes queued for a stream whose unread bytes were released (a cancelled one the connection still feeds,
             // a gRPC call past its deadline) hold no room of the connection window: the caller gives it back.
             int queued = data.remaining();
@@ -637,6 +647,29 @@ public final class Http2Stream {
         } finally {
             queueLock.unlock();
         }
+    }
+
+    /**
+     * Drops the body buffers queued and unread, once the stream is cancelled: the handler's thread may run long past
+     * it without reading, and what its stream queued stays reachable as long as it does. The reader of the body then
+     * fails, even when END_STREAM came: what it would read is a cut body. Their room goes back to the connection
+     * window with the stream's other unread bytes ({@link #close()}).
+     */
+    private void dropQueuedBody() {
+        queueLock.lock();
+        try {
+            if (buffersTaken < buffersQueued) bodyDropped = true;
+            dataQueue.clear();
+            tail = null;
+            buffersTaken = buffersQueued;
+        } finally {
+            queueLock.unlock();
+        }
+    }
+
+    /** Whether body bytes were dropped because the stream was cancelled: the body can no longer be read whole. */
+    boolean isBodyDropped() {
+        return bodyDropped;
     }
 
     /** Moves into the free room of {@link #tail} as many bytes of {@code data} as fit; under {@link #queueLock}. */

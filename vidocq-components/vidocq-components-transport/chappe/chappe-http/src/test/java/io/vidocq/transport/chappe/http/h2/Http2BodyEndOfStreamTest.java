@@ -6,6 +6,7 @@
 package io.vidocq.transport.chappe.http.h2;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -60,16 +61,20 @@ class Http2BodyEndOfStreamTest {
         assertArrayEquals(new byte[] {1, 2, 3}, readAll(stream));
     }
 
-    /** A gRPC deadline cancels a stream its connection still feeds: the cancel queues a wake-up buffer. */
+    /**
+     * A gRPC deadline cancels a stream its connection still feeds: the cancel queues a wake-up buffer, and drops the body
+     * queued and what arrives later (BUG-20270101-114). The body is cut: its read fails, and the wake-up buffer, or the
+     * END_STREAM that comes after, never ends it as a whole body.
+     */
     @Test
-    void theWakeUpBufferOfACancelDoesNotEndABodyWithDataQueuedBehindIt() throws Exception {
+    void aCancelCutsABodyWithDataQueuedInsteadOfEndingItCleanly() {
         var stream = new Http2Stream(1, 65_535, 65_535);
         stream.offerData(ByteBuffer.wrap(new byte[] {4}));
         stream.cancel();
         stream.offerData(ByteBuffer.wrap(new byte[] {5}));
         stream.signalEndStream();
 
-        assertArrayEquals(new byte[] {4, 5}, readAll(stream));
+        assertThrows(IOException.class, () -> readAll(stream));
     }
 
     private static byte[] readAll(Http2Stream stream) throws IOException {

@@ -100,6 +100,7 @@ final class Http2BodyInputStream extends InputStream {
             boolean ended = stream.isEndStreamReceived();
             boolean cancelled = stream.isCancelled();
             if (stream.isDataQueueEmpty()) {
+                if (stream.isBodyDropped()) throw streamReset(); // a cancelled stream dropped what it queued
                 if (ended) return false;
                 if (cancelled) throw streamReset();
             }
