@@ -100,26 +100,13 @@ public final class ExtensionEditor {
         boolean wiredByPlugin = PomDependencies.codegenWiredByPlugin(pom) || poms.codegenWired();
         Wiring wiring = new Wiring(runtimeVersion, wiredByPlugin, poms.compilerPluginVersion());
         boolean droppedInheritedPaths = !wiredByPlugin && PomEditor.dropsInheritedProcessorPaths(pom);
-        boolean pomChanged = false;
         ids = withCompanions(pom, canonical(ids, add, reporter), add, reporter);
-        for (String id : ids) {
-            Optional<RemovedExtensions.Removed> removed = RemovedExtensions.named(id);
-            if (add && removed.isPresent()) {
-                reporter.error(id + " was removed in 1.0.0, no artifact provides it: " + removed.get().replacement()
-                        + " replaces it (vidocq extension add " + removed.get().replacement() + ")");
-                return Outcome.FAILED;
-            }
-            ExtensionCoordinate coordinate;
-            try {
-                coordinate = add ? KnownExtensions.resolve(id) : removable(id, reporter);
-            } catch (IllegalArgumentException e) {
-                reporter.error("Invalid extension id '" + id + "': " + e.getMessage());
-                return Outcome.FAILED;
-            }
-            PomEditor.Result result = editPomFor(pom, id, coordinate, wiring, add, reporter);
-            pom = result.pom();
-            pomChanged |= result.changed();
+        PomEditor.Result edited = editPomForEach(pom, ids, wiring, add, reporter);
+        if (edited == null) {
+            return Outcome.FAILED;
         }
+        pom = edited.pom();
+        boolean pomChanged = edited.changed();
         if (add && droppedInheritedPaths) {
             reportProcessorPathsMode(pom, reporter);
         }
@@ -143,6 +130,35 @@ public final class ExtensionEditor {
             }
         }
         return new Outcome(true, pomChanged, moduleInfoChanged);
+    }
+
+    /**
+     * The pom with the dependency and the codegen path of each of {@code ids} added or removed; {@code null}, after an
+     * error, when one names no extension, or a removed one to add.
+     */
+    private static PomEditor.Result editPomForEach(String pom, List<String> ids, Wiring wiring, boolean add,
+                                                   Reporter reporter) {
+        String edited = pom;
+        boolean changed = false;
+        for (String id : ids) {
+            Optional<RemovedExtensions.Removed> removed = RemovedExtensions.named(id);
+            if (add && removed.isPresent()) {
+                reporter.error(id + " was removed in 1.0.0, no artifact provides it: " + removed.get().replacement()
+                        + " replaces it (vidocq extension add " + removed.get().replacement() + ")");
+                return null;
+            }
+            ExtensionCoordinate coordinate;
+            try {
+                coordinate = add ? KnownExtensions.resolve(id) : removable(id, reporter);
+            } catch (IllegalArgumentException e) {
+                reporter.error("Invalid extension id '" + id + "': " + e.getMessage());
+                return null;
+            }
+            PomEditor.Result result = editPomFor(edited, id, coordinate, wiring, add, reporter);
+            edited = result.pom();
+            changed |= result.changed();
+        }
+        return new PomEditor.Result(edited, changed);
     }
 
     /**

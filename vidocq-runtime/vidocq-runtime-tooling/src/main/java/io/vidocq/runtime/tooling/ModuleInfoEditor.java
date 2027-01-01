@@ -42,6 +42,7 @@ public final class ModuleInfoEditor {
 
     private static final Pattern REQUIRES_MODIFIERS = Pattern.compile("^requires (?:(?:static|transitive) )+");
     private static final String OPENS = "opens ";
+    private static final String REQUIRES = "requires ";
     private static final String MARKER_PREFIX = "// vidocq:";
     /** Splits a source into its lines, each with its line feed. */
     private static final String LINE_ENDS = "(?<=\n)";
@@ -231,14 +232,14 @@ public final class ModuleInfoEditor {
 
     private static Result removeFrom(String source, String id, String module) {
         String marker = id == null ? null : marker(id);
-        String requiresModule = module == null ? null : normalize("requires " + module);
+        String requiresModule = module == null ? null : normalize(REQUIRES + module);
         StringBuilder out = new StringBuilder();
         boolean changed = false;
         for (String line : source.split(LINE_ENDS, -1)) {
             String code = line.contains("//") ? line.substring(0, line.indexOf("//")) : line;
             boolean marked = marker != null && line.stripTrailing().endsWith(marker);
             boolean ofModule = requiresModule != null && REQUIRES_MODIFIERS.matcher(normalize(code.replace(";", "")))
-                    .replaceFirst("requires ").equals(requiresModule);
+                    .replaceFirst(REQUIRES).equals(requiresModule);
             if (marked || ofModule) {
                 changed = true;
             } else {
@@ -358,7 +359,7 @@ public final class ModuleInfoEditor {
             String code = line.contains("//") ? line.substring(0, line.indexOf("//")) : line;
             for (String statement : code.split(";", -1)) {
                 String normalized = normalize(statement);
-                if (normalized.startsWith("requires ") || normalized.startsWith(OPENS)
+                if (normalized.startsWith(REQUIRES) || normalized.startsWith(OPENS)
                         || normalized.startsWith("exports ")) {
                     declared.add(normalized);
                 }
