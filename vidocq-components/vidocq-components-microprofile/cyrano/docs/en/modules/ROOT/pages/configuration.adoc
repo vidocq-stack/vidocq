@@ -400,7 +400,7 @@ PriceClient prices = RestClientBuilder.newBuilder()
 
 | `sslContext(SSLContext)`
 | the JDK's
-| No key. It replaces the two stores, unless a `hostnameVerifier` is set: then it is not used.
+| No key. It replaces the two stores. Setting it together with a `hostnameVerifier` is refused when the client is built (`IllegalStateException`): the verifier works with `trustStore` and `keyStore`, and the context would not be used, which would leave the trust to every public authority of the JDK.
 
 | `executorService(ExecutorService)`
 | a virtual thread per task

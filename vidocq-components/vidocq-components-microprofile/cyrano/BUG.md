@@ -79,6 +79,33 @@ descriptor. Most likely the failure dated from the Maven 4 RC / compiler-plugin 
 back with compiler plugin 3.13 either). Workaround removed; the shared execution in vidocq-parent goes next
 (Vidocq/vidocq-parent#13).
 
+## BUG-20270101-211 — The application's SSLContext is dropped when a HostnameVerifier is also set
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-ssl-context-verifier)
+### Symptom
+
+With `sslContext(ctx)` and `hostnameVerifier(v)` on one builder, the client ignored `ctx` and validated the server
+against the JDK's default trust store (every public authority), without a word. A context that pins a private
+authority, or a key manager of the application, was silently replaced.
+
+### Minimal repro
+
+`CyranoSslContextWithVerifierTest.aContextWithAVerifierIsRefusedAtBuild`, red before the fix (the client was built).
+
+### Cause
+
+The verifier is applied by a trust manager that `CyranoSslSupport.buildContext` wraps around the managers of the
+stores; an `SSLContext` cannot give its trust managers back, so the context was not used when a verifier was set. The
+configuration page said so, without saying what the trust fell back to.
+
+### Fix
+
+`build()` refuses the combination with an `IllegalStateException` (which the builder's contract allows for an invalid
+configuration), so that the trust the application chose is never replaced by another. The verifier still works with
+`trustStore` and `keyStore`. Wrapping the application's context so that its engines call the verifier, as Cassini's
+client does, would keep both; it is left to the maintainer (it needs an `SSLEngine` wrapper of about 150 lines).
+
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 
 - **Date**: 2026-12-13

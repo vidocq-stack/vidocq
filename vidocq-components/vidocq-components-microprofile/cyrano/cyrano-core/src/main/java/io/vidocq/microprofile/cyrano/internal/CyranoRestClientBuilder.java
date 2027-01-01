@@ -302,6 +302,12 @@ public final class CyranoRestClientBuilder implements RestClientBuilder {
             throw new IllegalStateException(
                     "baseUri/baseUrl is required before build() — spec MP Rest Client 4.0 §5");
         }
+        if (configuration.getSslContext() != null && configuration.getHostnameVerifier() != null) {
+            // The verifier is applied by a trust manager built from the stores: it cannot be applied to the engines of
+            // a context the application gives, and the context would be dropped for the JDK's trust store.
+            throw new IllegalStateException("sslContext(...) and hostnameVerifier(...) cannot be set together: the "
+                    + "hostname verifier works with trustStore(...) and keyStore(...), and the sslContext would not be used");
+        }
         if (!clazz.isInterface()) {
             throw new RestClientDefinitionException(
                     "The type passed to build() must be an interface: " + clazz.getName());
