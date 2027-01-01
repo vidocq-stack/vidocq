@@ -103,8 +103,53 @@ public record ResourceMethod(
             return annotated;
         }
         Method found = overrideIn(beanClass, annotated);
+        // Only a bridge has the erased signature: the method it stands for is the one that implements the route.
+        Method bridge = found == null ? bridgeIn(beanClass, annotated) : null;
+        if (bridge != null) {
+            Method target = bridgeTarget(beanClass, bridge);
+            if (target != bridge) found = target;
+        }
         // Read for its annotations only: the request still runs through javaMethod (adapter or virtual dispatch).
         return found == null ? annotated : found;
+    }
+
+    /** The bridge method of {@code beanClass} with the name and parameter types of {@code m}, or {@code null}. */
+    private static Method bridgeIn(Class<?> beanClass, Method m) {
+        for (Method candidate : beanClass.getMethods()) {
+            if (candidate.isBridge() && candidate.getName().equals(m.getName())
+                    && java.util.Arrays.equals(candidate.getParameterTypes(), m.getParameterTypes())) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The method a bridge method of {@code beanClass} stands for: the typed override of a method declared with a type
+     * variable, that is the method of the class with the same name whose parameter types are subtypes of the bridge's.
+     * The bridge itself when none is found or when several overrides could be meant.
+     */
+    private static Method bridgeTarget(Class<?> beanClass, Method bridge) {
+        Method typed = null;
+        for (Method m : beanClass.getMethods()) {
+            if (m.isBridge() || !m.getName().equals(bridge.getName())
+                    || m.getParameterCount() != bridge.getParameterCount() || !narrows(m, bridge)) {
+                continue;
+            }
+            if (typed != null) return bridge;
+            typed = m;
+        }
+        return typed != null ? typed : bridge;
+    }
+
+    /** Whether each parameter type of {@code m} is the type of {@code bridge}'s, or a subtype of it. */
+    private static boolean narrows(Method m, Method bridge) {
+        Class<?>[] narrow = m.getParameterTypes();
+        Class<?>[] wide = bridge.getParameterTypes();
+        for (int i = 0; i < narrow.length; i++) {
+            if (!wide[i].isAssignableFrom(narrow[i])) return false;
+        }
+        return true;
     }
 
     /**

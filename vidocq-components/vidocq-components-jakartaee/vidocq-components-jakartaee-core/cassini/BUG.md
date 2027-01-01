@@ -2291,3 +2291,19 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   Not changed: an object whose class a container generated and whose bean class no provider names keeps the route as
   it was, and is not refused (see the report to the maintainer).
 
+## BUG-20270101-156 — The method that implements a route was not found behind a bridge method
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-bridge-implementation)
+- **Severity**: medium (a security annotation or name binding on the implementing method not applied)
+- **Symptom**: `ResourceMethod.implementationOf` looked for the method of the bean class with the erased parameter
+  types of the route, and skipped bridge methods. The typed override of a method an interface declares with a type
+  variable (`save(T)` implemented as `save(String)`) stands behind a bridge method of the erased signature: the
+  implementing method was not found, so its `@RolesAllowed`-like annotation and its name bindings were ignored, and the
+  dynamic features saw the interface method. (The public method that a non-public class declares, behind the bridge
+  the compiler makes in its public subclass, was found already: the test stays.)
+- **Minimal repro**: `BridgeImplementationBindingTest`.
+- **Cause**: a bridge was never followed to the method it stands for.
+- **Fix**: when only a bridge has the erased signature, `implementationOf` follows it to the method of the class whose
+  parameter types narrow the bridge's (the only one, else the route keeps the interface method). The bridge itself is
+  never the implementation.
