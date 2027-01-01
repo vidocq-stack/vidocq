@@ -412,13 +412,19 @@ public abstract sealed class CodedInputStream {
             skipGroupContent(fieldNumber, null);
             return;
         }
-        if (groupBytes == null) {
-            groupBytes = new ByteArrayOutputStream();
-            groupEncoder = CodedOutputStream.newInstance(groupBytes, GROUP_BUFFER_SIZE);
-        }
+        if (groupBytes == null) groupBytes = new ByteArrayOutputStream();
+        // The encoder buffers what it copies: one a failed group left bytes in is dropped, not flushed in front of the
+        // content of the next group.
+        if (groupEncoder == null) groupEncoder = CodedOutputStream.newInstance(groupBytes, GROUP_BUFFER_SIZE);
         groupBytes.reset();
-        skipGroupContent(fieldNumber, groupEncoder);
-        groupEncoder.flush();
+        boolean read = false;
+        try {
+            skipGroupContent(fieldNumber, groupEncoder);
+            groupEncoder.flush();
+            read = true;
+        } finally {
+            if (!read) groupEncoder = null;
+        }
         byte[] recorded = groupBytes.toByteArray();
         if (unknownFields instanceof UnknownFieldSet.Builder builder) {
             // Balanced already: read here, field by field. The public recordGroup checks it again.

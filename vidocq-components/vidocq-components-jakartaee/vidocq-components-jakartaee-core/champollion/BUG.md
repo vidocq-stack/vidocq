@@ -78,6 +78,19 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   visibility strategy alike. The `@JsonbTransient` methods named `get`/`is`/`set` plus a non-capital start now add the
   rest of their name to the hidden set (`transientMisnamedAccessorProperties`); such methods are still not accessors
   otherwise, so nothing new is written or read through them.
+## BUG-20270101-206 — Protobuf: the bytes of a failed unknown group are prepended to the next recorded group
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-protobuf-group-encoder)
+- **Severity**: low (content of one message leaks into the unknown group of the next read through the same decoder)
+- **Module**: `champollion-protobuf` (`CodedInputStream.skipGroup`).
+- **Symptom**: after a `MalformedProtobufException` inside an unknown group, the same `CodedInputStream` read on: the
+  next unknown group was recorded as `08 01 10 02` where its content is `10 02`. The first bytes came from the failed
+  group and were written back in front of the next one, unchecked.
+- **Minimal repro**: `FailedGroupRecordingTest`, red before the fix.
+- **Cause**: the per-decoder group encoder is a 64-byte buffered `CodedOutputStream`; when the group failed,
+  `skipGroupContent` threw before `flush()` and the bytes stayed in the buffer until the next group flushed them.
+- **Fix**: an encoder a group failed with is dropped, and a new one is made for the next group.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 
