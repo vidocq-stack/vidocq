@@ -33,10 +33,11 @@ import java.util.concurrent.TimeUnit;
  * context of the scheduling thread, applied by {@link HuygensFutureTask#run()} when the
  * executor runs it.
  * <p>
- * Non-sealed: the periodic task of Huygens extends it ({@link HuygensPeriodicFuture}).
+ * Non-sealed: the recurring tasks of Huygens extend it
+ * ({@link HuygensRecurringFuture}).
  */
 public sealed class HuygensScheduledFuture<V> extends HuygensFutureTask<V> implements ScheduledFuture<V>
-        permits HuygensPeriodicFuture {
+        permits HuygensRecurringFuture {
 
     private final HuygensScheduledExecutor owner;
     // The future of the timer holding the dispatch, for the delay. Set by the

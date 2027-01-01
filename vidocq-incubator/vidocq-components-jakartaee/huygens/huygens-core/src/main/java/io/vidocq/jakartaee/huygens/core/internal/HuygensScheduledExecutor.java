@@ -36,7 +36,8 @@ import java.util.concurrent.TimeUnit;
  * holds the delayed tasks and dispatches each of them to the executor when its delay
  * elapses: the task itself never runs on the timer thread, runs on one of the
  * executor's threads with the context of the scheduling thread, and takes no permit of
- * the maxAsync bound. The trigger-based tasks are not implemented yet.
+ * the maxAsync bound. The trigger-based tasks are driven by a {@link Trigger} that
+ * computes each next run time.
  */
 public final class HuygensScheduledExecutor extends HuygensExecutor implements ManagedScheduledExecutorService {
 
@@ -65,12 +66,16 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
 
     @Override
     public ScheduledFuture<?> schedule(Runnable command, Trigger trigger) {
-        throw new UnsupportedOperationException("Trigger-based tasks are not implemented yet");
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(trigger);
+        return startTrigger(new HuygensTriggerFuture<>(command, huygensContext(), this, trigger));
     }
 
     @Override
     public <V> ScheduledFuture<V> schedule(Callable<V> callable, Trigger trigger) {
-        throw new UnsupportedOperationException("Trigger-based tasks are not implemented yet");
+        Objects.requireNonNull(callable);
+        Objects.requireNonNull(trigger);
+        return startTrigger(new HuygensTriggerFuture<>(callable, huygensContext(), this, trigger));
     }
 
     @Override
@@ -112,6 +117,25 @@ public final class HuygensScheduledExecutor extends HuygensExecutor implements M
             throw e;
         }
         return schedule;
+    }
+
+    /**
+     * Starts a trigger-based task: the submission is notified, the future is tracked so
+     * the shutdown cancels it, and the trigger computes the first run time.
+     */
+    private <V> ScheduledFuture<V> startTrigger(HuygensTriggerFuture<V> future) {
+        checkRunning();
+        future.taskSubmitted(this);
+        trackTask(future);
+        try {
+            future.start();
+        } catch (RuntimeException e) {
+            // The timer is stopped: the executor was shut down while scheduling.
+            untrackTask(future);
+            future.cancel(false);
+            throw e;
+        }
+        return future;
     }
 
     /** Arms a dispatch on the timer; the delay is in nanoseconds. */
