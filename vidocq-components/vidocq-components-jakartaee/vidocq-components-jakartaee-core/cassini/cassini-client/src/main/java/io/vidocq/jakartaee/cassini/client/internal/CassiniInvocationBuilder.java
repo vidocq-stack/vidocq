@@ -181,8 +181,8 @@ final class CassiniInvocationBuilder implements Invocation.Builder {
 
     @Override
     public Invocation.Builder cookie(String name, String value) {
-        headers.add(HttpHeaders.COOKIE, name + "=" + value);
-        return this;
+        // Checked as the cookie of a Cookie is: a name that is a token, a value with no ';' or control character.
+        return cookie(new Cookie.Builder(name).value(value).version(0).build());
     }
 
     @Override

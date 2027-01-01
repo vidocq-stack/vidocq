@@ -2431,3 +2431,14 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `replaceAll_keeps_the_lists_of_the_map_it_was_given_apart_from_the_builder`.
 - **Cause**: `MultivaluedMap.putAll` shares the value lists.
 - **Fix**: both copy the lists (`MultivaluedHashMap` copy constructor), as `build()` does.
+## BUG-20270101-162 — Client: cookie(name, value) was written to the Cookie header unchecked
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-client-cookie)
+- **Severity**: low (a header line or another cookie added by a value)
+- **Symptom**: `Invocation.Builder.cookie(String, String)` wrote `name=value` as it was: a value with a CR, LF or `;` added
+  a header or cookies, while `cookie(Cookie)` checked both.
+- **Minimal repro**: `InvocationBuilderHeadersTest.a_cookie_that_would_add_another_header_or_cookie_is_refused`.
+- **Cause**: the two overloads did not share their check.
+- **Fix**: `cookie(String, String)` builds a `Cookie` and goes through `cookie(Cookie)`: a name that is a token and a
+  value with no `;` and no control character, an `IllegalArgumentException` otherwise, before any request.

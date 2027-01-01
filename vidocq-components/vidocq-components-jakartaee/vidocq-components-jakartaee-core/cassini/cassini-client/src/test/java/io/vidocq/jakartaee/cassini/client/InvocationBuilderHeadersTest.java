@@ -39,6 +39,7 @@ import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Request headers set through {@link Invocation.Builder}, as the server receives them. */
@@ -106,6 +107,17 @@ class InvocationBuilderHeadersTest {
     void cookies_are_sent() {
         assertTrue(sent(request().cookie(new Cookie.Builder("a").value("1").build()), HttpHeaders.COOKIE).contains("a=1"));
         assertEquals("b=2", sent(request().cookie("b", "2"), HttpHeaders.COOKIE));
+    }
+
+    /** The name and the value of a cookie are checked as those of a {@code Cookie} are: nothing else reaches the header. */
+    @Test
+    void a_cookie_that_would_add_another_header_or_cookie_is_refused() {
+        Invocation.Builder builder = request();
+        assertThrows(IllegalArgumentException.class, () -> builder.cookie("a", "1\r\nX-Injected: yes"));
+        assertThrows(IllegalArgumentException.class, () -> builder.cookie("a", "1; admin=true"));
+        assertThrows(IllegalArgumentException.class, () -> builder.cookie("a=b; admin", "1"));
+        assertThrows(IllegalArgumentException.class, () -> builder.cookie("a\r\nX-Injected", "1"));
+        assertThrows(IllegalArgumentException.class, () -> builder.cookie("", "1"));
     }
 
     @Test
