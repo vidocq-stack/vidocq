@@ -354,6 +354,9 @@ public final class PolicyComposer {
                     return stage.toCompletableFuture().get();
                 } catch (ExecutionException ee) {
                     throw Failures.asException(ee.getCause());
+                } catch (InterruptedException ie) {
+                    // The stage goes on: the bulkhead keeps its permit until it completes.
+                    throw new PendingStageInterruptedException(stage, ie);
                 }
             }
             return result;

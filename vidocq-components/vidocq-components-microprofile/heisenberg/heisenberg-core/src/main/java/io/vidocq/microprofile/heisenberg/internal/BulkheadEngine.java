@@ -99,15 +99,7 @@ public final class BulkheadEngine {
         // tryAcquire honours the fair ordering of the semaphore, the untimed one would take a permit just
         // released for a queued task (an instant retry would overtake the queue, BUG-010).
         if (permits.tryAcquire(0, TimeUnit.NANOSECONDS)) {
-            recorder.bulkheadRunningDelta(runtimeBeanClass, method, +1);
-            long runStart = System.nanoTime();
-            try {
-                return invocation.proceed();
-            } finally {
-                permits.release();
-                recorder.bulkheadRunningDelta(runtimeBeanClass, method, -1);
-                recorder.recordBulkheadAccepted(runtimeBeanClass, method, 0, System.nanoTime() - runStart);
-            }
+            return runHoldingPermit(invocation, permits, recorder, runtimeBeanClass, method, 0L);
         }
 
         // No permit left: enqueue while waitingTaskQueue has capacity.
@@ -128,16 +120,34 @@ public final class BulkheadEngine {
             state.waitingQueue().release();
             recorder.bulkheadWaitingDelta(runtimeBeanClass, method, -1);
         }
-        long waitNanos = System.nanoTime() - waitStart;
+        return runHoldingPermit(invocation, permits, recorder, runtimeBeanClass, method, System.nanoTime() - waitStart);
+    }
 
+    /**
+     * Runs the invocation with a permit taken, and gives it back afterwards. When the wait for the result of an
+     * asynchronous method ends while its stage still runs ({@link PendingStageInterruptedException}: a timeout, a
+     * cancelled future), the work goes on: the permit, and the running gauge, wait for the stage to complete.
+     */
+    private Object runHoldingPermit(PolicyComposer.Invocation invocation, Semaphore permits, FtMetricsRecorder recorder,
+                                    Class<?> runtimeBeanClass, Method method, long waitNanos) throws Exception {
         recorder.bulkheadRunningDelta(runtimeBeanClass, method, +1);
         long runStart = System.nanoTime();
-        try {
-            return invocation.proceed();
-        } finally {
+        Runnable release = () -> {
             permits.release();
             recorder.bulkheadRunningDelta(runtimeBeanClass, method, -1);
             recorder.recordBulkheadAccepted(runtimeBeanClass, method, waitNanos, System.nanoTime() - runStart);
+        };
+        boolean deferred = false;
+        try {
+            return invocation.proceed();
+        } catch (PendingStageInterruptedException e) {
+            deferred = true;
+            e.onCompletion(release);
+            throw e;
+        } finally {
+            if (!deferred) {
+                release.run();
+            }
         }
     }
 }
