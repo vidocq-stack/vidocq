@@ -1397,7 +1397,22 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
 
     private static boolean isPatchable(Field field) {
         return !Modifier.isStatic(field.getModifiers()) && !Modifier.isFinal(field.getModifiers())
-                && field.getAnnotation(JsonbTransient.class) == null;
+                && !Modifier.isTransient(field.getModifiers())
+                && field.getAnnotation(JsonbTransient.class) == null
+                && !accessorIsTransient(field);
+    }
+
+    /** Whether a {@code @JsonbTransient} getter, {@code is} getter or setter of the field hides it. */
+    private static boolean accessorIsTransient(Field field) {
+        String name = field.getName();
+        String capitalised = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+        for (Method method : field.getDeclaringClass().getDeclaredMethods()) {
+            String methodName = method.getName();
+            boolean accessor = methodName.equals("get" + capitalised) || methodName.equals("is" + capitalised)
+                    || methodName.equals("set" + capitalised) || methodName.equals("set" + name);
+            if (accessor && method.isAnnotationPresent(JsonbTransient.class)) return true;
+        }
+        return false;
     }
 
     private static String jsonNameOf(Field field) {

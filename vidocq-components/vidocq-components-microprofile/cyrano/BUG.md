@@ -156,6 +156,29 @@ A connect timeout that was not given is 30 seconds; `0` is the explicit way to a
 asks. The read timeout keeps no default: a stream of server-sent events is silent for as long as its server chooses, and
 a default that cut it would break calls that work. The bound on a whole exchange (a drip-fed body) is not added here.
 The configuration page says so.
+## BUG-20270101-213 — The server's JSON is written into private fields a class hides
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-hidden-fields-not-filled)
+### Symptom
+
+After JSON-B mapped a response, the client wrote the members of the body into the private fields of the response class
+that JSON-B leaves alone (not public, no public setter), including a `transient` field and a field whose getter or
+setter is `@JsonbTransient`: a field the class hides received what the remote service sent.
+
+### Minimal repro
+
+`CyranoHiddenFieldsNotFilledTest`, red before the fix (`cache`, `hiddenByGetter`, `hiddenBySetter` were patched).
+
+### Cause
+
+`isPatchable` left out only a field that carries `@JsonbTransient` itself.
+
+### Fix
+
+A `transient` field, and a field with a `@JsonbTransient` getter, `is` getter or setter, is no longer patched. The
+patch itself stays, for the fields a class does not hide: removing it, or making it opt-in per client, would change
+what the clients that rely on it receive; left to the maintainer.
 
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 
