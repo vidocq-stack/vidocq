@@ -177,6 +177,29 @@ class ManagedExecutorTest {
     }
 
     @Test
+    void shutdownNeverRunsATaskQueuedOnTheBound() throws Exception {
+        // The shutdown interrupts the running task, which frees its permit while the queued one is not
+        // cancelled yet. The window is short, hence the repetitions.
+        AtomicInteger ran = new AtomicInteger();
+        for (int i = 0; i < 2_000; i++) {
+            ManagedExecutorService executor =
+                    Huygens.managedExecutorService("shutdown-race", new ExecutorSettings(true, 1), null);
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch done = new CountDownLatch(1);
+            executor.submit(() -> {
+                started.countDown();
+                awaitQuietly(done);
+                return null;
+            });
+            assertTrue(started.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+            executor.execute(ran::incrementAndGet);
+            Huygens.shutdown(executor);
+            done.countDown();
+        }
+        assertEquals(0, ran.get());
+    }
+
+    @Test
     void cancelledQueuedSupplyAsyncDoesNotRunSupplier() throws Exception {
         ManagedExecutorService executor = Huygens.managedExecutorService("cancelled-supply",
                 new ExecutorSettings(true, 1), Huygens.contextService(ContextServiceSettings.defaults()));

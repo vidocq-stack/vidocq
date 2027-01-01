@@ -296,20 +296,29 @@ public sealed class HuygensExecutor extends AbstractExecutorService implements M
         try {
             bound.acquire();
             acquired = true;
+            if (shutdown) {
+                // The permit was freed by a task the shutdown interrupted, before this one was cancelled.
+                cancelQueued(original);
+                return;
+            }
             holdingPermit.set(Boolean.TRUE);
             task.run();
         } catch (InterruptedException _) {
             // Shut down while queued: the task never runs. A submission racing the shutdown may
             // have missed the cancellation there, and its get() must not hang.
-            if (original instanceof Future<?> future) {
-                future.cancel(false);
-            }
+            cancelQueued(original);
             Thread.currentThread().interrupt();
         } finally {
             if (acquired) {
                 holdingPermit.remove();
                 bound.release();
             }
+        }
+    }
+
+    private static void cancelQueued(Runnable original) {
+        if (original instanceof Future<?> future) {
+            future.cancel(false);
         }
     }
 
