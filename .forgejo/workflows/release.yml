@@ -15,6 +15,9 @@
 #
 # Before it: the release runs no test, so it requires a successful Nightly build and TCK nightly on the very commit it
 # publishes (.forgejo/scripts/release-gate.py). Run both on main by hand when the last scheduled ones were not on it.
+# The Nightly build's verdict is its build and tests, its dependency gate (OSV) and the Trivy scan of its images; it
+# reports the SonarQube quality gate of main without failing on it (2027-01-01): every pull request passed a blocking
+# analysis.
 # A dry run (the default) builds, signs and bundles, and pushes and uploads nothing; the gate only warns there.
 #
 # A patch release (x.y.Z, Z > 0) runs from the branch maintenance/x.y instead, and publishes only what changed since

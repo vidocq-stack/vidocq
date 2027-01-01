@@ -1,13 +1,24 @@
 name: Nightly build
 
-# The whole reactor built, tested and deployed as SNAPSHOTs once a night (01:00 UTC), whatever the pushes of the day
-# built incrementally (ci.yml), with JaCoCo, then the SonarQube analysis of main from that same build, then the
-# CRaC extension, which needs a CRaC JDK, then the images of the runtime examples and their Trivy scan. The nightly TCK
-# (tck-nightly.yml, 03:00 UTC) follows. No sources or javadoc jar: the release builds them. Unlike a push build, it runs
-# Error Prone for the SonarQube analysis, makes the jlink and Docker images of the examples and copies the SNAPSHOTs to
-# central-snapshots. A maintainer can run it by hand (workflow_dispatch), on main, or on a maintenance branch
-# (maintenance/x.y) before a patch release: there the whole reactor is built and tested and nothing is deployed, analysed
-# or installed (a jar of the line's version built from the branch must not stand for the released one).
+# The whole reactor built and tested once a night (01:00 UTC), whatever the pushes of the day built incrementally
+# (ci.yml), with JaCoCo, then deployed as SNAPSHOTs, then the SonarQube analysis of main from that same build with the
+# dependency gate, then the CRaC extension, which needs a CRaC JDK, then the images of the runtime examples and their
+# Trivy scan, and last the copy of the SNAPSHOTs to central-snapshots. The nightly TCK (tck-nightly.yml, 03:00 UTC)
+# follows. No sources or javadoc jar: the release builds them. Unlike a push build, it runs Error Prone for the
+# SonarQube analysis, makes the jlink and Docker images of the examples and copies the SNAPSHOTs to central-snapshots.
+# vidocq-incubator/ is left out (-P !incubator), as the release leaves it out: it is never released, and its pull
+# requests and push builds still test it. vidocq-preview/ is built, tested and released: it stays.
+#
+# What turns a run red, and so stops a release (release-gate.py): the build and its tests, the dependency gate (OSV),
+# the Trivy scan of the images, a deploy that fails. Not the quality gate of main (decided on 2027-01-01): every pull
+# request passed a blocking analysis, so main's gate is a report. A red one posts the commit status `nightly / sonar`
+# and a Slack alert, and the run stays green. The commit status `nightly / tests` records the code verdict apart
+# from the gates that depend on the date; no gate reads it yet (step 2 of the progressive nightly study of
+# 2027-01-01, docs/superpowers/specs/ of Vidocq/vidocq-workspace).
+#
+# A maintainer can run it by hand (workflow_dispatch), on main, or on a maintenance branch (maintenance/x.y) before a
+# patch release: there the whole reactor is built and tested and nothing is deployed, analysed or installed (a jar of
+# the line's version built from the branch must not stand for the released one).
 on:
   schedule:
     - cron: '0 1 * * *'
@@ -42,8 +53,9 @@ jobs:
 
       - uses: ./.ci-action/setup-maven
 
+      # Without vidocq-incubator/, as the release of the line builds it.
       - name: Build and test the whole reactor
-        run: ./mvnw -B -ntp -Dgib.disable=true -Dvidocq.build-info.dirty=^none verify
+        run: ./mvnw -B -ntp -P!incubator -Dgib.disable=true -Dvidocq.build-info.dirty=^none verify
 
       - name: Notify Slack on failure
         if: failure()
@@ -81,14 +93,31 @@ jobs:
 
       - uses: ./.ci-action/setup-maven
 
-      - name: Build, test & deploy the whole reactor
+      # Installed into the job's local repository, not deployed: the images below resolve the runtime from there. The
+      # same arguments and profiles as the deploy that follows, so that its pass finds every module up to date.
+      # -Pquality: the JaCoCo reports of the SonarQube analysis below, which reads this build's target/.
+      - name: Build and test the whole reactor
+        id: build
+        run: mvn -B -ntp -U -Pquality,snapshot,!incubator -Dgib.disable=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none install
+
+      # The code verdict, apart from the gates that depend on the date (step 2 of the progressive nightly study).
+      - name: Record the verdict of the build and tests (nightly / tests)
+        if: ${{ !cancelled() && (steps.build.outcome == 'success' || steps.build.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          STATUS_TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
+          OUTCOME: ${{ steps.build.outcome }}
+        run: python3 -I -B .forgejo/scripts/nightly-status.py tests "$OUTCOME"
+
+      # What the build above tested, without running the tests again. Only to maven.vidocq.dev: the copy to
+      # central-snapshots comes last, after the gates.
+      - name: Deploy the whole reactor
         id: deploy
         uses: ./.ci-action/deploy-maven
         with:
-          # -Pquality: the JaCoCo reports of the SonarQube analysis below, which reads this build's target/.
-          maven-args: -B -ntp -U -Pquality -Dgib.disable=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none
-          skip-tests: "false"
-          snapshot-also-central: "true"
+          maven-args: -B -ntp -U -Pquality,!incubator -Dgib.disable=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none
+          skip-tests: "true"
+          snapshot-also-central: "false"
           central-username: ${{ secrets.CENTRAL_USERNAME }}
           central-password: ${{ secrets.CENTRAL_PASSWORD }}
           snapshot-username: ${{ secrets.REPOSILITE_USERNAME }}
@@ -116,8 +145,11 @@ jobs:
         run: find . -path '*/src/main/java/*' -name '*.java' -not -path '*/target/*' -exec touch {} +
 
       # The SonarQube analysis of main, the reference of new code for the next day's pull requests, from the build
-      # above: no tests run again. Blocking here means a red nightly when the gate of main fails.
+      # above: no tests run again. In report mode (blocking 'false'): a red gate of main, an analysis that failed or a
+      # server that did not answer leave this step green; the two steps after it say so. The dependency gate still
+      # fails this step: sonar-analysis runs it in a last step of its own, whatever blocking says (Vidocq/ci at ci_sha).
       - name: SonarQube analysis of main
+        id: sonar
         uses: ./.ci-action/sonar-analysis
         with:
           project-key: the-vidocq-project
@@ -127,9 +159,10 @@ jobs:
           # Compiled again with Error Prone, packaged without tests (a module copies the jar of another before its own
           # package phase), deployed and installed by nobody: Error Prone's warnings, and the SBOM the dependency scan
           # reads, of the modules that ship (root pom). The JaCoCo and test reports of the build above stay in target/.
-          maven-args: -B -ntp -Pquality,errorprone -Dgib.disable=true -Dvidocq.build-info.dirty=^none -Dvidocq.aggregator.deploy.skip=false -DskipTests -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.jlink.skip=true package
-          analysis-args: -B -ntp -Pquality,errorprone -Dgib.disable=true -Dvidocq.build-info.dirty=^none -Dsonar.scanner.skipJreProvisioning=true
-          blocking: 'true'
+          maven-args: -B -ntp -Pquality,errorprone,!incubator -Dgib.disable=true -Dvidocq.build-info.dirty=^none -Dvidocq.aggregator.deploy.skip=false -DskipTests -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.jlink.skip=true package
+          analysis-args: -B -ntp -Pquality,errorprone,!incubator -Dgib.disable=true -Dvidocq.build-info.dirty=^none -Dsonar.scanner.skipJreProvisioning=true
+          # A report (2027-01-01): see the header. The dependency gate below is not affected.
+          blocking: 'false'
           # #269: OSV-Scanner over what ships and over the build tooling of the whole reactor (every scope, every Maven
           # plugin); a red nightly on a known vulnerability in what ships, or on a HIGH or CRITICAL one with a fix in
           # the build tooling. Exceptions: osv-scanner.toml, osv-scanner-tooling.toml (root). Takes effect with the
@@ -138,6 +171,46 @@ jobs:
           targeted-tests: false
           # INFO until the cleanup of #832: Error Prone's findings show in SonarQube without failing the gate.
           errorprone-severity: INFO
+
+      # The quality gate of main, read from the analysis the step above sent: the commit status `nightly / sonar`, and
+      # a Slack alert when it is not green (red, not processed, or no analysis at all). Never fails the run.
+      - name: Quality gate of main (a report)
+        id: main-gate
+        if: ${{ !cancelled() && steps.sonar.outcome != 'skipped' }}
+        continue-on-error: true
+        env:
+          STATUS_TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: python3 -I -B .forgejo/scripts/nightly-status.py sonar target/sonar/report-task.txt
+
+      # notify-slack has no status of its own for a report: `failure`, whose ref names what is red and that nothing
+      # is blocked. The run itself stays green.
+      - name: Alert Slack when the quality gate of main is not green
+        if: ${{ !cancelled() && steps.main-gate.outputs.red == 'true' }}
+        continue-on-error: true
+        uses: ./.ci-action/notify-slack
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          status: failure
+          repo: ${{ github.repository }}
+          ref: "${{ github.ref_name }}: SonarQube, ${{ steps.main-gate.outputs.summary }} (a report: the nightly and the release go on)"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
+
+      # In report mode, sonar-analysis gives no dependency verdict at all when the build of the analysis fails or
+      # SonarQube does not answer: it skips the scans, and its step stays green. Blocking, those two failed the run;
+      # without a verdict, they still do, so that a release never goes out on a dependency gate that did not run. A
+      # gate that ran without a result (not-run: no OSV-Scanner, no SBOM) stays a warning, as it was when blocking.
+      - name: The dependency gate gave a verdict
+        run: |
+          set -euo pipefail
+          verdict="${DEPENDENCY_GATE_RESULT:-}"
+          if [ -z "$verdict" ] && [ -s "${RUNNER_TEMP:-/tmp}/vidocq-security/dependency-gate.md" ]; then verdict=read; fi
+          if [ -z "$verdict" ]; then
+            echo "::error title=Dependency gate::no verdict: the build of the SonarQube step failed, or SonarQube did not answer, so the dependency scan did not run. Read the warnings of that step, then run the nightly again."
+            exit 1
+          fi
+          echo "dependency gate: ${verdict}"
 
       # vidocq-runtime-crac-extension requires jdk.crac: its own artifact, in the `crac` profile, built on Azul Zulu
       # CRaC against the runtime the step above installed. Also built by the release.
@@ -162,22 +235,43 @@ jobs:
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
-      # Trivy over the jlink and Docker images of the runtime examples (#269), from the SNAPSHOTs the deploy above
+      # Trivy over the jlink and Docker images of the runtime examples (#269), from the SNAPSHOTs the build above
       # installed: the examples with a dist profile, as build-images.sh lists them. The table goes to the job summary.
       # A HIGH or CRITICAL vulnerability with a fix, and not in .trivyignore, turns the nightly red, which stops a
       # release (release-gate.py). An image that could not be built or scanned is a warning only.
       - name: Build the images of the runtime examples
-        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         continue-on-error: true
         env:
           EXAMPLES: vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cassini-rest-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cyrano-rest-client-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cervantes-jwt-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-knock-health-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-petstore-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-noether-persistence-example
         run: mvn -B -ntp -Pdist -Dgib.disable=true -DskipTests -Dvidocq.build-info.dirty=^none package -pl "$EXAMPLES"
 
       - name: Scan the images of the runtime examples (Trivy)
-        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           EXAMPLES: vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cassini-rest-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cyrano-rest-client-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-cervantes-jwt-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-knock-health-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-petstore-example,vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-noether-persistence-example
         run: python3 -I -B .forgejo/scripts/scan-images.py ${EXAMPLES//,/ }
+
+      # Last, after every gate, and only on a green run: the copy gives no verdict and takes 22 to 40 minutes
+      # (19 of them the deployAtEnd upload), which a red run no longer waits for. The command deploy-maven ran for it
+      # (snapshot-also-central), with the arguments of the deploy above; the settings.xml the deploy-maven steps
+      # wrote holds the deploy-only server central-snapshots-deploy. A failure there is a warning, as it was: Central's
+      # limits never fail main.
+      - name: Copy the SNAPSHOTs to central-snapshots
+        if: ${{ success() && steps.deploy.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          version=$(mvn -q -DforceStdout -N help:evaluate -Dexpression=project.version)
+          if [[ "$version" != *-SNAPSHOT ]]; then
+            echo "::notice::$version is not a SNAPSHOT: nothing to copy to central-snapshots"
+            exit 0
+          fi
+          echo "Version $version → copying the SNAPSHOT to central-snapshots (second pass, no tests)"
+          if ! mvn -B -ntp -U -Pquality,!incubator -Dgib.disable=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none \
+              -Psnapshot deploy -DskipTests \
+              -DaltSnapshotDeploymentRepository="central-snapshots-deploy::https://central.sonatype.com/repository/maven-snapshots/"; then
+            echo "::warning::The SNAPSHOT is on maven.vidocq.dev, but its copy to central-snapshots failed (Central token or limits)."
+          fi
 
       - name: Notify Slack on failure
         if: failure()

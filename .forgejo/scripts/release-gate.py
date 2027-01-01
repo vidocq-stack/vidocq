@@ -4,7 +4,11 @@
 The release (release.yml, through release.sh of Vidocq/ci) builds with -DskipTests: it trusts the runs before it. Those
 are the nightly (nightly.yml: the whole reactor and every test) and the TCKs (tck-nightly.yml: every component), and a
 push build of main (ci.yml) runs only the tests of what a push changed. So a release needs a successful run of each of
-the two on the very commit it publishes, scheduled or dispatched by hand (Actions, run workflow, on main).
+the two on the very commit it publishes, scheduled or dispatched by hand (Actions, run workflow, on main). A successful
+nightly means that its build and tests (vidocq-incubator/ left out, as the release leaves it out), its dependency gate,
+its deploy and the Trivy scan of its images passed. The SonarQube quality gate of main is not part of it since
+2027-01-01: every pull request passed a blocking analysis, and the nightly reports main's gate (the commit status
+`nightly / sonar` and a Slack alert) without failing.
 
 One exception: a commit whose changes since the nearest commit with both runs green touch only the build tooling (the
 CLI, the tooling library and the Maven plugin), the documentation and the Markdown files, and this gate. None of them

@@ -41,6 +41,12 @@ extensions 1.0.0 removed (Flyway, Liquibase) are in `RemovedExtensions`, which `
   workflow runs: once a day, on demand (`TCK nightly`, dispatched on a branch with the component tags) and for a
   release. A pull request runs no TCK. The former name `ci.tck.modules` is still read, with a warning, when
   `ci.tck.projects` is absent; do not use it in a new POM.
+- The nightly build (`.forgejo/workflows/nightly.yml`) builds and tests the whole reactor with `-P '!incubator'`,
+  as the release does: `vidocq-preview/` is in it, `vidocq-incubator/` is tested by its pull requests and push builds
+  only. Its verdict, which a release requires (`.forgejo/scripts/release-gate.py`), is the build and tests, the
+  dependency gate (OSV) and the Trivy scan of the example images. The SonarQube quality gate of main is a report
+  there: a red one sets the commit status `nightly / sonar` and alerts Slack, and blocks nothing; each pull request
+  passes its own blocking analysis. The commit status `nightly / tests` records the build-and-test verdict alone.
 - The Open Liberty integration tests (`*-it-openliberty`) run in the nightly build, which reports a failure on Slack.
   A pull request runs only those of a component whose poms or test project it changes, and all of them when it changes
   the root pom or `vidocq-parent` (`.forgejo/scripts/liberty-its.py`).
