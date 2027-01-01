@@ -62,13 +62,15 @@ class ImplicitConverterFailureTest {
     }
 
     @Test
-    void factory_method_failures_keep_IAE_and_NPE_and_wrap_the_others() {
+    void factory_method_failures_are_named_and_not_kept() {
         Converter<ThrowingFactory> converter = ImplicitConverter.create(ThrowingFactory.class);
 
-        // Kept: the very exception the factory threw (its message, no cause, thrown from of(String)).
-        assertThrownByTheFactory(IAE, assertThrows(IllegalArgumentException.class, () -> converter.convert(IAE)));
-        assertThrownByTheFactory(NPE, assertThrows(NullPointerException.class, () -> converter.convert(NPE)));
-        // Wrapped: named, not kept, as its message may quote the value (an IllegalStateException(value) here).
+        // Named, not kept, as their message may quote the value: the IllegalArgumentException of a parsing factory
+        // (a NumberFormatException, for one) usually does.
+        assertWrappedWithoutTheValue(ThrowingFactory.class, IllegalArgumentException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(IAE)));
+        assertWrappedWithoutTheValue(ThrowingFactory.class, NullPointerException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(NPE)));
         assertWrappedWithoutTheValue(ThrowingFactory.class, IllegalStateException.class,
                 assertThrows(IllegalArgumentException.class, () -> converter.convert(OTHER)));
     }
@@ -82,11 +84,13 @@ class ImplicitConverterFailureTest {
     }
 
     @Test
-    void constructor_failures_keep_IAE_and_NPE_and_wrap_the_others() {
+    void constructor_failures_are_named_and_not_kept() {
         Converter<ThrowingConstructor> converter = ImplicitConverter.create(ThrowingConstructor.class);
 
-        assertThrows(IllegalArgumentException.class, () -> converter.convert(IAE));
-        assertThrows(NullPointerException.class, () -> converter.convert(NPE));
+        assertWrappedWithoutTheValue(ThrowingConstructor.class, IllegalArgumentException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(IAE)));
+        assertWrappedWithoutTheValue(ThrowingConstructor.class, NullPointerException.class,
+                assertThrows(IllegalArgumentException.class, () -> converter.convert(NPE)));
         assertWrappedWithoutTheValue(ThrowingConstructor.class, IllegalStateException.class,
                 assertThrows(IllegalArgumentException.class, () -> converter.convert(OTHER)));
     }
@@ -141,12 +145,6 @@ class ImplicitConverterFailureTest {
         assertEquals("Cannot convert the value to " + type.getName() + ": " + failure.getName(),
                 wrapped.getMessage());
         assertNull(wrapped.getCause());
-    }
-
-    private static void assertThrownByTheFactory(String message, RuntimeException thrown) {
-        assertEquals(message, thrown.getMessage());
-        assertNull(thrown.getCause());
-        assertEquals(ThrowingFactory.class.getName(), thrown.getStackTrace()[0].getClassName());
     }
 
     public static final class ThrowingFactory {

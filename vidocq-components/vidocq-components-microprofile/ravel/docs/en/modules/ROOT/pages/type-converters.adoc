@@ -200,7 +200,7 @@ java.lang.IllegalArgumentException: Cannot convert the value of 'db.pool.size' t
 Caused by: java.lang.IllegalArgumentException: Cannot convert the value to int
 ----
 
-The built-in converters name the type only, and keep no cause: the JDK's parsing exceptions quote their input. The implicit converters (`of`, `valueOf`, `parse`, a `(String)` constructor, an enum) do the same when they wrap a failure, and name its class instead, such as `Cannot convert the value to java.time.Year: java.time.format.DateTimeParseException`. An `IllegalArgumentException` or a `NullPointerException` that the type's factory throws passes through as it is, and so does whatever your own converter throws: write those messages as the examples above do, naming what is accepted, never the value.
+The built-in converters name the type only, and keep no cause: the JDK's parsing exceptions quote their input. The implicit converters (`of`, `valueOf`, `parse`, a `(String)` constructor, an enum) do the same when they wrap a failure, and name its class instead, such as `Cannot convert the value to java.time.Year: java.time.format.DateTimeParseException`. The same holds for the factory of the type, whatever it throws, an `IllegalArgumentException` (a `NumberFormatException`, for one) or a `NullPointerException` included: a parsing factory quotes its input, so the failure is named and not kept. Whatever your own converter throws passes through as it is: write those messages as the examples above do, naming what is accepted, never the value. A `${` that is never closed in a value stops with `Unterminated property expression in the value of '<key>'`, without the text of the value.
 
 == Example: JSON converter
 

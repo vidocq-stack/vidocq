@@ -301,11 +301,15 @@ public final class RavelConfig implements Config, java.io.Serializable {
         var next = new HashSet<>(current);
         next.add(propertyName);
         final String[] holder = new String[1];
-        ScopedValue.where(EXPRESSION_STACK, Set.copyOf(next)).run(() -> holder[0] = resolveTemplate(raw));
+        ScopedValue.where(EXPRESSION_STACK, Set.copyOf(next)).run(() -> holder[0] = resolveTemplate(propertyName, raw));
         return holder[0];
     }
 
-    private String resolveTemplate(String text) {
+    /**
+     * {@code text}, the value of {@code propertyName}, with its expressions resolved. A failure names the key, never the
+     * text: the value may be a secret that happens to hold a {@code ${}.
+     */
+    private String resolveTemplate(String propertyName, String text) {
         StringBuilder out = new StringBuilder(text.length());
         int i = 0;
         while (i < text.length()) {
@@ -316,10 +320,11 @@ public final class RavelConfig implements Config, java.io.Serializable {
             } else if (startsExpression(text, i)) {
                 int end = findExpressionEnd(text, i + 2);
                 if (end < 0) {
-                    throw new IllegalArgumentException("Unterminated property expression in: " + text);
+                    throw new IllegalArgumentException(
+                            "Unterminated property expression in the value of '" + propertyName + "'");
                 }
                 String exprBody = text.substring(i + 2, end);
-                out.append(resolveExpression(exprBody));
+                out.append(resolveExpression(propertyName, exprBody));
                 i = end + 1;
             } else {
                 out.append(c);
@@ -349,12 +354,12 @@ public final class RavelConfig implements Config, java.io.Serializable {
         return -1;
     }
 
-    private String resolveExpression(String expression) {
+    private String resolveExpression(String propertyName, String expression) {
         int split = findTopLevelDefaultSeparator(expression);
         String keyExpr = split < 0 ? expression : expression.substring(0, split);
         String defaultExpr = split < 0 ? null : expression.substring(split + 1);
 
-        String key = resolveTemplate(keyExpr);
+        String key = resolveTemplate(propertyName, keyExpr);
         if (!key.isEmpty()) {
             RawLookup referenced = lookupRawWithSource(key);
             if (referenced != null) {
@@ -362,13 +367,13 @@ public final class RavelConfig implements Config, java.io.Serializable {
             }
         }
         if (defaultExpr != null) {
-            return resolveTemplate(defaultExpr);
+            return resolveTemplate(propertyName, defaultExpr);
         }
         throw new UnresolvedExpressionException(expression);
     }
 
     /**
-     * Raised by {@link #resolveExpression(String)} when a {@code ${key}}
+     * Raised by {@link #resolveExpression(String, String)} when a {@code ${key}}
      * expression cannot be resolved and no default value is provided.
      * Per MP Config 3.1 §7.2, the property is then treated as missing.
      */

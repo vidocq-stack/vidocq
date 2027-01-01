@@ -26,9 +26,8 @@ import java.util.function.Function;
 
 /**
  * An implicit converter around a direct call, with the contract of Ravel's reflective implicit converter: a
- * {@code null} value is a {@link NullPointerException}, an empty one converts to {@code null}, an
- * {@link IllegalArgumentException} or a {@link NullPointerException} of the factory passes through, any other
- * failure becomes an {@link IllegalArgumentException}.
+ * {@code null} value is a {@link NullPointerException}, an empty one converts to {@code null}, any failure of the
+ * factory becomes an {@link IllegalArgumentException}.
  *
  * <p>The value may be a secret typed in the wrong key, so no message this class writes quotes it: it names the
  * target type, and the class of the failure it wraps, which it does not keep as a cause, since the message of a
@@ -61,9 +60,28 @@ public final class ImplicitConversion<T> implements Converter<T> {
                 return Enum.valueOf(type, value);
             } catch (IllegalArgumentException _) {
                 // Enum.valueOf's message quotes the value
-                throw new IllegalArgumentException("Cannot convert the value to enum " + type.getName());
+                throw new Refusal("Cannot convert the value to enum " + type.getName());
             }
         });
+    }
+
+    /**
+     * The refusal of a factory whose failure is a checked exception, for the code the annotation processor generates:
+     * it names {@code typeName} and the class of {@code failure}, neither the value nor the failure's message, which
+     * may quote it, and {@link #convert} lets it go as it is.
+     */
+    public static IllegalArgumentException refused(String typeName, Exception failure) {
+        return new Refusal("Cannot convert the value to " + typeName + ": " + failure.getClass().getName());
+    }
+
+    /** A refusal already written without the value: {@link #convert} lets it go as it is. */
+    private static final class Refusal extends IllegalArgumentException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        Refusal(String message) {
+            super(message);
+        }
     }
 
     @Override
@@ -76,7 +94,7 @@ public final class ImplicitConversion<T> implements Converter<T> {
         }
         try {
             return factory.apply(value);
-        } catch (IllegalArgumentException | NullPointerException e) {
+        } catch (Refusal e) {
             throw e;
         } catch (RuntimeException e) {
             throw new IllegalArgumentException(

@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** A generated implicit converter keeps the contract of Ravel's reflective one. */
@@ -44,13 +43,17 @@ class ImplicitConversionTest {
     }
 
     @Test
-    void anIllegalArgumentOrNullPointerOfTheFactoryPassesThrough() {
-        var iae = new IllegalArgumentException("no");
-        var rejecting = ImplicitConversion.of(String.class, v -> { throw iae; });
-        var thrown = assertThrows(IllegalArgumentException.class, () -> rejecting.convert("x"));
-        assertSame(iae, thrown);
-        var nulling = ImplicitConversion.of(String.class, v -> { throw new NullPointerException(); });
-        assertThrows(NullPointerException.class, () -> nulling.convert("x"));
+    void anIllegalArgumentOrNullPointerOfTheFactoryIsNamedAndNotKept() {
+        // a parsing factory's message quotes its input: Integer.valueOf("s3cr3t") says For input string: "s3cr3t"
+        var rejecting = ImplicitConversion.of(Integer.class, Integer::valueOf);
+        var thrown = assertThrows(IllegalArgumentException.class, () -> rejecting.convert("s3cr3t"));
+        assertEquals("Cannot convert the value to java.lang.Integer: java.lang.NumberFormatException",
+                thrown.getMessage());
+        assertNull(thrown.getCause());
+        var nulling = ImplicitConversion.of(String.class, v -> { throw new NullPointerException("s3cr3t"); });
+        var npe = assertThrows(IllegalArgumentException.class, () -> nulling.convert("x"));
+        assertEquals("Cannot convert the value to java.lang.String: java.lang.NullPointerException", npe.getMessage());
+        assertNull(npe.getCause());
     }
 
     @Test
@@ -77,5 +80,16 @@ class ImplicitConversionTest {
         var thrown = assertThrows(IllegalArgumentException.class, () -> converter.convert("s3cr3t"));
         assertEquals("Cannot convert the value to enum " + Level.class.getName(), thrown.getMessage());
         assertNull(thrown.getCause(), "Enum.valueOf's message quotes the value");
+    }
+
+    /** What the generated code throws for a checked exception of a factory: passed on as it is, once. */
+    @Test
+    void aRefusalOfTheGeneratedCodeIsPassedOnAsItIs() {
+        var converter = ImplicitConversion.of(String.class, value -> {
+            throw ImplicitConversion.refused("com.example.Money", new java.io.IOException("refused " + value));
+        });
+        var thrown = assertThrows(IllegalArgumentException.class, () -> converter.convert("s3cr3t"));
+        assertEquals("Cannot convert the value to com.example.Money: java.io.IOException", thrown.getMessage());
+        assertNull(thrown.getCause(), "the message of the failure may quote the value");
     }
 }

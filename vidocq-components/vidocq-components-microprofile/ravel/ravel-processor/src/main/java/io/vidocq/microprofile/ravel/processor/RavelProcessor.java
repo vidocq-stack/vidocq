@@ -458,8 +458,8 @@ public final class RavelProcessor extends AbstractProcessor {
     }
 
     /**
-     * The lambda calling {@code expression}; a checked exception it declares becomes an
-     * {@link IllegalArgumentException}, as the reflective converter wraps it (an unchecked one passes through).
+     * The lambda calling {@code expression}; a checked exception it declares becomes the refusal of
+     * {@code ImplicitConversion.refused}, which names the class of the exception, as the reflective converter does.
      */
     private String call(String expression, ExecutableElement executable, String target) {
         var checked = executable.getThrownTypes().stream().filter(t -> !unchecked(t)).map(this::erasure).toList();
@@ -468,8 +468,8 @@ public final class RavelProcessor extends AbstractProcessor {
         }
         return "value -> {\n                try {\n                    return " + expression + ";\n                } catch ("
                 + String.join(" | ", checked) + " e) {\n                    // Neither the value nor the cause, which may quote it\n"
-                + "                    throw new IllegalArgumentException(\"Cannot convert the value to "
-                + target + ": \" + e.getClass().getName());\n                }\n            }";
+                + "                    throw io.vidocq.microprofile.ravel.spi.ImplicitConversion.refused(\""
+                + target + "\", e);\n                }\n            }";
     }
 
     private ExecutableElement staticFactory(TypeElement type, String name, String parameter) {

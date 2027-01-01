@@ -43,11 +43,10 @@ import java.lang.reflect.Modifier;
  * <p>Everything is <b>strictly public</b>; no {@code setAccessible(true)} —
  * consistent with the project's architecture constraints.</p>
  *
- * <p>The value may be a secret typed in the wrong key, so no message of these converters quotes it: an
- * {@link IllegalArgumentException} or a {@link NullPointerException} of the factory passes through as it is, and
- * any other failure becomes an {@link IllegalArgumentException} that names the target type and the class of the
- * failure, which it does not keep as a cause, since the message of a parsing failure usually quotes its input.
- * {@link RavelConfig} adds the key.</p>
+ * <p>The value may be a secret typed in the wrong key, so no message of these converters quotes it: a failure of the
+ * factory, an {@link IllegalArgumentException} or a {@link NullPointerException} included, becomes an
+ * {@link IllegalArgumentException} that names the target type and the class of the failure, which it does not keep as
+ * a cause, since the message of a parsing failure usually quotes its input. {@link RavelConfig} adds the key.</p>
  */
 final class ImplicitConverter {
 
@@ -142,10 +141,9 @@ final class ImplicitConverter {
             } catch (IllegalAccessException e) {
                 throw failure(type, e);
             } catch (InvocationTargetException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof IllegalArgumentException iae) throw iae;
-                if (cause instanceof NullPointerException npe) throw npe;
-                throw failure(type, cause);
+                // Named, not kept, whatever it is: the message of a factory's IllegalArgumentException (a
+                // NumberFormatException, say) usually quotes its input.
+                throw failure(type, e.getCause());
             }
         }
     }
@@ -166,8 +164,6 @@ final class ImplicitConverter {
                 return ctor.newInstance(value);
             } catch (ReflectiveOperationException e) {
                 Throwable cause = e instanceof InvocationTargetException ite ? ite.getCause() : e;
-                if (cause instanceof IllegalArgumentException iae) throw iae;
-                if (cause instanceof NullPointerException npe) throw npe;
                 throw failure(ctor.getDeclaringClass(), cause);
             }
         }
