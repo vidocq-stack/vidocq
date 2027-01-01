@@ -24,6 +24,18 @@ Track reproducible bugs with:
 - **Cause**: no set of hidden names was carried across the fields and getters of the hierarchy.
 - **Fix**: the names hidden anywhere in the hierarchy, by a field or a getter (its member name and the name its
   annotation gives), are collected before the walk and skipped at every level.
+### BUG-20270101-259 — @SchemaProperty(hidden = true) was dropped when it removed the last property or the last required name
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-schema-property-hidden-last)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `applySchemaProperties` removed a hidden property from a copy of the schema's properties and of its
+  `required` list and wrote each copy back only when it was not empty. A hidden property that was the only one stayed in the
+  schema with its full description, and a hidden property that was the only required name stayed in `required`.
+- **Minimal repro**: `SchemaPropertyHiddenTest` (two tests).
+- **Cause**: the copy was written back only when not empty; the original collection was left as it was.
+- **Fix**: both collections are always written back, `null` when empty.
 
 ## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 

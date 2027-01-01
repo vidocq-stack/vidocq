@@ -544,12 +544,9 @@ public final class SchemaGenerator {
                 }
             }
         }
-        if (!mergedProperties.isEmpty()) {
-            base.setProperties(mergedProperties);
-        }
-        if (!mergedRequired.isEmpty()) {
-            base.setRequired(mergedRequired);
-        }
+        // Written back even when empty: a hidden property that was the last one, or the last required one, must go.
+        base.setProperties(mergedProperties.isEmpty() ? null : mergedProperties);
+        base.setRequired(mergedRequired.isEmpty() ? null : mergedRequired);
     }
 
     private Schema propertySchema(Schema existing,
