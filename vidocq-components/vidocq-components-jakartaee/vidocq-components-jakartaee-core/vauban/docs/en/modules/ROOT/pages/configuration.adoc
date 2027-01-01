@@ -736,9 +736,17 @@ They act wherever Vauban runs, in a Vidocq application too. Vauban reads them wi
 | none
 | The PKCS12 key store that holds the key of an <<encrypt-explained,encrypted jar>>. Read only when the environment variable `VAUBAN_SJAR_KEY` is not set.
 
+| `vauban.sjar.keypasswordfile`
+| none
+| A file that holds the password of that key store (the environment variable `VAUBAN_SJAR_KEYPASSWORD_FILE` does the same). Make it readable by the service account only.
+
+| `VAUBAN_SJAR_KEYPASSWORD`
+| none
+| The password of that key store, as an environment variable: it is read before the file and the property, and a process listing does not show it.
+
 | `vauban.sjar.keypassword`
 | none
-| The password of that key store.
+| The password of that key store, as a system property. Avoid it: a command line is shown by any process listing, a crash log and a service unit, and Vauban warns that it reads the password there. Read last, after the environment variable and the file.
 
 | `vauban.classloader.dump`
 | none

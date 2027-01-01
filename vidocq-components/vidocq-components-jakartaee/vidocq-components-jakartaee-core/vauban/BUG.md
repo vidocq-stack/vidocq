@@ -5,6 +5,23 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20270101-268 — The password of the key store of encrypted jars was accepted only as a system property
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/vauban-sjar-key-password)
+- **Severity**: low
+- **Module**: vauban-sjar
+- **Symptom**: `SjarKeyProvider` read the password of the PKCS12 key store that holds the key of the encrypted jars
+  from `-Dvauban.sjar.keypassword` alone, and the documentation showed it on the `java` command line, where a process
+  listing, a crash log, a service unit or a container spec show it.
+- **Minimal repro**: `SjarKeyPasswordTest` (five tests).
+- **Cause**: the system property was the one source; the code had no environment variable or file for it, as
+  `vauban:encrypt` has for the key.
+- **Fix**: the password is read from the environment variable `VAUBAN_SJAR_KEYPASSWORD`, else from the file that
+  `VAUBAN_SJAR_KEYPASSWORD_FILE` or `-Dvauban.sjar.keypasswordfile` names, else from the system property, which still works
+  and is warned about (the warning does not quote it). The README and the configuration page say so. No test of the
+  CDI container behaviour is affected: the change is in the key lookup of `vauban-sjar` only.
+
 ## BUG-20270101-40 — The build's composite loader lists again the resources of a loader its parent reaches
 
 - **Date**: 2027-01-01 (found while fixing Noether's BUG-20261223-01)

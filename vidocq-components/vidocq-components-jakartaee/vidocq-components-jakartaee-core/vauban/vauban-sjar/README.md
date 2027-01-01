@@ -138,7 +138,7 @@ If the key is missing, Vauban prints a warning:
 |--------|--------------|----------|
 | Environment variable | `VAUBAN_SJAR_KEY` (hex) | Production, CI/CD |
 | Key file or `settings.xml` server | `<sjarKeyFile>` / `<sjarKeyServerId>` of `vauban:encrypt` | Maven builds |
-| Java Keystore | `-Dvauban.sjar.keystore=path -Dvauban.sjar.keypassword=pass` | Enterprise |
+| Java Keystore | `-Dvauban.sjar.keystore=path`, and its password in the environment variable `VAUBAN_SJAR_KEYPASSWORD` or in the file that `VAUBAN_SJAR_KEYPASSWORD_FILE` (or `-Dvauban.sjar.keypasswordfile`) names. `-Dvauban.sjar.keypassword` still works, with a warning: a command line is shown by any process listing | Enterprise |
 | Programmatic | `SjarKeyProvider.withKey(secretKey)` | Custom vaults (HashiCorp, AWS KMS) |
 
 ## ClassLoader Plugin SPI

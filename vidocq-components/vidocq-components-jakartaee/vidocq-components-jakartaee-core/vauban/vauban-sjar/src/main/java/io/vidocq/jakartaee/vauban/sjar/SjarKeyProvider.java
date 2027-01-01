@@ -30,12 +30,17 @@ import java.security.KeyStore;
 import java.security.GeneralSecurityException;
 import java.util.HexFormat;
 import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * Resolves encryption keys from multiple sources:
  * <ol>
  *   <li>Environment variable: {@code VAUBAN_SJAR_KEY} (hex-encoded 256-bit key)</li>
- *   <li>Java Keystore: {@code -Dvauban.sjar.keystore} + {@code -Dvauban.sjar.keypassword}</li>
+ *   <li>Java Keystore: {@code -Dvauban.sjar.keystore}, and its password from the environment variable
+ *       {@code VAUBAN_SJAR_KEYPASSWORD}, else from the file that {@code VAUBAN_SJAR_KEYPASSWORD_FILE} or
+ *       {@code -Dvauban.sjar.keypasswordfile} names, else (warned about) from {@code -Dvauban.sjar.keypassword}, which
+ *       a process listing shows</li>
  *   <li>Programmatic callback via custom {@link PluginContext}</li>
  * </ol>
  */
@@ -44,17 +49,41 @@ public final class SjarKeyProvider implements PluginContext {
     public static final String ENV_KEY = "VAUBAN_SJAR_KEY";
     public static final String PROP_KEYSTORE = "vauban.sjar.keystore";
     public static final String PROP_KEY_PASSWORD = "vauban.sjar.keypassword";
+    /** Environment variable holding the password of the key store. */
+    public static final String ENV_KEY_PASSWORD = "VAUBAN_SJAR_KEYPASSWORD";
+    /** Environment variable naming a file that holds the password of the key store. */
+    public static final String ENV_KEY_PASSWORD_FILE = "VAUBAN_SJAR_KEYPASSWORD_FILE";
+    /** System property naming a file that holds the password of the key store. */
+    public static final String PROP_KEY_PASSWORD_FILE = "vauban.sjar.keypasswordfile";
+
+    private static final System.Logger LOG = System.getLogger(SjarKeyProvider.class.getName());
+
+    private final UnaryOperator<String> environment;
+    private final UnaryOperator<String> properties;
+    private final Consumer<String> warn;
+
+    /** The provider of the process: its environment and its system properties. */
+    public SjarKeyProvider() {
+        this(System::getenv, System::getProperty, message -> LOG.log(System.Logger.Level.WARNING, message));
+    }
+
+    SjarKeyProvider(UnaryOperator<String> environment, UnaryOperator<String> properties,
+                    Consumer<String> warn) {
+        this.environment = environment;
+        this.properties = properties;
+        this.warn = warn;
+    }
 
     @Override
     public SecretKey resolveKey(String keyAlias) {
         // 1. Try environment variable
-        var envKey = System.getenv(ENV_KEY);
+        var envKey = environment.apply(ENV_KEY);
         if (envKey != null && !envKey.isBlank()) {
             return fromHex(envKey);
         }
 
         // 2. Try Java Keystore
-        var keystorePath = System.getProperty(PROP_KEYSTORE);
+        var keystorePath = properties.apply(PROP_KEYSTORE);
         if (keystorePath != null) {
             return fromKeystore(keystorePath, keyAlias);
         }
@@ -65,7 +94,7 @@ public final class SjarKeyProvider implements PluginContext {
 
     @Override
     public Optional<String> property(String name) {
-        var sysProp = System.getProperty("vauban.sjar." + name);
+        var sysProp = properties.apply("vauban.sjar." + name);
         if (sysProp != null) return Optional.of(sysProp);
         return Optional.empty();
     }
@@ -79,10 +108,41 @@ public final class SjarKeyProvider implements PluginContext {
         return new SecretKeySpec(bytes, "AES");
     }
 
+    /**
+     * The password of the key store: the environment variable, then the file, then the system property, which a
+     * process listing, a crash log or a service unit shows and which is therefore warned about (the password is not
+     * quoted). Empty when none is set.
+     */
+    private char[] keyStorePassword() {
+        var fromEnvironment = environment.apply(ENV_KEY_PASSWORD);
+        if (fromEnvironment != null) {
+            return fromEnvironment.toCharArray();
+        }
+        var file = environment.apply(ENV_KEY_PASSWORD_FILE);
+        if (file == null || file.isBlank()) {
+            file = properties.apply(PROP_KEY_PASSWORD_FILE);
+        }
+        if (file != null && !file.isBlank()) {
+            try {
+                return Files.readString(Path.of(file)).strip().toCharArray();
+            } catch (IOException | RuntimeException e) {
+                throw new SecurityException("Cannot read the key store password file " + file, e);
+            }
+        }
+        var fromProperty = properties.apply(PROP_KEY_PASSWORD);
+        if (fromProperty != null) {
+            warn.accept("Vauban: the key store password of the encrypted jars is read from the system property "
+                    + PROP_KEY_PASSWORD + ", which a process listing shows: set the environment variable "
+                    + ENV_KEY_PASSWORD + " or name a file in " + ENV_KEY_PASSWORD_FILE + " instead");
+            return fromProperty.toCharArray();
+        }
+        return new char[0];
+    }
+
     @SuppressWarnings("java:S112") // Wrapping security exceptions
-    private static SecretKey fromKeystore(String path, String alias) {
+    private SecretKey fromKeystore(String path, String alias) {
         try {
-            var password = System.getProperty(PROP_KEY_PASSWORD, "").toCharArray();
+            var password = keyStorePassword();
             var ks = KeyStore.getInstance("PKCS12");
             try (var is = Files.newInputStream(Path.of(path))) {
                 ks.load(is, password);
