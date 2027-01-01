@@ -66,7 +66,8 @@ on:
         default: 'manual'
         options: ['manual', 'auto']
 
-# Not while the nightly deploys SNAPSHOTs of the same coordinates (nightly.yml uses the same group).
+# Not while the nightly or a push deploys SNAPSHOTs of the same coordinates (nightly.yml and snapshot-deploy.yml use
+# the same group; the build and tests of a push, ci.yml, do not).
 concurrency:
   group: publish-${{ github.repository }}
   cancel-in-progress: false

@@ -3,9 +3,12 @@ name: Nightly build
 # The whole reactor built and tested once a night (01:00 UTC), whatever the pushes of the day built incrementally
 # (ci.yml), with JaCoCo, then deployed as SNAPSHOTs, then the SonarQube analysis of main from that same build with the
 # dependency gate, then the CRaC extension, which needs a CRaC JDK, then the images of the runtime examples and their
-# Trivy scan, and last the copy of the SNAPSHOTs to central-snapshots. The nightly TCK (tck-nightly.yml, 03:00 UTC)
-# follows. No sources or javadoc jar: the release builds them. Unlike a push build, it runs Error Prone for the
-# SonarQube analysis, makes the jlink and Docker images of the examples and copies the SNAPSHOTs to central-snapshots.
+# Trivy scan, and last the copy of the SNAPSHOTs to central-snapshots. Its deploys (maven.vidocq.dev, the CRaC
+# extension, central-snapshots) run only if its commit is still the head of main when the deploy step starts: the push
+# builds (ci.yml) no longer wait in the group publish-…, and the deploy of a newer commit follows this run. The nightly
+# TCK (tck-nightly.yml, 03:00 UTC) follows. No sources or javadoc jar: the release builds them. Unlike a push build, it
+# runs Error Prone for the SonarQube analysis, makes the jlink and Docker images of the examples and copies the
+# SNAPSHOTs to central-snapshots.
 # vidocq-incubator/ is left out (-P !incubator), as the release leaves it out: it is never released, and its pull
 # requests and push builds still test it. vidocq-preview/ is built, tested and released: it stays.
 #
@@ -109,10 +112,31 @@ jobs:
           OUTCOME: ${{ steps.build.outcome }}
         run: python3 -I -B .forgejo/scripts/nightly-status.py tests "$OUTCOME"
 
+      # The push builds run outside the group publish-… and deploy through snapshot-deploy.yml, queued in it behind
+      # this run: a push merged after this run's commit deploys after it. So this run deploys only if its commit is
+      # still the head of main now; otherwise it leaves the deploy to the push build of the newer commit, which
+      # deploys what changed since refs/deployed/main. The analysis, the gates and the images below run either way.
+      - name: Whether this commit is still the head of main
+        id: head
+        if: steps.build.outcome == 'success'
+        run: |
+          set -euo pipefail
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ -n "$head" ] && [ "$head" = "$GITHUB_SHA" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "${GITHUB_SHA:0:10} is the head of main: deployed here"
+          elif [ -n "$head" ]; then
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Deploy skipped::main is at ${head:0:10}, newer than ${GITHUB_SHA:0:10}: its push build deploys, with the changes of this commit"
+          else
+            echo "::error::the head of main could not be read"; exit 1
+          fi
+
       # What the build above tested, without running the tests again. Only to maven.vidocq.dev: the copy to
       # central-snapshots comes last, after the gates.
       - name: Deploy the whole reactor
         id: deploy
+        if: steps.head.outputs.deploy == 'true'
         uses: ./.ci-action/deploy-maven
         with:
           maven-args: -B -ntp -U -Pquality,!incubator -Dgib.disable=true -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none
@@ -125,9 +149,10 @@ jobs:
           gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
           gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
-      # The next push to main compares with this commit (ci.yml). A nightly run older than the last push run only
-      # widens the next incremental build.
+      # The next push to main compares with this commit (ci.yml, snapshot-deploy.yml). Never an older commit than the
+      # one there: this commit was the head of main, and no other deploy runs beside this one (same group).
       - name: Record the deployed commit
+        if: steps.deploy.outcome == 'success'
         env:
           TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
           SERVER: ${{ github.server_url }}
@@ -215,6 +240,7 @@ jobs:
       # vidocq-runtime-crac-extension requires jdk.crac: its own artifact, in the `crac` profile, built on Azul Zulu
       # CRaC against the runtime the step above installed. Also built by the release.
       - name: Install Azul Zulu CRaC
+        if: steps.deploy.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -222,6 +248,7 @@ jobs:
           echo "CRAC_JAVA_HOME=$RUNNER_TEMP/zulu" >> "$GITHUB_ENV"
 
       - name: Deploy the CRaC extension (built on a CRaC JDK)
+        if: steps.deploy.outcome == 'success'
         uses: ./.ci-action/deploy-maven
         env:
           JAVA_HOME: ${{ env.CRAC_JAVA_HOME }}

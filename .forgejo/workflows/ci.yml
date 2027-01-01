@@ -1,30 +1,35 @@
 name: CI
 
 # Post-merge flow of the monorepo (push on main): an incremental build. gitflow-incremental-builder builds the modules
-# changed since the last deployed commit of main (refs/deployed/main), and every module depending on them, then
-# deploys them as SNAPSHOTs. The modules it leaves out keep their SNAPSHOT of an earlier push.
+# changed since the last deployed commit of main (refs/deployed/main), and every module depending on them, and tests
+# them; a green run then dispatches snapshot-deploy.yml with its commit, which deploys them as SNAPSHOTs. The modules
+# it leaves out keep their SNAPSHOT of an earlier push.
+# Only that deploy waits in the concurrency group publish-… of the nightly and the release (decided on 2027-01-01):
+# this build and its tests start at once, beside a nightly that holds the group for two hours. Forgejo applies
+# concurrency to a whole workflow, not to a job: hence the deploy in a workflow of its own. It never publishes a
+# commit older than the last deployed one (snapshot-deploy.yml).
 # Tests run unless pr-validate already ran them on this very commit, over this very scope: main only fast-forwards,
 # so the pushed commit is the head a green pr-validate built, and when the deployed commit is the one main pointed
 # to before the push, both runs compare with the same base. A red earlier deploy, a forced push or a commit that
 # no pull request validated run the tests here.
-# The whole reactor is built, tested and deployed every night (nightly.yml), and on a push the incremental builder
-# cannot compare (no deployed commit yet, a forced push).
+# The whole reactor is built, tested and deployed every night (nightly.yml, without vidocq-incubator/), and here on a
+# push the incremental builder cannot compare (no deployed commit yet, a forced push).
 # No sources or javadoc jar on a SNAPSHOT (Yann, 2026-11-19): the release builds them.
 on:
   push:
     branches: [main]
 
-# One main run at a time, queued, never cancelled: a newer merge must not cut a deploy halfway.
+# No group: runs of several pushes go side by side, and none is cancelled (without a group, Forgejo would cancel the
+# run of an earlier push by default). The deploy, in snapshot-deploy.yml, is serialized.
 concurrency:
-  group: publish-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
-  build-and-deploy:
+  build-and-test:
     runs-on: vidocq-runner
     steps:
-      # This job holds the publishing credentials and the signing key: every action it runs is pinned
-      # to a commit (workspace CYBER_SECU.md, F-04). Bump the SHAs on purpose, never to a branch.
+      # Every action this job runs is pinned to a commit (workspace CYBER_SECU.md, F-04). Bump the SHAs on purpose,
+      # never to a branch.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, the commit Vidocq/ci pins
         with:
           fetch-depth: 0   # the incremental builder compares with the commit before the push
@@ -43,9 +48,10 @@ jobs:
               || echo "::warning title=Bug id::a bug id of this push heads another entry: renumber the newer one"
           fi
 
-      # Compared with refs/deployed/main, the last commit whose SNAPSHOTs a run of this workflow or of nightly.yml
-      # deployed: after a green run it is the commit before the push, and after a red one (nothing deployed,
-      # deployAtEnd) this run also builds what the failed push changed.
+      # Compared with refs/deployed/main, the last commit whose SNAPSHOTs snapshot-deploy.yml or nightly.yml
+      # deployed: after a green run and its deploy it is the commit before the push, and after a red one (nothing
+      # deployed) this run also builds what the failed push changed. While the deploy of the commit before is still
+      # queued, the base is older: a wider build, and the tests run (below).
       - name: What to build
         id: scope
         env:
@@ -106,33 +112,37 @@ jobs:
 
       - uses: ./.ci-action/setup-maven
 
-      # deployAtEnd (vidocq-parent, the runtime's BOM and parent) holds every upload until every module of the
-      # reactor built and passed its tests. Only to maven.vidocq.dev, where CI reads SNAPSHOTs: the copy to
-      # central-snapshots is a second pass over the reactor (15 min), made by the nightly build. No git.dirty (a
-      # status of the whole tree in every module, 13 min; the checkout is clean) and no jlink image of the examples
-      # (the nightly build makes them).
-      - name: Build, test & deploy what the push changed
-        uses: ./.ci-action/deploy-maven
-        with:
-          maven-args: -B -ntp -U -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none -Dvidocq.jlink.skip=true -P!dist ${{ steps.scope.outputs.args }}
-          skip-tests: ${{ steps.scope.outputs.skip-tests }}
-          snapshot-also-central: "false"
-          central-username: ${{ secrets.CENTRAL_USERNAME }}
-          central-password: ${{ secrets.CENTRAL_PASSWORD }}
-          snapshot-username: ${{ secrets.REPOSILITE_USERNAME }}
-          snapshot-password: ${{ secrets.REPOSILITE_PASSWORD }}
-          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
-          gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
-
-      - name: Record the deployed commit
+      # What snapshot-deploy.yml deploys next, built and tested here with its arguments. No git.dirty (a status of the
+      # whole tree in every module, 13 min; the checkout is clean) and no jlink image of the examples (the nightly
+      # build makes them). When pr-validate already ran the tests of this very commit over this very scope, nothing
+      # runs here: that build was this one, and the deploy compiles the scope again.
+      - name: Build and test what the push changed
+        if: steps.scope.outputs.skip-tests != 'true'
         env:
-          TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
-          SERVER: ${{ github.server_url }}
-          REPOSITORY: ${{ github.repository }}
+          SCOPE_ARGS: ${{ steps.scope.outputs.args }}
         run: |
           set -euo pipefail
-          git push -q --force "${SERVER/https:\/\//https://oauth2:${TOKEN}@}/${REPOSITORY}.git" "$GITHUB_SHA:refs/deployed/main"
-          echo "refs/deployed/main -> ${GITHUB_SHA:0:10}"
+          # shellcheck disable=SC2086 # several arguments, split on purpose
+          mvn -B -ntp -U -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none -Dvidocq.jlink.skip=true -P!dist -Psnapshot $SCOPE_ARGS verify
+
+      # The deploy waits in the group publish-…, not this run. 204 when the forge took it (as trigger-docs-rebuild of
+      # Vidocq/ci reads it); anything else fails this run, so that a deploy never goes missing without a red run.
+      - name: Dispatch the SNAPSHOT deploy of this commit
+        env:
+          TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          body=$(printf '{"ref":"main","inputs":{"sha":"%s"}}' "$GITHUB_SHA")
+          http=$(curl -sS -o "$RUNNER_TEMP/dispatch.out" -w '%{http_code}' -X POST \
+            "$API/actions/workflows/snapshot-deploy.yml/dispatches" \
+            -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' -H 'Accept: application/json' \
+            -d "$body")
+          if [ "${http:0:1}" != "2" ]; then
+            echo "::error::snapshot-deploy.yml could not be dispatched (HTTP $http): $(head -c 300 "$RUNNER_TEMP/dispatch.out")"
+            exit 1
+          fi
+          echo "snapshot-deploy.yml dispatched for ${GITHUB_SHA:0:10} (HTTP $http)"
 
       - name: Notify Slack on failure
         if: failure()

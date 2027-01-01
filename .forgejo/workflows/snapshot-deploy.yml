@@ -1,0 +1,135 @@
+name: Snapshot deploy
+
+# The SNAPSHOT deploy of a push to main, apart from its build and tests (ci.yml), so that only the deploy waits in the
+# concurrency group publish-… that the nightly (nightly.yml) and the release (release.yml) hold: a push build no longer
+# waits up to two hours behind a nightly before it can even start its tests (decided on 2027-01-01). Forgejo applies
+# concurrency to a whole workflow, never to one job (Forgejo Actions reference, `concurrency`), hence a workflow of its
+# own, which ci.yml dispatches with the commit it built and tested. A maintainer can dispatch it by hand too, on main,
+# with a commit of main.
+#
+# Never an older commit after a newer one: refs/deployed/main is the last commit whose SNAPSHOTs a run of this
+# workflow or of nightly.yml deployed. A commit that it already holds, or that is older than the one it holds, is
+# skipped with a notice: the newer deploy published its changes too. Otherwise the deploy is incremental, as the push
+# build was: gitflow-incremental-builder over the changes since refs/deployed/main (or the whole reactor when it
+# cannot compare), built again without tests (ci.yml ran them, or pr-validate did on this very commit), then
+# deployed at the end of the reactor (deployAtEnd) to maven.vidocq.dev. A different runner than the build's: the
+# build's target/ is not here, so the projects in scope compile again.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'The commit of main to deploy (40 hexadecimal characters)'
+        required: true
+        type: string
+
+# The group of nightly.yml and release.yml: queued, never cancelled, a newer deploy must not cut one halfway.
+concurrency:
+  group: publish-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: vidocq-runner
+    steps:
+      # This job holds the publishing credentials: every action it runs is pinned to a commit (workspace
+      # CYBER_SECU.md, F-04). Bump the SHAs on purpose, never to a branch.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, the commit Vidocq/ci pins
+        with:
+          fetch-depth: 0   # the incremental builder compares with refs/deployed/main
+
+      - name: Whether this commit is still the newest to publish, and what to build
+        id: scope
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::the input sha must be a full commit id (40 hexadecimal characters)"; exit 1
+          fi
+          git fetch -q --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git cat-file -e "$SHA^{commit}" 2>/dev/null || ! git merge-base --is-ancestor "$SHA" refs/remotes/origin/main; then
+            echo "::error::${SHA:0:10} is not a commit of main"; exit 1
+          fi
+          # Detached at the commit to deploy: gib.disableIfBranchMatches=main is for a developer's local main only.
+          git checkout -q --detach "$SHA"
+          if git fetch -q --no-tags origin +refs/deployed/main:refs/remotes/origin/gib-base 2>/dev/null; then
+            base=$(git rev-parse refs/remotes/origin/gib-base)
+            if [ "$base" = "$SHA" ]; then
+              echo "::notice::${SHA:0:10} is already deployed: nothing to do"
+              echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if git merge-base --is-ancestor "$SHA" "$base"; then
+              echo "::notice::${base:0:10}, newer than ${SHA:0:10}, is already deployed, with the changes of ${SHA:0:10}: skipped"
+              echo "deploy=false" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            if git merge-base --is-ancestor "$base" "$SHA"; then
+              echo "args=-Dgib.disable=false -Dgib.referenceBranch=refs/remotes/origin/gib-base -Dgib.compareToMergeBase=false -Dgib.uncommitted=false -Dgib.untracked=false" >> "$GITHUB_OUTPUT"
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+              echo "Incremental: changes since ${base:0:10}, the last deployed commit"
+              exit 0
+            fi
+          fi
+          echo "args=-Dgib.disable=true" >> "$GITHUB_OUTPUT"
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "Full build: no deployed commit of main to compare with"
+
+      # Public repository, no credentials. The forge may answer 429: a few spaced attempts.
+      - name: Fetch Vidocq/ci action
+        if: steps.scope.outputs.deploy == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ci_sha=0ce155979cd1abb26a8ddfed18961d2e70440e4e
+          for attempt in 1 2 3 4 5; do
+            rm -rf .ci-action
+            if git clone --quiet --branch main https://codefloe.com/Vidocq/ci.git .ci-action; then break; fi
+            if [ "$attempt" = 5 ]; then echo "::error::Vidocq/ci could not be cloned in 5 attempts"; exit 1; fi
+            sleep $((attempt * 15))
+          done
+          git -C .ci-action checkout --quiet --detach "$ci_sha"
+          test "$(git -C .ci-action rev-parse HEAD)" = "$ci_sha"
+
+      - uses: ./.ci-action/setup-maven
+        if: steps.scope.outputs.deploy == 'true'
+
+      # The arguments of the push build (ci.yml), without tests. Only to maven.vidocq.dev: the copy to
+      # central-snapshots is made by the nightly build. No git.dirty and no jlink image of the examples (the nightly
+      # build makes them).
+      - name: Deploy what changed since the last deployed commit
+        id: deploy
+        if: steps.scope.outputs.deploy == 'true'
+        uses: ./.ci-action/deploy-maven
+        with:
+          maven-args: -B -ntp -U -Dmaven.source.skip=true -Dmaven.javadoc.skip=true -Dvidocq.build-info.dirty=^none -Dvidocq.jlink.skip=true -P!dist ${{ steps.scope.outputs.args }}
+          skip-tests: "true"
+          snapshot-also-central: "false"
+          central-username: ${{ secrets.CENTRAL_USERNAME }}
+          central-password: ${{ secrets.CENTRAL_PASSWORD }}
+          snapshot-username: ${{ secrets.REPOSILITE_USERNAME }}
+          snapshot-password: ${{ secrets.REPOSILITE_PASSWORD }}
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: ${{ secrets.GPG_PASSPHRASE }}
+
+      - name: Record the deployed commit
+        if: steps.deploy.outcome == 'success'
+        env:
+          TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
+          SERVER: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          git push -q --force "${SERVER/https:\/\//https://oauth2:${TOKEN}@}/${REPOSITORY}.git" "$SHA:refs/deployed/main"
+          echo "refs/deployed/main -> ${SHA:0:10}"
+
+      # A deploy failure is not a "(push)" status, which main-watch reads: Slack hears it from here.
+      - name: Notify Slack on failure
+        if: failure()
+        uses: ./.ci-action/notify-slack
+        with:
+          webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          status: failure
+          repo: ${{ github.repository }}
+          ref: "${{ github.ref_name }}: SNAPSHOT deploy of ${{ inputs.sha }}"
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_number }}
