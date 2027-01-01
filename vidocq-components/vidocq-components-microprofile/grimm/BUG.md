@@ -77,6 +77,19 @@ Track reproducible bugs with:
 - **Fix**: a `transient` field is skipped, and the property of a member marked `@JsonbTransient` (matched by name, as
   the Bean Validation constraints are) is skipped at the field and the getter, in the whole hierarchy. Not done: keeping
   only the fields that are public or have a public accessor; a private field without accessor is still described.
+### BUG-20270101-263 — The tag of a hidden operation was still listed in the root tags
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-hidden-operation-tags)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `AnnotationScanner.processTags` listed the `@Tag` of the class and of every declared method before the
+  JAX-RS scan, whatever the method. A tag that only an `@Operation(hidden = true)` method carried, or the class tag of a
+  resource whose operations are all hidden, was published with its description, external documentation and extensions.
+- **Minimal repro**: `HiddenOperationTagsTest`.
+- **Cause**: the tags were registered before the hidden check of the operation, and nothing pruned them.
+- **Fix**: a hidden operation's tags are not registered, nor the class tags of a resource class none of whose operations
+  is published; a class that is no resource keeps its tags.
 
 ## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 

@@ -140,7 +140,7 @@ final class JaxRsResourceScanner {
 
     // ---------- HTTP method / path helpers ----------
 
-    private static String findHttpMethod(Method method) {
+    static String findHttpMethod(Method method) {
         for (Annotation a : method.getAnnotations()) {
             HttpMethod meta = a.annotationType().getAnnotation(HttpMethod.class);
             if (meta != null) {

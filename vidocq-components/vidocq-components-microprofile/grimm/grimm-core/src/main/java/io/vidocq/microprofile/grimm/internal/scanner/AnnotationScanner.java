@@ -53,6 +53,7 @@ import org.eclipse.microprofile.openapi.models.PathItem;
 import org.eclipse.microprofile.openapi.models.Paths;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -235,9 +236,31 @@ public final class AnnotationScanner {
         return license;
     }
 
+    /**
+     * Lists the tags of the class and of its methods, except those that only an operation marked hidden gives: the
+     * tags of a hidden operation, and the class tags of a resource whose operations are all hidden. A class that is
+     * no resource keeps all its tags.
+     */
     private void processTags(Class<?> clazz, OpenAPI openAPI) {
-        addTags(openAPI, clazz.getAnnotationsByType(Tag.class));
+        boolean resource = clazz.getAnnotation(jakarta.ws.rs.Path.class) != null && !clazz.isInterface();
+        boolean published = false;
+        boolean hiddenOnly = false;
+        List<Method> tagged = new ArrayList<>();
         for (Method method : clazz.getDeclaredMethods()) {
+            boolean operation = resource && !method.isSynthetic() && JaxRsResourceScanner.findHttpMethod(method) != null;
+            org.eclipse.microprofile.openapi.annotations.Operation operationAnnotation =
+                method.getAnnotation(org.eclipse.microprofile.openapi.annotations.Operation.class);
+            if (operation && operationAnnotation != null && operationAnnotation.hidden()) {
+                hiddenOnly = true;
+            } else {
+                published |= operation;
+                tagged.add(method);
+            }
+        }
+        if (!hiddenOnly || published) {
+            addTags(openAPI, clazz.getAnnotationsByType(Tag.class));
+        }
+        for (Method method : tagged) {
             addTags(openAPI, method.getAnnotationsByType(Tag.class));
         }
     }
