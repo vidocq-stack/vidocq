@@ -60,6 +60,10 @@ final class ProxySource {
     private record MethodSet(List<MethodModel> methods, String problem) {
     }
 
+    /** A collected method and the interface that declares it, to tell an override from a clash. */
+    private record Collected(MethodModel model, TypeElement declaring) {
+    }
+
     private final Types types;
     private final Elements elements;
     private final Set<String> objectMethods = new HashSet<>();
@@ -210,9 +214,10 @@ final class ProxySource {
     /**
      * All the instance methods of the interfaces, inherited ones and default ones
      * included, each with the signature it has in the first interface of the list
-     * that declares it. The methods of a generic interface are erased: the generated
-     * class implements that interface raw. The problem is set when no proxy can be
-     * generated for the list.
+     * that declares it. When a sub-interface overrides a collected method, its own
+     * method wins, whichever of the two the walk saw first. The methods of a generic
+     * interface are erased: the generated class implements that interface raw. The
+     * problem is set when no proxy can be generated for the list.
      */
     private MethodSet methodSet(List<TypeElement> interfaces) {
         MethodCollector collector = new MethodCollector();
@@ -220,13 +225,14 @@ final class ProxySource {
             collector.collect(interfaceType, interfaceType, !interfaceType.getTypeParameters().isEmpty(),
                     new HashSet<>());
         }
-        return new MethodSet(List.copyOf(collector.bySignature.values()), collector.problem);
+        return new MethodSet(collector.bySignature.values().stream().map(Collected::model).toList(),
+                collector.problem);
     }
 
     /** Collects the methods of one proxy, stopping at the first problem. */
     private final class MethodCollector {
 
-        private final Map<String, MethodModel> bySignature = new LinkedHashMap<>();
+        private final Map<String, Collected> bySignature = new LinkedHashMap<>();
         private String problem;
 
         private void collect(TypeElement current, TypeElement listInterface, boolean erase, Set<TypeElement> seen) {
@@ -254,14 +260,24 @@ final class ProxySource {
                     continue;
                 }
                 MethodModel model = model(listInterface, method, executable, erase);
-                MethodModel existing = bySignature.get(signature);
+                Collected existing = bySignature.get(signature);
                 if (existing != null) {
-                    if (!sameSignature(existing, model)) {
-                        problem = "conflicting methods " + signature + " in " + listInterface.getQualifiedName();
+                    if (!sameSignature(existing.model(), model)) {
+                        if (isSubInterface(current, existing.declaring())) {
+                            // The method of a sub-interface overrides the collected one:
+                            // it wins, whichever of the two the walk saw first.
+                            bySignature.put(signature, new Collected(model, current));
+                        } else if (!isSubInterface(existing.declaring(), current)) {
+                            // Unrelated interfaces: no override hides the clash.
+                            problem = "conflicting methods " + signature + " in "
+                                    + listInterface.getQualifiedName();
+                        }
+                        // Otherwise the collected method is the one of a sub-interface:
+                        // the new method is the overridden one, it is ignored.
                     }
                     continue;
                 }
-                bySignature.put(signature, model);
+                bySignature.put(signature, new Collected(model, current));
             }
             if (problem != null) {
                 return;
@@ -271,6 +287,11 @@ final class ProxySource {
                     collect(superType, listInterface, erase, seen);
                 }
             }
+        }
+
+        /** Whether first is second or one of its sub-interfaces. */
+        private boolean isSubInterface(TypeElement first, TypeElement second) {
+            return types.isSubtype(types.erasure(first.asType()), types.erasure(second.asType()));
         }
     }
 

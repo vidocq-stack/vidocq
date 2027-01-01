@@ -21,6 +21,7 @@ package io.vidocq.jakartaee.huygens.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -849,6 +850,211 @@ class ContextualProxyProcessorTest {
             Object greeter = loader.loadClass("demo.Greeter").getDeclaredConstructor().newInstance();
             Object proxy = provider.create(List.of(greeting), greeter, runner);
             assertEquals("Hello, World", greeting.getMethod("greet", String.class).invoke(proxy, "World"));
+        }
+    }
+
+    @Test
+    void covariantReturnInASubInterfaceKeepsTheProxy() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/Base.java", """
+                        package demo;
+                        public interface Base { Object get(); }
+                        """,
+                "demo/Text.java", """
+                        package demo;
+                        public interface Text extends Base { @Override String get(); }
+                        """,
+                "demo/TextImpl.java", """
+                        package demo;
+                        public class TextImpl implements Text {
+                            public String get() { return "text"; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object textOnly(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Text.class);
+                            }
+                            public Object baseAndText(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Base.class, Text.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+        assertTrue(noWarnings(result), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> base = loader.loadClass("demo.Base");
+            Class<?> text = loader.loadClass("demo.Text");
+            Object instance = loader.loadClass("demo.TextImpl").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+
+            // The sub-interface method wins, for the sub-interface alone and for the list of both.
+            Object textProxy = provider.create(List.of(text), instance, runner);
+            assertNotNull(textProxy);
+            assertEquals("text", text.getMethod("get").invoke(textProxy));
+            Object bothProxy = provider.create(List.of(base, text), instance, runner);
+            assertNotNull(bothProxy);
+            assertEquals("text", text.getMethod("get").invoke(bothProxy));
+            assertEquals("text", base.getMethod("get").invoke(bothProxy));
+            assertEquals(List.of("enter", "close", "enter", "close", "enter", "close"), runner.events);
+        }
+    }
+
+    @Test
+    void narrowedThrowsInASubInterfaceKeepsTheProxy() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/Base.java", """
+                        package demo;
+                        public interface Base { Object get() throws java.io.IOException; }
+                        """,
+                "demo/Text.java", """
+                        package demo;
+                        public interface Text extends Base { @Override String get(); }
+                        """,
+                "demo/TextImpl.java", """
+                        package demo;
+                        public class TextImpl implements Text {
+                            public String get() { return "text"; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object textOnly(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Text.class);
+                            }
+                            public Object baseAndText(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, Base.class, Text.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+        assertTrue(noWarnings(result), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> base = loader.loadClass("demo.Base");
+            Class<?> text = loader.loadClass("demo.Text");
+            Object instance = loader.loadClass("demo.TextImpl").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+
+            Object textProxy = provider.create(List.of(text), instance, runner);
+            assertNotNull(textProxy);
+            assertEquals("text", text.getMethod("get").invoke(textProxy));
+            Object bothProxy = provider.create(List.of(base, text), instance, runner);
+            assertNotNull(bothProxy);
+            assertEquals("text", base.getMethod("get").invoke(bothProxy));
+        }
+    }
+
+    @Test
+    void diamondOverrideWinsWhicheverIsSeenFirst() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/B.java", """
+                        package demo;
+                        public interface B { Object get(); }
+                        """,
+                "demo/C.java", """
+                        package demo;
+                        public interface C extends B { @Override String get(); }
+                        """,
+                "demo/A1.java", """
+                        package demo;
+                        public interface A1 extends B, C { }
+                        """,
+                "demo/A2.java", """
+                        package demo;
+                        public interface A2 extends C, B { }
+                        """,
+                "demo/AImpl.java", """
+                        package demo;
+                        public class AImpl implements A1, A2 {
+                            public String get() { return "a"; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object first(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, A1.class);
+                            }
+                            public Object second(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, A2.class);
+                            }
+                        }
+                        """));
+        assertTrue(result.success(), diagnostics(result));
+        assertTrue(noWarnings(result), diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> a1 = loader.loadClass("demo.A1");
+            Class<?> a2 = loader.loadClass("demo.A2");
+            Object instance = loader.loadClass("demo.AImpl").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+
+            // A1 extends B, C sees the super method first; A2 extends C, B sees the override first.
+            Object proxy1 = provider.create(List.of(a1), instance, runner);
+            assertNotNull(proxy1);
+            assertEquals("a", a1.getMethod("get").invoke(proxy1));
+            Object proxy2 = provider.create(List.of(a2), instance, runner);
+            assertNotNull(proxy2);
+            assertEquals("a", a2.getMethod("get").invoke(proxy2));
+        }
+    }
+
+    @Test
+    void unrelatedInterfacesWithDifferentTypesStillConflict() throws Exception {
+        CompileResult result = compile(Map.of(
+                "demo/I1.java", """
+                        package demo;
+                        public interface I1 { Object get(); }
+                        """,
+                "demo/I2.java", """
+                        package demo;
+                        public interface I2 { String get(); }
+                        """,
+                "demo/Both.java", """
+                        package demo;
+                        public class Both implements I1, I2 {
+                            public String get() { return "both"; }
+                        }
+                        """,
+                "demo/CallSites.java", """
+                        package demo;
+                        import jakarta.enterprise.concurrent.ContextService;
+                        public class CallSites {
+                            public Object conflicting(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, I1.class, I2.class);
+                            }
+                            public Object single(ContextService context, Object instance) {
+                                return context.createContextualProxy(instance, I1.class);
+                            }
+                        }
+                        """));
+        // No override hides the clash: the build succeeds with a warning, no proxy for the list.
+        assertTrue(result.success(), diagnostics(result));
+        assertTrue(result.diagnostics().stream().anyMatch(d -> d.getKind() == Diagnostic.Kind.WARNING
+                && d.getMessage(null).contains("conflicting methods") && d.getMessage(null).contains("fallback")),
+                diagnostics(result));
+
+        try (URLClassLoader loader = loader(result)) {
+            ContextualProxyProvider provider = provider(loader, "demo");
+            Class<?> i1 = loader.loadClass("demo.I1");
+            Class<?> i2 = loader.loadClass("demo.I2");
+            Object instance = loader.loadClass("demo.Both").getDeclaredConstructor().newInstance();
+            RecordingRunner runner = new RecordingRunner(Map.of());
+
+            assertNull(provider.create(List.of(i1, i2), instance, runner));
+            Object proxy = provider.create(List.of(i1), instance, runner);
+            assertNotNull(proxy);
+            assertEquals("both", i1.getMethod("get").invoke(proxy));
         }
     }
 }
