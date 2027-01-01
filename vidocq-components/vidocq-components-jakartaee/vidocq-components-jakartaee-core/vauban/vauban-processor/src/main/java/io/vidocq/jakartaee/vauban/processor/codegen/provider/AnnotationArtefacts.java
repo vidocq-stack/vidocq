@@ -418,20 +418,33 @@ public final class AnnotationArtefacts {
 
     // ---- values as Java expressions ----
 
-    /** Whether every default of {@code type} can be written as a Java expression. */
+    /**
+     * Whether every member name and every default of {@code type} can be written in the source: the names as
+     * identifiers and inside string literals, the defaults as Java expressions. The names come from a class file, which
+     * takes any name a Java identifier does not, and a type of a dependency is not the module's own code: one that has
+     * such a name is left out, and the container reads it when it runs.
+     */
     private boolean canRender(ClassInfo type, List<ClassInfo> rendered) {
         return members(type).stream()
-                .allMatch(member -> member.defaultValue() == null
-                        || renderable(member.defaultValue(), rendered));
+                .allMatch(member -> isIdentifier(member.name())
+                        && (member.defaultValue() == null || renderable(member.defaultValue(), rendered)));
+    }
+
+    /** A Java identifier that is no keyword or literal. */
+    private static boolean isIdentifier(String name) {
+        return javax.lang.model.SourceVersion.isIdentifier(name) && !javax.lang.model.SourceVersion.isKeyword(name);
     }
 
     private boolean renderable(AnnotationValue value, List<ClassInfo> rendered) {
         return switch (value) {
             // A nested annotation needs a literal class, so its type has to be rendered here too.
             case AnnotationValue.AnnotationVal(AnnotationInfo nested) -> rendered.stream()
-                    .anyMatch(type -> type.name().equals(nested.name()));
+                    .anyMatch(type -> type.name().equals(nested.name()))
+                    && nested.members().entrySet().stream().allMatch(entry -> isIdentifier(entry.getKey())
+                            && renderable(entry.getValue(), rendered));
             case AnnotationValue.ArrayVal(List<AnnotationValue> values) ->
                     values.stream().allMatch(item -> renderable(item, rendered));
+            case AnnotationValue.EnumVal(_, String constantName) -> isIdentifier(constantName);
             default -> true;
         };
     }

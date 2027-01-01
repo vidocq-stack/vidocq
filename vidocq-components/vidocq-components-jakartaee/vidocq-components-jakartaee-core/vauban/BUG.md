@@ -40,6 +40,22 @@ suspected cause, status. Updated on every investigation.
   `EnhanceDependenciesMojo` escapes each warning. Not done: a duplicate entry name is refused by the JDK with its own
   `ZipException`, now covered by the same guard, and `ServiceLoaderCalls` still fails on a malformed lookup instead of leaving
   the class alone.
+## BUG-20270101-270 — Annotation member and enum constant names of a dependency were written unvalidated into the generated provider
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/vauban-annotation-member-names)
+- **Severity**: low
+- **Module**: vauban-processor
+- **Symptom**: `AnnotationArtefacts` wrote the member names of a qualifier or interceptor binding, and the constant names of
+  its enum defaults, both as identifiers and inside string literals of the `_VaubanComponents` source of every module
+  that uses the type. A class file takes names a Java identifier does not (a quote, a `;`, a space, a keyword), so
+  such a name could break the build of every consumer, or put code in the provider.
+- **Minimal repro**: `AnnotationMemberNamesTest` (13 cases over member names, enum constants and nested defaults).
+  Whether javac hands such a name to a processor was not established; the renderer is tested on the index model it is given.
+- **Cause**: only string values went through `quote()`; no name was checked.
+- **Fix**: a type with a member name, an enum constant default, or a nested annotation member name that is no Java
+  identifier (or is a keyword) is left out of the rendered artefacts, as a type with a default it cannot write already is,
+  so the container reads it when it runs.
 
 ## BUG-20270101-40 — The build's composite loader lists again the resources of a loader its parent reaches
 
