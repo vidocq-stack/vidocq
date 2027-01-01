@@ -172,7 +172,33 @@ public final class JdkHttpExchange implements CassiniHttpExchange {
                 @Override public boolean isOpen() { return open; }
             };
         } catch (IOException _) {
-            return null;
+            // The server cannot send the headers, the client gone most likely: a closed sink, so that a send fails and a
+            // broadcaster drops it. No sink made Cassini hold every event in memory until the application closed it,
+            // which nothing told it to do; the servlet transport answers the same.
+            return CLOSED;
         }
     }
+
+    /** The sink of a response whose headers could not be sent: closed from the start. */
+    private static final CassiniStreamingSink CLOSED = new CassiniStreamingSink() {
+        @Override
+        public CompletionStage<Void> writeChunk(byte[] data) {
+            return CompletableFuture.failedFuture(new IOException("The response cannot be sent"));
+        }
+
+        @Override
+        public CompletionStage<Void> flush() {
+            return CompletableFuture.failedFuture(new IOException("The response cannot be sent"));
+        }
+
+        @Override
+        public CompletionStage<Void> close() {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public boolean isOpen() {
+            return false;
+        }
+    };
 }

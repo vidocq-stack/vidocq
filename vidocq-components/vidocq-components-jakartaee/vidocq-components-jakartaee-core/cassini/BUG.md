@@ -2513,3 +2513,15 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: the header was concatenated as it came.
 - **Fix**: the header is used only when it is `host[:port]` (a registered name or a bracketed IP literal); any other
   one is read as no header, and `127.0.0.1` stands in, as for a request without one.
+## BUG-20270101-171 — JDK transport: a stream whose headers could not be sent kept every event in memory
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-jdk-closed-stream)
+- **Severity**: low (memory held for a client that left)
+- **Symptom**: `JdkHttpExchange.openForStreaming` answered no sink when the server could not send the headers, the
+  client being gone: the caller fell back to buffered mode and kept every event of a Server-Sent Events response until
+  the application closed it, which nothing told it to do.
+- **Minimal repro**: `JdkHttpStreamingTest.aStreamThatCannotStartIsClosed`.
+- **Cause**: the `IOException` of `sendResponseHeaders` returned `null`, which means "fall back to buffered mode".
+- **Fix**: a sink closed from the start, as `cassini-servlet` answers: a send fails at once and a broadcaster drops it.
+  A header the transport refuses still gives no sink.
