@@ -19,12 +19,10 @@
  */
 package io.vidocq.jakartaee.vauban.core.extensions;
 
-import io.vidocq.jakartaee.vauban.core.annotation.AnnotationValues;
 import io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo;
 import jakarta.enterprise.event.TransactionPhase;
 
 import java.io.*;
-import java.lang.annotation.Annotation;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -205,15 +203,12 @@ public final class SyntheticMetadataSerializer {
      * {@code @PersistenceBinding("unit:a")} and {@code @PersistenceBinding("unit:b")} are two qualifiers, and
      * the type name alone matches no injection point (BUG-20261111-01).
      */
-    private static void writeQualifiers(Properties props, String prefix, Set<Annotation> qualifiers) {
+    private static void writeQualifiers(Properties props, String prefix,
+                                        Set<io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo> qualifiers) {
         if (qualifiers.isEmpty()) {
             return;
         }
-        var infos = new ArrayList<AnnotationInfo>();
-        for (var qualifier : qualifiers) {
-            infos.add(AnnotationValues.infoOf(qualifier));
-        }
-        props.setProperty(prefix + QUALIFIERS, SyntheticParamCodec.encodeAnnotations(infos));
+        props.setProperty(prefix + QUALIFIERS, SyntheticParamCodec.encodeAnnotations(qualifiers));
     }
 
     /** The qualifiers of {@code prefix}; the names an earlier version wrote read as qualifiers with no member. */

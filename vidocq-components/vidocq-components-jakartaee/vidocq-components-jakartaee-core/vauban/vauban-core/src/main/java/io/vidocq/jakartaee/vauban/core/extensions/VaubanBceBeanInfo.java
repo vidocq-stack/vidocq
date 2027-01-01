@@ -23,6 +23,7 @@ import io.vidocq.jakartaee.vauban.core.bean.discovery.BeanDiscovery;
 import io.vidocq.jakartaee.vauban.core.bean.model.BeanDescriptor;
 import io.vidocq.jakartaee.vauban.core.bean.model.DisposerDescriptor;
 import io.vidocq.jakartaee.vauban.core.langmodel.IndexLookup;
+import io.vidocq.jakartaee.vauban.core.langmodel.VaubanAnnotationInfo;
 import io.vidocq.jakartaee.vauban.core.langmodel.declarations.VaubanClassInfo;
 import io.vidocq.jakartaee.vauban.core.langmodel.declarations.VaubanFieldInfo;
 import io.vidocq.jakartaee.vauban.core.langmodel.declarations.VaubanMethodInfo;
@@ -87,7 +88,9 @@ public final class VaubanBceBeanInfo implements BeanInfo {
     @Override
     public Collection<AnnotationInfo> qualifiers() {
         return descriptor.qualifiers().stream()
-                .map(q -> (AnnotationInfo) new SimpleAnnotationInfo(q.annotationName().value(), java.util.Map.of()))
+                .map(q -> (AnnotationInfo) new VaubanAnnotationInfo(
+                        new io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo(q.annotationName(), q.members()),
+                        lookup))
                 .toList();
     }
 

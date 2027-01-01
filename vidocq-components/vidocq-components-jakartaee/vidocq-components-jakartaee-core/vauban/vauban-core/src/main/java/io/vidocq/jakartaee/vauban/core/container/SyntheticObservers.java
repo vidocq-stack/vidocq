@@ -45,7 +45,7 @@ final class SyntheticObservers {
 
         static Signature of(VaubanSyntheticObserverBuilder<?> observer) {
             var qualifiers = new HashSet<String>();
-            observer.getQualifiers().forEach(qualifier -> qualifiers.add(SyntheticParamCodec.encode(qualifier)));
+            observer.getQualifiers().forEach(qualifier -> qualifiers.add(SyntheticParamCodec.encodeAnnotation(qualifier)));
             var params = new HashMap<String, String>();
             // As the metadata writes them: a parameter given as a ClassInfo is read back as a Class
             observer.getParams().forEach((name, value) -> params.put(name, SyntheticParamCodec.encode(value)));

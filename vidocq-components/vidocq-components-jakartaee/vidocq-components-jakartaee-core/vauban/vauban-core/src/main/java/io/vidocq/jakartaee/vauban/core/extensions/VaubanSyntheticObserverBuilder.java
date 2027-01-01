@@ -19,6 +19,8 @@
  */
 package io.vidocq.jakartaee.vauban.core.extensions;
 
+import io.vidocq.jakartaee.vauban.core.annotation.AnnotationValues;
+import io.vidocq.jakartaee.vauban.core.langmodel.LangModelAnnotations;
 import io.vidocq.jakartaee.vauban.core.loading.DeploymentClasses;
 import io.vidocq.jakartaee.vauban.indexer.model.DotName;
 import io.vidocq.jakartaee.vauban.indexer.model.TypeInfo;
@@ -43,7 +45,7 @@ public final class VaubanSyntheticObserverBuilder<T> implements SyntheticObserve
 
     private final java.lang.reflect.Type eventType;
     private final TypeInfo eventTypeInfo;
-    private final Set<Annotation> qualifiers = new LinkedHashSet<>();
+    private final Set<io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo> qualifiers = new LinkedHashSet<>();
     private int priority = jakarta.interceptor.Interceptor.Priority.APPLICATION;
     private boolean async;
     private TransactionPhase transactionPhase = TransactionPhase.IN_PROGRESS;
@@ -135,24 +137,23 @@ public final class VaubanSyntheticObserverBuilder<T> implements SyntheticObserve
 
     @Override
     public SyntheticObserverBuilder<T> qualifier(Class<? extends Annotation> qualifierAnnotation) {
-        qualifiers.add(SyntheticQualifiers.marker(qualifierAnnotation));
+        qualifiers.add(new io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo(
+                DotName.of(qualifierAnnotation.getName()), Map.of()));
         return this;
     }
 
     @Override
     public SyntheticObserverBuilder<T> qualifier(AnnotationInfo qualifierAnnotation) {
         // With its member values: a synthetic observer qualified @Channel("alpha") observes that event
-        // and no other (BUG-20260914-15).
-        var instance = SyntheticQualifiers.instanceOf(qualifierAnnotation);
-        if (instance != null) {
-            qualifiers.add(instance);
-        }
+        // and no other (BUG-20260914-15). The index form keeps the data even when the annotation type is on
+        // no class loader the build can see.
+        qualifiers.add(LangModelAnnotations.toIndex(qualifierAnnotation));
         return this;
     }
 
     @Override
     public SyntheticObserverBuilder<T> qualifier(Annotation qualifierAnnotation) {
-        qualifiers.add(qualifierAnnotation);
+        qualifiers.add(AnnotationValues.infoOf(qualifierAnnotation));
         return this;
     }
 
@@ -208,7 +209,7 @@ public final class VaubanSyntheticObserverBuilder<T> implements SyntheticObserve
     public java.lang.reflect.Type getEventType() { return eventType; }
     /** The observed event type in the form of the index, the one the observer resolution matches events against. */
     public TypeInfo getEventTypeInfo() { return eventTypeInfo; }
-    public Set<Annotation> getQualifiers() { return qualifiers; }
+    public Set<io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo> getQualifiers() { return qualifiers; }
     public int getPriority() { return priority; }
     public boolean isAsync() { return async; }
     public TransactionPhase getTransactionPhase() { return transactionPhase; }

@@ -40,7 +40,9 @@ public final class VaubanAnnotationBuilderFactory implements AnnotationBuilderFa
             Class<?> clazz = DeploymentClasses.load(annotationType.name());
             return new VaubanAnnotationBuilder((Class<? extends Annotation>) clazz);
         } catch (ClassNotFoundException e) {
-            throw new IllegalArgumentException("Annotation type not found: " + annotationType.name(), e);
+            // The annotation is compiled by this very build, so no loader visible here defines it:
+            // the builder keeps its name, and build() skips the member check it needs the Class for.
+            return new VaubanAnnotationBuilder(annotationType.name());
         }
     }
 }

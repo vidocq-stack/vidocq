@@ -5,6 +5,40 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20270101-70 — In the processor, a synthetic component loses a qualifier the application declares
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`feat/huygens-core`)
+- **Module**: `vauban-core` (`VaubanSyntheticBeanBuilder`, `VaubanSyntheticObserverBuilder`)
+- **Symptom**: an extension the processor runs qualifies a synthetic bean with `@Mine`, declared by the application
+  being compiled. The qualifier is dropped without a word, and the compilation fails with _Unsatisfied dependency_
+  on the injection point that names `@Mine`.
+- **Repro**: `BceCompileTimeTest#syntheticBeanKeepsAnApplicationQualifier` in `vauban-processor`.
+- **Cause**: `qualifier(AnnotationInfo)` made an `Annotation` instance, and added nothing when the type could not be
+  loaded, as no class of the compilation can.
+- **Fix**: the builders keep the qualifiers as index data; instances are made when the container starts.
+
+## BUG-20270101-71 — `AnnotationBuilder.of(ClassInfo)` refuses an annotation the application declares
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`feat/huygens-core`)
+- **Module**: `vauban-core` (`VaubanAnnotationBuilderFactory`)
+- **Symptom**: in the processor, `Annotation type not found: app.Mine`.
+- **Repro**: `BceCompileTimeTest#annotationBuilderBuildsAnApplicationQualifier` in `vauban-processor`.
+- **Cause**: the factory loaded the annotation class.
+- **Fix**: a type that cannot be loaded is built by its name. Known limit: `build()` then does not check that every
+  member without a default has a value.
+
+## BUG-20270101-72 — `BeanInfo.qualifiers()` gives annotations with no declaration and no member
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`feat/huygens-core`)
+- **Module**: `vauban-core` (`VaubanBceBeanInfo`)
+- **Symptom**: `declaration()` throws `UnsupportedOperationException`, and `member("value")` is `null`.
+- **Repro**: `BceCompileTimeTest#beanQualifierHasItsDeclaration` in `vauban-processor`.
+- **Cause**: the qualifiers were rebuilt from their names alone.
+- **Fix**: they are the index annotations, members included, described like any other.
+
 ## BUG-20261230-75 — A class-level `@Resource` that links to a name a provider answers stops the start
 
 - **Date**: 2026-12-30

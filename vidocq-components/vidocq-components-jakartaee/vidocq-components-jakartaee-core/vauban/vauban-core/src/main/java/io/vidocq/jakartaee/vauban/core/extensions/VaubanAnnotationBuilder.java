@@ -39,11 +39,18 @@ import java.util.Map;
 @SuppressWarnings("java:S3776") // CDI container logic has inherent complexity
 public final class VaubanAnnotationBuilder implements AnnotationBuilder {
 
-    private final Class<? extends Annotation> annotationType;
+    private final String name;
+    private final Class<? extends Annotation> annotationType; // null when the annotation type cannot be loaded
     private final Map<String, AnnotationMember> members = new LinkedHashMap<>();
 
     VaubanAnnotationBuilder(Class<? extends Annotation> annotationType) {
+        this.name = annotationType.getName();
         this.annotationType = annotationType;
+    }
+
+    VaubanAnnotationBuilder(String name) {
+        this.name = name;
+        this.annotationType = null;
     }
 
     @Override
@@ -296,18 +303,22 @@ public final class VaubanAnnotationBuilder implements AnnotationBuilder {
     public AnnotationInfo build() {
         Map<String, AnnotationMember> allMembers = new LinkedHashMap<>(members);
 
-        for (Method method : annotationType.getDeclaredMethods()) {
-            if (!allMembers.containsKey(method.getName())) {
-                Object defaultValue = method.getDefaultValue();
-                if (defaultValue == null) {
-                    throw new IllegalStateException(
-                            "No value defined for annotation member '" + method.getName()
-                                    + "' of @" + annotationType.getName() + " and no default value exists");
+        if (annotationType != null) {
+            for (Method method : annotationType.getDeclaredMethods()) {
+                if (!allMembers.containsKey(method.getName())) {
+                    Object defaultValue = method.getDefaultValue();
+                    if (defaultValue == null) {
+                        throw new IllegalStateException(
+                                "No value defined for annotation member '" + method.getName()
+                                        + "' of @" + annotationType.getName() + " and no default value exists");
+                    }
                 }
             }
+            return new BuiltAnnotationInfo(annotationType, allMembers);
         }
-
-        return new BuiltAnnotationInfo(annotationType, allMembers);
+        // No Class to check the members against: the name and the values the extension set are all
+        // the built annotation carries.
+        return new BuiltAnnotationInfo(name, allMembers);
     }
 
     @SuppressWarnings("java:S112") // CDI spec: container exceptions propagate as RuntimeException

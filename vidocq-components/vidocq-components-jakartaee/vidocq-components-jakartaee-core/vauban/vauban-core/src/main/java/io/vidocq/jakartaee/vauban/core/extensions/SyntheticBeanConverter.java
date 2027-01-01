@@ -23,14 +23,12 @@ import io.vidocq.jakartaee.vauban.core.bean.model.BeanDescriptor;
 import io.vidocq.jakartaee.vauban.core.bean.model.BeanId;
 import io.vidocq.jakartaee.vauban.core.bean.model.QualifierInstance;
 import io.vidocq.jakartaee.vauban.core.bean.model.ScopeInfo;
-import io.vidocq.jakartaee.vauban.indexer.model.AnnotationValue;
 import io.vidocq.jakartaee.vauban.indexer.model.DotName;
 import io.vidocq.jakartaee.vauban.indexer.model.TypeInfo;
 
 import java.lang.annotation.Annotation;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -100,14 +98,14 @@ final class SyntheticBeanConverter {
         var qualifiers = new LinkedHashSet<QualifierInstance>();
         boolean hasExplicitQualifier = false;
         for (var q : synBean.getQualifiers()) {
-            var qName = DotName.of(q.annotationType().getName());
+            var qName = q.name();
             if (!qName.equals(QualifierInstance.DEFAULT_NAME) && !qName.equals(QualifierInstance.ANY_NAME)) {
                 hasExplicitQualifier = true;
             }
             // Preserve qualifier members so the resolver can match @Tagged("scalar")
             // against an injection point whose qualifier has the same value (and
             // reject one with a different value). Cf. VAU-BCE-001.
-            qualifiers.add(new QualifierInstance(qName, extractAnnotationMembers(q)));
+            qualifiers.add(QualifierInstance.from(q));
         }
         if (!hasExplicitQualifier) {
             qualifiers.add(QualifierInstance.DEFAULT);
@@ -142,15 +140,6 @@ final class SyntheticBeanConverter {
         }
         var scope = BceProcessor.scopeOf(scopeAnn);
         return scope != null ? scope : ScopeInfo.DEPENDENT;
-    }
-
-    /**
-     * The member values of a qualifier the extension built, so the resolver can compare them (cf.
-     * VAU-BCE-001). An instance the container built carries them; any other is read member by member,
-     * every kind kept (BUG-20260914-15).
-     */
-    private static Map<String, AnnotationValue> extractAnnotationMembers(Annotation annotation) {
-        return io.vidocq.jakartaee.vauban.core.annotation.AnnotationValues.infoOf(annotation).members();
     }
 
 }

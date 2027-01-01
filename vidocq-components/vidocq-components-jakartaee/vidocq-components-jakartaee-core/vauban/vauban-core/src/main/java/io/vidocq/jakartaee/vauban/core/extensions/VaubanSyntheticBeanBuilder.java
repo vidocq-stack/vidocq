@@ -19,6 +19,9 @@
  */
 package io.vidocq.jakartaee.vauban.core.extensions;
 
+import io.vidocq.jakartaee.vauban.core.annotation.AnnotationValues;
+import io.vidocq.jakartaee.vauban.core.langmodel.LangModelAnnotations;
+import io.vidocq.jakartaee.vauban.indexer.model.DotName;
 import jakarta.enterprise.inject.build.compatible.spi.InvokerInfo;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanBuilder;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
@@ -38,7 +41,7 @@ public final class VaubanSyntheticBeanBuilder<T> implements SyntheticBeanBuilder
     private final Class<T> beanClass;
     private final Set<java.lang.reflect.Type> types = new LinkedHashSet<>();
     private final Set<io.vidocq.jakartaee.vauban.indexer.model.TypeInfo> indexTypes = new LinkedHashSet<>();
-    private final Set<Annotation> qualifiers = new LinkedHashSet<>();
+    private final Set<io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo> qualifiers = new LinkedHashSet<>();
     private Class<? extends Annotation> scopeAnnotation;
     private String name;
     private boolean alternative;
@@ -91,24 +94,23 @@ public final class VaubanSyntheticBeanBuilder<T> implements SyntheticBeanBuilder
 
     @Override
     public SyntheticBeanBuilder<T> qualifier(Class<? extends Annotation> qualifierAnnotation) {
-        qualifiers.add(SyntheticQualifiers.marker(qualifierAnnotation));
+        qualifiers.add(new io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo(
+                DotName.of(qualifierAnnotation.getName()), Map.of()));
         return this;
     }
 
     @Override
     public SyntheticBeanBuilder<T> qualifier(AnnotationInfo qualifierAnnotation) {
         // With its member values: a synthetic bean qualified @Channel("alpha") answers that lookup and
-        // no other (BUG-20260914-15).
-        var instance = SyntheticQualifiers.instanceOf(qualifierAnnotation);
-        if (instance != null) {
-            qualifiers.add(instance);
-        }
+        // no other (BUG-20260914-15). The index form keeps the data even when the annotation type is on
+        // no class loader the build can see.
+        qualifiers.add(LangModelAnnotations.toIndex(qualifierAnnotation));
         return this;
     }
 
     @Override
     public SyntheticBeanBuilder<T> qualifier(Annotation qualifierAnnotation) {
-        qualifiers.add(qualifierAnnotation);
+        qualifiers.add(AnnotationValues.infoOf(qualifierAnnotation));
         return this;
     }
 
@@ -200,7 +202,7 @@ public final class VaubanSyntheticBeanBuilder<T> implements SyntheticBeanBuilder
         indexTypes.add(type);
         return this;
     }
-    public Set<Annotation> getQualifiers() { return qualifiers; }
+    public Set<io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo> getQualifiers() { return qualifiers; }
     public Class<? extends Annotation> getScopeAnnotation() { return scopeAnnotation; }
     public String getName() { return name; }
     public boolean isAlternative() { return alternative; }

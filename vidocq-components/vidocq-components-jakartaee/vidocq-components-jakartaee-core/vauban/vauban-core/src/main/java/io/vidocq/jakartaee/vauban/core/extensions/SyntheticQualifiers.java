@@ -19,19 +19,14 @@
  */
 package io.vidocq.jakartaee.vauban.core.extensions;
 
-import io.vidocq.jakartaee.vauban.core.annotation.AnnotationInstances;
-import io.vidocq.jakartaee.vauban.core.langmodel.LangModelAnnotations;
 import io.vidocq.jakartaee.vauban.indexer.model.AnnotationInfo;
 import io.vidocq.jakartaee.vauban.indexer.model.DotName;
 
-import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.Map;
 
 /**
- * The qualifier instances the synthetic component builders hold. An extension names a qualifier type,
- * or writes one with {@code AnnotationBuilder}; both end up as instances that honour the
- * {@code Annotation} contract and carry their member values through to resolution.
+ * The qualifier data the synthetic component builders hold, in index form.
  */
 final class SyntheticQualifiers {
 
@@ -41,22 +36,5 @@ final class SyntheticQualifiers {
     /** The qualifiers of these names, in index form, with no member. */
     static List<AnnotationInfo> memberless(List<String> names) {
         return names.stream().map(name -> new AnnotationInfo(DotName.of(name), Map.of())).toList();
-    }
-
-    /** An instance of {@code type} with every member at its default. */
-    static Annotation marker(Class<? extends Annotation> type) {
-        return AnnotationInstances.create(type, new AnnotationInfo(DotName.of(type.getName()), Map.of()),
-                type.getClassLoader());
-    }
-
-    /**
-     * An instance of the annotation an extension wrote, member values included, or {@code null} when
-     * its type is on no class loader the container can see.
-     */
-    static Annotation instanceOf(jakarta.enterprise.lang.model.AnnotationInfo qualifier) {
-        var index = LangModelAnnotations.toIndex(qualifier);
-        return AnnotationInstances.typeNamed(index.name().value(), Thread.currentThread().getContextClassLoader())
-                .map(type -> AnnotationInstances.create(type, index, type.getClassLoader()))
-                .orElse(null);
     }
 }

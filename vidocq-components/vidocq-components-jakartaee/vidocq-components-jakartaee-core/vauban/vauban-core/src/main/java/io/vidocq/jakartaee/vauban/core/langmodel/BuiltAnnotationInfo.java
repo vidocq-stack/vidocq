@@ -28,10 +28,21 @@ import java.util.Map;
 
 public final class BuiltAnnotationInfo implements AnnotationInfo {
 
-    private final Class<? extends Annotation> annotationType;
+    private final String name;
+    private final Class<? extends Annotation> annotationType; // null when the annotation type cannot be loaded
     private final Map<String, AnnotationMember> memberMap;
 
     public BuiltAnnotationInfo(Class<? extends Annotation> annotationType, Map<String, AnnotationMember> memberMap) {
+        this(annotationType.getName(), annotationType, memberMap);
+    }
+
+    public BuiltAnnotationInfo(String name, Map<String, AnnotationMember> memberMap) {
+        this(name, null, memberMap);
+    }
+
+    private BuiltAnnotationInfo(String name, Class<? extends Annotation> annotationType,
+                                Map<String, AnnotationMember> memberMap) {
+        this.name = name;
         this.annotationType = annotationType;
         this.memberMap = Map.copyOf(memberMap);
     }
@@ -44,7 +55,7 @@ public final class BuiltAnnotationInfo implements AnnotationInfo {
 
     @Override
     public String name() {
-        return annotationType.getName();
+        return name;
     }
 
     @Override
@@ -68,6 +79,6 @@ public final class BuiltAnnotationInfo implements AnnotationInfo {
 
     @Override
     public String toString() {
-        return "@" + annotationType.getName();
+        return "@" + name;
     }
 }

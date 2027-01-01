@@ -159,6 +159,147 @@ class BceCompileTimeTest {
 
     private static final String SHAPE = "shape";
 
+    /** Qualifies a synthetic bean with the qualifier the application declares, read from one of its beans. */
+    public static class ApplicationQualifierBce implements BuildCompatibleExtension {
+        static final List<jakarta.enterprise.lang.model.AnnotationInfo> FOUND = new java.util.ArrayList<>();
+
+        @Registration(types = Object.class)
+        public void registration(BeanInfo bean) {
+            if (bean.declaringClass().name().equals("app.Marked")) {
+                bean.qualifiers().stream().filter(q -> q.name().equals("app.Mine")).forEach(FOUND::add);
+            }
+        }
+
+        @Synthesis
+        public void synthesis(SyntheticComponents components) {
+            components.addBean(String.class).type(String.class).qualifier(FOUND.getFirst())
+                    .createWith(TestStringCreator.class).withParam("value", "mine");
+        }
+    }
+
+    @Test
+    @DisplayName("a synthetic bean keeps a qualifier the application declares, which the processor cannot load")
+    void syntheticBeanKeepsAnApplicationQualifier() throws Exception {
+        ApplicationQualifierBce.FOUND.clear();
+        var result = compileWithBce(List.of(ApplicationQualifierBce.class), """
+                package app;
+                import jakarta.inject.Qualifier;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Qualifier @Retention(RetentionPolicy.RUNTIME)
+                public @interface Mine {}
+                """, """
+                package app;
+                @jakarta.enterprise.context.Dependent @Mine
+                public class Marked {}
+                """, """
+                package app;
+                @jakarta.enterprise.context.Dependent
+                public class Client {
+                    @jakarta.inject.Inject @Mine public String value;
+                }
+                """);
+        assertTrue(result.success(), "Compilation should succeed. Messages: " + result.messages());
+
+        try (var loader = new java.net.URLClassLoader(
+                new java.net.URL[] {result.outputDir().toUri().toURL()}, getClass().getClassLoader());
+             var container = bootReadingTheFixtures(loader)) {
+            var clientClass = loader.loadClass("app.Client");
+            assertEquals("mine", clientClass.getField("value").get(container.select(clientClass)));
+        }
+    }
+
+    public static class QualifierDeclarationBce implements BuildCompatibleExtension {
+        static final List<String> SEEN = new java.util.ArrayList<>();
+
+        @Registration(types = Object.class)
+        public void registration(BeanInfo bean) {
+            if (bean.declaringClass().name().equals("app.Marked")) {
+                bean.qualifiers().stream().filter(q -> q.name().equals("app.Mine"))
+                        .forEach(q -> SEEN.add(q.declaration().name() + " " + q.member("value").asString()));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a qualifier of BeanInfo gives its declaration and its members")
+    void beanQualifierHasItsDeclaration() throws IOException {
+        QualifierDeclarationBce.SEEN.clear();
+        var result = compileWithBce(List.of(QualifierDeclarationBce.class), """
+                package app;
+                import jakarta.inject.Qualifier;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Qualifier @Retention(RetentionPolicy.RUNTIME)
+                public @interface Mine { String value(); }
+                """, """
+                package app;
+                @jakarta.enterprise.context.Dependent @Mine("alpha")
+                public class Marked {}
+                """);
+        assertTrue(result.success(), "Compilation should succeed. Messages: " + result.messages());
+        assertEquals(List.of("app.Mine alpha"), QualifierDeclarationBce.SEEN);
+    }
+
+    /** Builds the application qualifier from its ClassInfo, as an extension reading a definition annotation does. */
+    public static class BuiltApplicationQualifierBce implements BuildCompatibleExtension {
+        static final List<jakarta.enterprise.lang.model.declarations.ClassInfo> TYPES = new java.util.ArrayList<>();
+
+        @Enhancement(types = Object.class, withAnnotations = jakarta.inject.Named.class)
+        public void collect(jakarta.enterprise.lang.model.declarations.ClassInfo clazz) {
+            var named = clazz.annotation(jakarta.inject.Named.class);
+            assert named != null;
+            clazz.annotations().stream().filter(a -> a.name().equals("app.Uses"))
+                    .forEach(a -> TYPES.add(a.member("value").asType().asClass().declaration()));
+        }
+
+        @Synthesis
+        public void synthesis(SyntheticComponents components) {
+            components.addBean(String.class).type(String.class)
+                    .qualifier(AnnotationBuilder.of(TYPES.getFirst()).member("value", "alpha").build())
+                    .createWith(TestStringCreator.class).withParam("value", "built");
+        }
+    }
+
+    @Test
+    @DisplayName("AnnotationBuilder builds a qualifier the application declares, from its ClassInfo")
+    void annotationBuilderBuildsAnApplicationQualifier() throws Exception {
+        BuiltApplicationQualifierBce.TYPES.clear();
+        var result = compileWithBce(List.of(BuiltApplicationQualifierBce.class), """
+                package app;
+                import jakarta.inject.Qualifier;
+                import java.lang.annotation.Retention;
+                import java.lang.annotation.RetentionPolicy;
+                @Qualifier @Retention(RetentionPolicy.RUNTIME)
+                public @interface Mine {
+                    String value();
+                    int rank() default 7;
+                }
+                """, """
+                package app;
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                public @interface Uses { Class<?> value(); }
+                """, """
+                package app;
+                @jakarta.inject.Named @Uses(Mine.class) @jakarta.enterprise.context.Dependent
+                public class Marked {}
+                """, """
+                package app;
+                @jakarta.enterprise.context.Dependent
+                public class Client {
+                    @jakarta.inject.Inject @Mine("alpha") public String value;
+                }
+                """);
+        assertTrue(result.success(), "Compilation should succeed. Messages: " + result.messages());
+
+        try (var loader = new java.net.URLClassLoader(
+                new java.net.URL[] {result.outputDir().toUri().toURL()}, getClass().getClassLoader());
+             var container = bootReadingTheFixtures(loader)) {
+            var clientClass = loader.loadClass("app.Client");
+            assertEquals("built", clientClass.getField("value").get(container.select(clientClass)));
+        }
+    }
+
     // ---- Helper: compile with the processor and an injected BCE ----
 
     private CompilationResult compileWithBce(List<Class<?>> bceClasses, String... sources) throws IOException {

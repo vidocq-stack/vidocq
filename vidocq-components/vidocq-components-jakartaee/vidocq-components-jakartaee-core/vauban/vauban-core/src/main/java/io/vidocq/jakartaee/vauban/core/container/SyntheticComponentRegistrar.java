@@ -231,7 +231,7 @@ final class SyntheticComponentRegistrar {
         // event and no other (BUG-20260914-15).
         var qualifiers = new java.util.ArrayList<QualifierInstance>();
         for (var q : synObs.getQualifiers()) {
-            qualifiers.add(QualifierInstance.from(io.vidocq.jakartaee.vauban.core.annotation.AnnotationValues.infoOf(q)));
+            qualifiers.add(QualifierInstance.from(q));
         }
 
         var observerClass = synObs.getObserverClass();
@@ -305,7 +305,7 @@ final class SyntheticComponentRegistrar {
         }
         var qualifiers = new java.util.TreeSet<String>();
         for (var qualifier : synBean.getQualifiers()) {
-            qualifiers.add(qualifier.toString());
+            qualifiers.add(io.vidocq.jakartaee.vauban.core.extensions.SyntheticParamCodec.encodeAnnotation(qualifier));
         }
         var params = new java.util.TreeMap<String, String>();
         // deepToString: an array param would otherwise print its identity, and two identical
