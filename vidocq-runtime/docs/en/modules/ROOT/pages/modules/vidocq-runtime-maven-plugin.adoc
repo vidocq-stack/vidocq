@@ -1941,9 +1941,10 @@ the goal by its coordinates (`mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:
 === What it generates
 
 For an application `mcp-time-server` whose pom sets `vidocq.mainClass`, with
-`<vidocq.idea.jre>temurin-25</vidocq.idea.jre>` in the top-level pom, the Maven kind writes three files
-(Vidocq/vidocq#143). Without `vidocq.mainClass`, they would be named after the artifactId:
-`mcp-time-server (dev)`, and so on.
+`<vidocq.idea.jre>temurin-25</vidocq.idea.jre>` in the top-level pom, the Maven kind writes four files
+(Vidocq/vidocq#143): three named after the main class, as for a project `vidocq create --main` wrote, and the shared
+JUnit template (<<idea-junit-template,The JUnit template>>). Without `vidocq.mainClass`, the three would be named after
+the artifactId: `mcp-time-server (dev)`, and so on.
 
 [cols="2,3"]
 |===
@@ -1959,6 +1960,10 @@ For an application `mcp-time-server` whose pom sets `vidocq.mainClass`, with
 
 | `.run/McpTimeServerApp (debug).run.xml`
 | A Remote JVM Debug configuration that attaches to `vidocq:dev`'s own debug agent.
+
+| `.run/Template JUnit.run.xml`
+| The template of every JUnit run of the project: it starts the tests with the Vidocq test agent
+  (`-Dvidocq.idea.junitTemplate=false` leaves it out).
 |===
 
 The first file (shortened here; it also carries the options IntelliJ leaves at their default, in the order it

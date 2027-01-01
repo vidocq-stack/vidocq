@@ -96,15 +96,27 @@ This generates a ready-to-build Maven project:
 [source]
 ----
 hello-world/
-├── pom.xml                                  # no parent: imports vidocq-runtime-bom, loads the plugin as a build extension, depends on core, sets vidocq.mainModule
+├── pom.xml                                  # no parent: imports vidocq-runtime-bom, loads the plugin as a build extension, depends on core and config-ravel, sets vidocq.mainModule
 ├── mvnw, mvnw.cmd, .mvn/wrapper/            # the Maven wrapper of the Vidocq repositories
 ├── .gitignore, README.md
 └── src/main/
     ├── java/
-    │   ├── module-info.java                 # module com.example.hello.world { }
+    │   ├── module-info.java                 # requires io.vidocq.jakartaee.vauban.api and the Ravel module (below)
     │   └── com/example/hello/world/         # your application package
     └── resources/
         └── vidocq.properties                 # vidocq.http.port=8080
+----
+
+Every application declares an implementation of MicroProfile Config, the runtime's configuration engine:
+`create` adds `config-ravel` (Ravel) to the pom, and its Java module to `module-info.java`, with the module of
+the CDI API the application's beans are written with:
+
+[source,java]
+----
+module com.example.hello.world {
+    requires io.vidocq.jakartaee.vauban.api;
+    requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
+}
 ----
 
 There is no application main class: the runtime's own main boots the application
@@ -566,7 +578,19 @@ vidocq test --once     # CI: every test once, the exit status is the verdict
 === `vidocq idea`
 
 Runs `mvn vidocq:idea`: one IntelliJ run configuration per application for `vidocq:dev`, `vidocq:run` and a remote
-debug, in `.run/`, never `.idea/`. Experimental, as the goal is.
+debug, and the shared JUnit template that starts the tests with the Vidocq test agent, in `.run/`, never `.idea/`.
+Experimental, as the goal is. For a project `vidocq create --main` wrote, the files are named after the main class:
+
+[source]
+----
+.run/
+├── HelloWorldApp (dev).run.xml
+├── HelloWorldApp (run).run.xml
+├── HelloWorldApp (debug).run.xml
+└── Template JUnit.run.xml
+----
+
+Without a main class, the first three are named after the artifactId: `hello-world (dev).run.xml`, and so on.
 
 [source,bash]
 ----

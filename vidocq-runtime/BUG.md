@@ -122,6 +122,90 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   configuration, and notes the one it leaves out; the repackaged H2 jar, under both coordinates, counts as the driver
   of another database. An application without a configured database, or configured for PostgreSQL, is wired as before.
 
+## BUG-20270101-55 — `vidocq extension list` leaves out config-ravel and jwt-cervantes
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/cli-rc1-smoke`)
+- **Project**: `vidocq-runtime-tooling` (`ExtensionJars`), `vidocq-runtime-cli` (`ProjectExtensions.detect`,
+  `ExtensionCache`), `vidocq-runtime-maven-plugin` (`ProjectExtensionArtifacts`)
+- **Symptom**: on the 1.0.0-RC1 candidate (324fa13ce3), `vidocq create --name x && cd x && vidocq extension list`
+  prints "(none — add one…)" although `create` added `config-ravel`; `vidocq doctor` counts 3 extensions in a project
+  that declares 4; `mvn vidocq:list-extensions` and `vidocq:doctor` the same.
+- **Repro**: `ExtensionJarsTest.aJarWithTheDescriptorIsAnExtensionEvenWithoutTheSpi`,
+  `ProjectExtensionsTest.anExtensionThatProvidesNoSpiButShipsItsDescriptorIsDetected`,
+  `ProjectExtensionsTest.anEntryWithoutTheCurrentFormatIsNoEntry`.
+- **Cause**: an extension was a jar whose Java module provides `io.vidocq.runtime.spi.VidocqExtension`. Seven catalog
+  extensions provide none (`config-ravel`, `jwt-cervantes`, `fault-tolerance-heisenberg`, `rest-client-cyrano`,
+  `migration-vdsmlt`, `datasource-webxml`, `jdbc-telemetry`): they work through other services or CDI alone. Each
+  ships `META-INF/vidocq/extension.properties`, which the catalog is built from.
+- **Fix**: `ExtensionJars.isExtension`: the descriptor, or the SPI for an extension outside the catalog. The CLI and the
+  plugin ask it. The CLI's cache of the project's extensions gets a `format=2` line: an entry an earlier CLI wrote,
+  without the extensions above, is resolved again.
+
+## BUG-20270101-56 — `vidocq pom upgrade` and `vidocq update` never see the release that follows a release candidate
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/cli-rc1-smoke`)
+- **Project**: `vidocq-runtime-cli` (`UpdatePlan.compare`, `VersionOrder`)
+- **Symptom**: `vidocq pom upgrade --check` on a pom at `1.0.0-RC1` says it "already is on Vidocq 1.0.0-RC1" with
+  `<release>1.0.0</release>` in the metadata of Maven Central; `vidocq update` on an RC1 CLI is stuck the same way.
+- **Repro**: `UpdatePlanTest.versionsAreOrderedAsMavenOrdersThem`,
+  `UpdatePlanTest.aReleaseCandidateMovesToTheReleaseOrTheNextCandidate`,
+  `PomUpgradeTargetTest.aReleaseCandidatePomMovesToTheReleaseOrTheNextCandidate`.
+- **Cause**: `UpdatePlan.numbers` dropped everything after the first `-`: `1.0.0-RC1`, `1.0.0-RC2` and `1.0.0` compared
+  equal, and a version is offered only when it compares higher.
+- **Fix**: `VersionOrder` orders versions as Maven does: the numbers, then the qualifier, a pre-release before its
+  release (`1.0.0-RC1 < 1.0.0-RC2 < 1.0.0`), a SNAPSHOT before what it builds, the numbers of a qualifier as numbers
+  (`RC2 < RC10`). `PomUpgradeTarget` and `planRelease` use it through `UpdatePlan.compare`.
+
+## BUG-20270101-57 — Ctrl+C in `vidocq dev` ends with `IllegalStateException: Already uninstalled` and a class loader dump
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/cli-rc1-smoke`)
+- **Project**: `vidocq-runtime-maven-plugin` (`ShutdownHooks`, `VidocqDevMojo`, `VidocqRunMojo`, `VidocqTestMojo`)
+- **Symptom**: after `Dev mode interrupted — shutting down.` and `BUILD SUCCESS`, about 60 lines: the
+  `constituent[…]` lines of the Maven launcher and
+  `java.lang.IllegalStateException: Already uninstalled at org.jline.jansi.AnsiConsole.systemUninstall` ←
+  `MessageUtils.systemUninstall` ← `MavenCli.main`. Same with `./mvnw process-classes vidocq:dev`.
+- **Repro**: `vidocq create --name demo -x rest-cassini`, `vidocq dev`, SIGINT to the process group (the scratch
+  script `tuto-ctrlc.sh` of the smoke test); `ShutdownHooksTest`.
+- **Cause**: Maven 3.10 registers a shutdown hook that uninstalls its console (`MessageUtils.registerShutdownHook`).
+  On Ctrl+C the JVM runs it with the goal's hook, which interrupts the Maven thread; the goal returned, Maven went on
+  as if the build had ended, printed BUILD SUCCESS and uninstalled its console a second time in `MavenCli.main`.
+- **Fix**: when its hook cannot be removed, the JVM being shut down, the goal (`vidocq:dev`, `vidocq:run`,
+  `vidocq:test`) waits for the JVM to end instead of returning (`ShutdownHooks.removeOrAwaitExit`). The JVM ends once
+  the hooks did, with the exit code of the signal.
+
+## BUG-20270101-58 — `vidocq doctor` fails a project that builds, without `requires` of the Ravel module
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/cli-rc1-smoke`)
+- **Project**: `vidocq-runtime-tooling` (`ProjectDoctor.checkModuleDirectives`)
+- **Symptom**: remove `requires io.vidocq.runtime.extensions.microprofile.ravel` from the `module-info.java` of a
+  created project: `vidocq doctor` says ✘ "vidocq:check-module-info fails the build on it", but `./mvnw verify` passes,
+  tests included, and `check-module-info` logs "satisfies all 0 extension requirement(s)".
+- **Repro**: `ProjectDoctorTest.aProjectThatDoesNotRequireRavelIsNotFailed`,
+  `ProjectDoctorTest.aMissingRequiresOfTheExtensionModuleWarnsAndIsAddedWithItsMarker`.
+- **Cause**: doctor asked for the `requires` of each extension's own Java module; the build does not. javac needs it
+  only when the application uses the extension's API, and says so ("package … is not visible"); every launch
+  resolves the whole module path (`--add-modules ALL-MODULE-PATH`, every staged module in a jlink image), so the
+  application starts without it. The build was right.
+- **Fix**: a missing `requires` of an extension's own module is a warning, fixable, that says when it is needed; the
+  directives the build checks (`module-info.requires` of the catalog, `opens`, the beans' API, the packages reached by
+  reflection) still fail.
+
+## BUG-20270101-59 — `vidocq extension add rest` says "not in the Vidocq catalog"
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/cli-rc1-smoke`)
+- **Project**: `vidocq-runtime-tooling` (`KnownExtensions.resolve`, `ProjectSpec`)
+- **Symptom**: `vidocq extension add rest` (or `openapi`) says `not in the Vidocq catalog. Did you mean: rest-cassini,
+  rest-client-cyrano?` and writes nothing: the id is in the catalog several times over, as the start of two ids.
+- **Repro**: `ExtensionIdsTest.aFunctionSeveralExtensionsStartWithNamesThemAll`.
+- **Cause**: `resolve` gave every id `canonicalId` could not resolve the message of an unknown id.
+- **Fix**: an id several catalog ids start with is refused as ambiguous, naming them; `vidocq create -x` says
+  `extension '<id>': …` instead of `unknown extension '<id>': …`.
+
 ## BUG-20261230-86 — A persistence unit that names a JNDI data source is told to create a pool of that name
 
 - **Date**: 2026-12-30

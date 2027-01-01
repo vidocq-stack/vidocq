@@ -28,6 +28,10 @@ It sets the version, moves the groupIds of 0.5.0 to those of 1.0.0, and the repa
 (xref:migration.adoc#h2-repackaged-renamed[The repackaged H2 artifacts lose the word `module`]). It says to run
 `vidocq doctor --fix` for the rest.
 
+`--to` writes the version it is given and does not check that it is published: the build that follows finds out.
+With no option, `pom upgrade` offers the latest release of Maven Central, so it offers 1.0.0-RC1 only once 1.0.0-RC1
+is on Maven Central.
+
 == 3. Let the doctor fix what it can
 
 [source,shell]
@@ -59,8 +63,9 @@ vidocq extension add migration-vdsmlt
 ----
 
 A Liquibase changelog becomes versioned SQL scripts in `db/migration`
-(xref:schema-migration.adoc#liquibase-removed[Removed: the Liquibase extension]). The scripts and
-`opens db.migration;` stay.
+(xref:schema-migration.adoc#liquibase-removed[Removed: the Liquibase extension]). The scripts stay.
+`extension remove migration-flyway` takes `opens db.migration;` out of `module-info.java` with the extension's other
+lines, and `extension add migration-vdsmlt` writes it back.
 
 == 5. Clean `module-info.java`
 
