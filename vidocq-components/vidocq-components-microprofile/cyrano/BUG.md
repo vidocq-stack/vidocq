@@ -105,6 +105,33 @@ configuration page said so, without saying what the trust fell back to.
 configuration), so that the trust the application chose is never replaced by another. The verifier still works with
 `trustStore` and `keyStore`. Wrapping the application's context so that its engines call the verifier, as Cassini's
 client does, would keep both; it is left to the maintainer (it needs an `SSLEngine` wrapper of about 150 lines).
+## BUG-20270101-217 — A header a post-matching filter removes is still propagated to the clients the resource calls
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-inbound-headers-post-matching)
+### Symptom
+
+With `org.eclipse.microprofile.rest.client.propagateHeaders` naming a header, or a `ClientHeadersFactory` that copies
+from its incoming headers, a header that a request filter bound after the match (not `@PreMatching`) removed or replaced
+was still propagated, with its original value, to the outbound calls of the resource method.
+
+### Minimal repro
+
+`InboundHeadersPostMatchingTest`, red before the fix (the filter does not exist); the unit test stands for the
+two request contexts of Cassini (`Invoker.postMatchingContext` builds a second one, with its own copy of the headers).
+
+### Cause
+
+`CyranoInboundHeadersFilter` is `@PreMatching` and keeps the map of the pre-matching context; the filters that run
+after the match change a copy. The comment of `InboundHeaders` and BUG-20261205-57 claimed the opposite, and the
+only test mutated the very map it had handed out, without a second context.
+
+### Fix
+
+`CyranoInboundHeadersPostMatchingFilter`, a standard `@Provider` at the lowest priority, keeps the headers again once
+the other filters bound after the match have run, so that the clients called by the resource see what the resource
+sees. The snapshot before the match stays for the clients that the filters before the match call (authentication).
+No Cassini-level test is added: it needs the runtime integration tests.
 
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 

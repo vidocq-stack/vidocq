@@ -44,7 +44,11 @@ final class InboundHeaders {
     /** One instance: the request context holds one {@link Holder} per {@code Contextual}. */
     private static final Contextual<Holder> OF_REQUEST = new OfRequest();
 
-    /** The map of the request itself, not a copy: a filter that removes or adds a header is taken into account. */
+    /**
+     * The map of the request context that last kept it, not a copy: a filter of that context that removes or adds a
+     * header is taken into account. Jakarta REST implementations may give the filters bound after the match a context of
+     * their own ({@link CyranoInboundHeadersPostMatchingFilter} keeps theirs).
+     */
     private static final class Holder {
         private final AtomicReference<MultivaluedMap<String, String>> headers =
                 new AtomicReference<>(new MultivaluedHashMap<>());
