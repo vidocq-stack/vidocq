@@ -19,6 +19,7 @@
  */
 package io.vidocq.jakartaee.champollion.codegen.maven;
 
+import io.vidocq.jakartaee.champollion.codegen.apt.JsonbStaticProcessor;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -173,11 +174,13 @@ public class GenerateMojo extends AbstractMojo {
 
             var task = compiler.getTask(
                     null, fm, null,
-                    List.of("--release", "25",
-                            "-processor", "io.vidocq.jakartaee.champollion.codegen.apt.JsonbStaticProcessor",
-                            "-proc:only"),
+                    List.of("--release", "25", "-proc:only"),
                     null,
                     fm.getJavaFileObjectsFromPaths(sources));
+            // The processor the plugin ships, from the plugin's own class loader: named to javac, it would be found on
+            // the project's classpath first, and a dependency jar that holds a class of that name would run in the
+            // build. The classpath above is read for the types the triggers refer to, and nothing else.
+            task.setProcessors(List.of(new JsonbStaticProcessor()));
             boolean ok = task.call();
             if (!ok) {
                 throw new MojoExecutionException("Champollion codegen-apt failed for: " + sources);

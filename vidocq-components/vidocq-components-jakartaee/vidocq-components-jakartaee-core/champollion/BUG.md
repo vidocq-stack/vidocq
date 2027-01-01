@@ -107,6 +107,22 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `get`, `equals`, `hashCode`) is built the first time something asks for it. What is written back, and its size, are
   unchanged. No count or byte bound is added: a bound that refuses a message would change what a gateway that
   forwards unknown fields accepts; the cost per field is now a small multiple of its bytes.
+## BUG-20270101-208 — champollion-codegen:generate has javac load the annotation processor by name from the project's compile classpath
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-codegen-processor-path)
+- **Severity**: low (build integrity: code of a dependency jar runs in the Maven JVM)
+- **Module**: `champollion-codegen-maven-plugin` (`GenerateMojo`).
+- **Symptom**: a jar of the project's compile classpath that holds a class named
+  `io.vidocq.jakartaee.champollion.codegen.apt.JsonbStaticProcessor`, before the genuine one, is the processor the goal
+  runs, in the Maven JVM, at `generate-sources`.
+- **Minimal repro**: `GenerateMojoProcessorSourceTest`: the goal runs in a child JVM with the plugin in a class
+  loader of its own (as Maven loads a plugin) and a look-alike processor first on the project's classpath; red before
+  the fix (the look-alike was loaded).
+- **Cause**: the goal gave javac `-processor <name>` and the project's classpath as `CLASS_PATH`, and no processor
+  path: javac resolves the name in a loader built over the class path.
+- **Fix**: the goal gives javac the processor it ships, an instance made from the plugin's own class loader
+  (`task.setProcessors`); the project's classpath stays `CLASS_PATH`, for the types the triggers refer to.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 
