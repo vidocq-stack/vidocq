@@ -267,7 +267,7 @@ FROM "flyway_schema_history"
 WHERE "success" AND "type" = 'SQL' AND "version" IS NOT NULL;
 ----
 
-The quotes match the lower-case names Flyway gives its table, on H2 as on PostgreSQL. The empty checksums are filled in at the next start. Then replace the extension, in this order: on 0.5.x, `vidocq extension remove migration-flyway`, then `vidocq extension add migration-vdsmlt`; on 1.0.0, where the first id is no longer in the catalog, remove the Flyway dependency from the `pom.xml` and the `requires` of its module from `module-info.java` by hand. The scripts stay where they are, and the command opens their folder again. Flyway's repeatable scripts (`R__`), Java migrations and undo scripts have no equivalent: move what they do into versioned SQL scripts first.
+The quotes match the lower-case names Flyway gives its table, on H2 as on PostgreSQL. The empty checksums are filled in at the next start. Then replace the extension, in this order: `vidocq extension remove migration-flyway`, then `vidocq extension add migration-vdsmlt`. On 1.0.0 the id is no longer in the catalog, and `remove` still takes it [.tag-new]#NEW#: the dependency, the `module-info.java` lines marked `// vidocq:migration-flyway` and the `requires` of its module go; `vidocq doctor` names the extension until then (xref:modules/vidocq-runtime-cli.adoc#doctor-removed-extensions[Removed extensions]). The scripts stay where they are, and the second command opens their folder again. Flyway's repeatable scripts (`R__`), Java migrations and undo scripts have no equivalent: move what they do into versioned SQL scripts first.
 
 [#schema-migration-report]
 == In the startup report

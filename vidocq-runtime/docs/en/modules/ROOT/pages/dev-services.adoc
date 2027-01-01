@@ -44,7 +44,9 @@ get a database, Keycloak or a collector without a step of your own.
 | The provider among `vidocq-runtime-maven-plugin`'s `<dependencies>`; the provider and
   `vidocq-runtime-devservices-junit` in `test` scope; the PostgreSQL driver `org.postgresql:postgresql` in
   `runtime` scope, unless the project declares a JDBC driver already, being then on another database
-  (nothing is written then)
+  (nothing is written then). [.tag-new]#NEW# `vidocq doctor`, `vidocq doctor --fix` and `vidocq:checkpom` do not
+  ask for them either when `vidocq.pool.url` is a `jdbc:` URL of another database, such as `jdbc:h2:mem:app`, in
+  every file and profile the dev service reads, as it then does not start (<<postgres-only-for-postgres>>)
 
 | `jwt-cervantes`
 | `vidocq-runtime-devservice-keycloak`

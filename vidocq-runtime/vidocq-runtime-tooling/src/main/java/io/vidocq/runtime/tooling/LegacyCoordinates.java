@@ -35,7 +35,8 @@ import java.util.stream.Stream;
  * packages move from {@code io.vidocq.<brick>} to {@code io.vidocq.<family>.<brick>}, the family of its
  * specification ({@code jakartaee}, {@code microprofile}, {@code transport}), and the extensions of
  * {@code io.vidocq.runtime.extensions.jakartaee.core} and {@code .web} share {@code io.vidocq.runtime.extensions.jakartaee}.
- * The rest of {@code io.vidocq.runtime} and the configuration keys keep their names.
+ * The repackaged H2 jar loses the word {@code module} from its coordinates (Vidocq/vidocq#764). The rest of
+ * {@code io.vidocq.runtime} and the configuration keys keep their names.
  *
  * <p>The one place of that mapping in the tools: the doctor finds the old names with it, its fix and
  * {@code vidocq pom upgrade} rewrite them. It is the mapping of the script that renamed the repository, in its
@@ -63,13 +64,26 @@ final class LegacyCoordinates {
             + "vidocq\\2runtime\\2extensions\\2jakartaee\\2(core|web)(?![\\w-])");
     private static final String MERGED = "io.vidocq.runtime.extensions.jakartaee";
 
+    /**
+     * The coordinates of 0.5 that lost the word {@code module} (Vidocq/vidocq#764): the repackaged H2 jar, its group
+     * and its aggregator. The jar and its Java module, {@code com.h2database}, did not change.
+     */
+    private static final Map<String, String> ARTIFACTS = pairs(
+            "io.vidocq.runtime.extensions.module.repackaged", "io.vidocq.runtime.extensions.repackaged",
+            "vidocq-runtime-h2-module-repackaged", "vidocq-runtime-h2-repackaged",
+            "vidocq-runtime-extensions-module-repackaged", "vidocq-runtime-extensions-repackaged");
+    private static final Pattern ARTIFACT = Pattern.compile("(?<![\\w.-])("
+            + ARTIFACTS.keySet().stream().map(Pattern::quote).collect(Collectors.joining("|")) + ")(?![\\w-])");
+
     private LegacyCoordinates() {}
 
     /** {@code text} with every name of 0.5 moved to its place after 0.5; unchanged when it holds none. */
     static String rewrite(String text) {
         String merged = EXTENSIONS.matcher(text).replaceAll(m -> Matcher.quoteReplacement(m.group(1)
                 + String.join(m.group(2), "io", "vidocq", "runtime", "extensions", "jakartaee")));
-        return NAME.matcher(merged).replaceAll(m -> Matcher.quoteReplacement(moved(m)));
+        String artifacts = ARTIFACT.matcher(merged)
+                .replaceAll(m -> Matcher.quoteReplacement(ARTIFACTS.get(m.group(1))));
+        return NAME.matcher(artifacts).replaceAll(m -> Matcher.quoteReplacement(moved(m)));
     }
 
     /**
@@ -81,6 +95,10 @@ final class LegacyCoordinates {
         Matcher extensions = EXTENSIONS.matcher(text);
         while (extensions.find()) {
             renames.putIfAbsent(MERGED + "." + extensions.group(3), MERGED);
+        }
+        Matcher artifacts = ARTIFACT.matcher(text);
+        while (artifacts.find()) {
+            renames.putIfAbsent(artifacts.group(1), ARTIFACTS.get(artifacts.group(1)));
         }
         Matcher names = NAME.matcher(text);
         while (names.find()) {
@@ -131,6 +149,15 @@ final class LegacyCoordinates {
             end--;
         }
         return segment.substring(0, end);
+    }
+
+    /** The pairs of {@code oldAndNew}, an old name then its new one, in order. */
+    private static Map<String, String> pairs(String... oldAndNew) {
+        Map<String, String> renames = new LinkedHashMap<>();
+        for (int i = 0; i < oldAndNew.length; i += 2) {
+            renames.put(oldAndNew[i], oldAndNew[i + 1]);
+        }
+        return Collections.unmodifiableMap(renames);
     }
 
     private static Map<String, String> families(Map<String, String> bricksByFamily) {

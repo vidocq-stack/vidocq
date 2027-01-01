@@ -258,6 +258,97 @@ class ProjectDoctorTest {
         assertEquals(Diagnostic.Status.OK, check(project).get("Dev services").status());
     }
 
+    /** The pool's project without its dev service, its provider, its test host nor its driver, and {@code url}. */
+    private static Path poolWithoutDevService(Path dir, String url) throws IOException {
+        Path project = create(dir, Set.of("pool-mansart"), false);
+        Path pom = project.resolve("pom.xml");
+        String unwired = DevServiceWiring.unwire(Files.readString(pom), "pool-mansart", List.of(),
+                new RecordingReporter()).pom();
+        ExtensionCoordinate driver = new ExtensionCoordinate("org.postgresql", "postgresql");
+        Files.writeString(pom, PomEditor.remove(unwired, driver).pom());
+        Path config = project.resolve("src/main/resources/vidocq.properties");
+        Files.writeString(config, Files.readString(config) + "vidocq.pool.url=" + url + "\n");
+        return project;
+    }
+
+    /**
+     * BUG-20270101-13: the PostgreSQL dev service does not start on a configured H2 URL ("not started:
+     * vidocq.pool.url is jdbc:h2"), so the doctor neither asks for it nor writes it, nor its driver.
+     */
+    @Test
+    void aPoolOnAnotherDatabasesUrlNeedsNoDevService(@TempDir Path dir) throws IOException {
+        for (String url : List.of("jdbc:h2:mem:demo;DB_CLOSE_DELAY=-1", "JDBC:MARIADB://db:3306/demo")) {
+            Path project = poolWithoutDevService(dir.resolve(url.substring(5, 7)), url);
+
+            Diagnostic devServices = check(project).get("Dev services");
+            assertEquals(Diagnostic.Status.OK, devServices.status(), url + ": " + devServices);
+            assertEquals("none needed for pool-mansart, whose configured URL names another database",
+                    devServices.detail());
+
+            ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
+            String pom = Files.readString(project.resolve("pom.xml"));
+            assertFalse(pom.contains("vidocq-runtime-devservice-postgres") || pom.contains("<groupId>org.postgresql")
+                    || pom.contains(DevServiceWiring.JUNIT_HOST.artifactId()), url + ":\n" + pom);
+        }
+    }
+
+    /** The other dev services of the project are still counted, and the pool's is named apart. */
+    @Test
+    void aPoolOnAnotherDatabasesUrlIsNamedBesideTheOtherDevServices(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("pool-mansart", "jwt-cervantes"), false);
+        Path config = project.resolve("src/main/resources/vidocq.properties");
+        Files.writeString(config, Files.readString(config) + "vidocq.pool.url=jdbc:h2:mem:demo\n");
+
+        assertEquals("1 wired for vidocq dev, vidocq test and mvn test; none needed for pool-mansart, whose configured"
+                + " URL names another database", check(project).get("Dev services").detail());
+    }
+
+    /** A PostgreSQL URL, its wrapper drivers' or one the dev host cannot read still wants the dev service. */
+    @Test
+    void aPoolOnAPostgresOrAnUnreadableUrlStillWantsItsDevService(@TempDir Path dir) throws IOException {
+        List<String> urls = List.of("jdbc:postgresql://db:5432/demo", "jdbc:otel:postgresql://db/demo",
+                "${DATABASE_URL}", "jdbc:");
+        for (int i = 0; i < urls.size(); i++) {
+            Path project = poolWithoutDevService(dir.resolve("p" + i), urls.get(i));
+            assertEquals(Diagnostic.Status.WARN, check(project).get("Dev services").status(), urls.get(i));
+        }
+    }
+
+    /**
+     * The dev service reads {@code application.properties} and the {@code conf/vidocq.properties} of the working
+     * directory too, and a profile may set its own URL: a PostgreSQL URL in any of them keeps it wanted.
+     */
+    @Test
+    void aPostgresUrlInAnotherFileOrProfileKeepsTheDevServiceWanted(@TempDir Path dir) throws IOException {
+        Map<String, String> elsewhere = Map.of(
+                "src/main/resources/application.properties", "vidocq.pool.url=jdbc:postgresql://db/demo\n",
+                "conf/vidocq.properties", "vidocq.pool.url=jdbc:postgresql://db/demo\n",
+                "src/main/resources/vidocq.properties", "%dev.vidocq.pool.url=jdbc:postgresql://db/demo\n");
+        int i = 0;
+        for (Map.Entry<String, String> file : elsewhere.entrySet()) {
+            Path project = poolWithoutDevService(dir.resolve("p" + i++), "jdbc:h2:mem:demo");
+            Path path = project.resolve(file.getKey());
+            Files.createDirectories(path.getParent());
+            String before = Files.exists(path) ? Files.readString(path) : "";
+            Files.writeString(path, before + file.getValue());
+
+            assertEquals(Diagnostic.Status.WARN, check(project).get("Dev services").status(), file.getKey());
+        }
+    }
+
+    /** A named datasource the dev service serves keeps it wanted, even with the default pool on H2. */
+    @Test
+    void aNamedPostgresDatasourceKeepsTheDevServiceWanted(@TempDir Path dir) throws IOException {
+        Path project = poolWithoutDevService(dir, "jdbc:h2:mem:demo");
+        Path config = project.resolve("src/main/resources/vidocq.properties");
+        Files.writeString(config, Files.readString(config) + "vidocq.dev.postgres.datasources=audit\n");
+
+        assertEquals(Diagnostic.Status.WARN, check(project).get("Dev services").status());
+
+        Files.writeString(config, Files.readString(config) + "vidocq.pool.audit.url=jdbc:h2:mem:audit\n");
+        assertEquals(Diagnostic.Status.OK, check(project).get("Dev services").status());
+    }
+
     @Test
     void outsideAVidocqProjectThereIsNothingToCheck(@TempDir Path dir) throws IOException {
         assertNull(ProjectDoctor.read(dir, port -> true));

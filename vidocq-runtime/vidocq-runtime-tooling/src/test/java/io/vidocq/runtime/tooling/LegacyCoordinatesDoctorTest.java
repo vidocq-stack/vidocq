@@ -118,6 +118,26 @@ class LegacyCoordinatesDoctorTest {
         assertFalse(check(project).containsKey(ProjectDoctor.COORDINATES_CHECK));
     }
 
+    /** BUG-20270101-14: the fix said "2 change(s)" for 11 lines in 2 files; it says what it counts. */
+    @Test
+    void theFixCountsTheLinesAndTheFilesItChanged(@TempDir Path dir) throws IOException {
+        Path project = zeroFiveProject(dir);
+        long lines = 0;
+        for (Path file : List.of(project.resolve("pom.xml"), project.resolve(ApplicationDoctor.MODULE_INFO),
+                project.resolve(SOURCE), project.resolve(SERVICE))) {
+            lines += Files.readString(file).lines()
+                    .filter(l -> l.contains(EXTENSIONS + ".core") || l.contains("io.vidocq.cassini")).count();
+        }
+        RecordingReporter reporter = new RecordingReporter();
+
+        ProjectDoctor.fix(project, "0.6.0", reporter);
+
+        String expected = "success: Moved the names of Vidocq 0.5 (" + lines + " line(s) in 3 file(s): pom.xml,"
+                + " src/main/java/com/acme/demo/Hello.java, src/main/java/module-info.java; 1 file(s) renamed:"
+                + " " + SERVICE + " (Vidocq/vidocq#1477))";
+        assertTrue(reporter.lines.contains(expected), expected + "\nin\n" + reporter.lines);
+    }
+
     @Test
     void aProjectOnTheNewNamesHasNoCoordinatesCheck(@TempDir Path dir) throws IOException {
         ProjectScaffolder.scaffold(new ProjectSpec("demo", "com.acme", "com.acme.demo", Set.of("rest-cassini"), null,

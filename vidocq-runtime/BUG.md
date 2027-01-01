@@ -5,6 +5,101 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20270101-10 — `vidocq doctor` finds no blocking issue in a 0.5 application that declares an artifact 1.0.0 no longer publishes
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/doctor-removed-artifacts`)
+- **Module**: `vidocq-runtime-tooling` (`LegacyCoordinates`, `RemovedExtensions`, `ProjectDoctor.check`)
+- **Symptom**: an application moved from 0.5.0 to 1.0.0-SNAPSHOT that still declares
+  `vidocq-runtime-flyway-migration-extension` (removed), `vidocq-runtime-liquibase-migration-extension` (removed) or
+  `io.vidocq.runtime.extensions.module.repackaged:vidocq-runtime-h2-module-repackaged` (renamed
+  `io.vidocq.runtime.extensions.repackaged:vidocq-runtime-h2-repackaged`, Vidocq/vidocq#764) gets one warning,
+  `Extensions  could not resolve the project's dependencies — Maven exited with code 1`, and the run ends
+  `✔ No blocking issues found`. The build then stops on the missing version. Found by upgrading the vidocq-tutorial
+  at its last 0.5.0 commit (4cc586b) and an application the 0.5.0 CLI created.
+- **Repro**: `RemovedArtifactsDoctorTest` (`theH2ArtifactOfZeroFiveFailsTheDoctorWithItsNewName`,
+  `theFixMovesTheH2Artifact`, `theFlywayExtensionFailsTheDoctorWithItsReplacement`,
+  `theLiquibaseExtensionFailsTheDoctorWithItsReplacement`, `theFixLeavesTheFlywayExtensionAndTheMigrations`),
+  `LegacyCoordinatesTest.theRepackagedH2ArtifactLosesTheWordModule`.
+- **Cause**: `LegacyCoordinates` maps the brick families and the merged Jakarta EE extensions only; the artifacts
+  removed or renamed on the 1.0.0 line are in no table of the tools, and the catalog, which lists what can be added,
+  dropped the two migration extensions.
+- **Fix**: the H2 coordinates join `LegacyCoordinates` (the Coordinates check names them, `vidocq doctor --fix` and
+  `vidocq pom upgrade` move them); a new check, `Removed extensions`, fails on Flyway and Liquibase, naming
+  `migration-vdsmlt` and the steps. Not fixable on purpose: VDSMLT keeps its own history, so a database Flyway
+  migrated would get every script again at the first start unless its history is copied first, and an application
+  may keep Flyway through an extension of its own. The scripts are never touched.
+
+## BUG-20270101-11 — `vidocq extension remove migration-flyway` refuses the id, and a removal by coordinate leaves its directives
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/doctor-removed-artifacts`)
+- **Module**: `vidocq-runtime-tooling` (`ExtensionEditor`)
+- **Symptom**: on 1.0.0, `vidocq extension remove migration-flyway` answers `✘ Invalid extension id 'migration-flyway':
+  not in the Vidocq catalog`; `vidocq extension remove
+  io.vidocq.runtime.extensions.essentials:vidocq-runtime-flyway-migration-extension` removes the dependency and leaves
+  `requires io.vidocq.runtime.extensions.essentials.migration.flyway; // vidocq:migration-flyway` and
+  `opens db.migration; // vidocq:migration-flyway` in `module-info.java`, so javac stops on `module not found`.
+- **Repro**: `ExtensionEditorTest.aRemovedExtensionIsRemovedByItsIdWithItsDirectives`,
+  `aRemovedExtensionRemovedByItsCoordinateTakesItsDirectives`, `aRemovedExtensionIsRemovedByItsFormerIdAndNeverAdded`,
+  `aRemovedExtensionIsNotAddedByItsCoordinate`.
+- **Cause**: a removal resolved its id through the catalog, which no longer lists the extension, and found its marker
+  and Java module there only.
+- **Fix**: a removal knows the removed extensions (`RemovedExtensions`): by id, former id or coordinate it takes the
+  dependency, the lines marked with the id and the `requires` of its module away, and says what replaces it. Adding
+  one is refused, by its id as before and now by its coordinate too, which the editor used to write into the pom.
+
+## BUG-20270101-12 — `vidocq doctor` says the module directives are fine with a `requires` of a module no artifact provides
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/doctor-removed-artifacts`)
+- **Module**: `vidocq-runtime-tooling` (`ProjectDoctor.checkModuleDirectives`, `ProjectDoctor.fix`)
+- **Symptom**: with the Flyway dependency removed and `requires io.vidocq.runtime.extensions.essentials.migration.flyway`
+  left, the doctor reports `20 ok` and `Module directives  module-info.java declares what the extensions need`, then
+  javac stops on `module not found`.
+- **Repro**: `RemovedArtifactsDoctorTest.aRequiresOfARemovedVidocqModuleFailsTheModuleDirectives`,
+  `theFixTakesAwayTheRequiresOfARemovedVidocqModule`, `theFixTakesAwayARequiresWithAModifier`.
+- **Cause**: the check looks for what the declared extensions lack, never for what `module-info.java` names that no
+  Vidocq artifact provides any more. The modules of 0.5 that were renamed are the Coordinates check's.
+- **Fix**: the Module directives check fails on a `requires` of the Java module of a removed extension, and
+  `vidocq doctor --fix` takes that line away, only that one: an `opens db.migration` may serve an extension of the
+  application's own. `ModuleInfoEditor` now also removes a `requires static` or `requires transitive` of a module
+  it removes, which it left behind before.
+
+## BUG-20270101-13 — `vidocq doctor --fix` wires the PostgreSQL dev service and its driver for a pool configured on H2
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/doctor-removed-artifacts`)
+- **Module**: `vidocq-runtime-tooling` (`DevServiceWiring.served`, `ProjectDoctor`), `vidocq-runtime-maven-plugin`
+  (`VidocqCheckPomMojo.findDevServiceGaps`)
+- **Symptom**: an application whose `vidocq.properties` sets `vidocq.pool.url=jdbc:h2:mem:…` gets the `Dev services`
+  warning, and `--fix` adds `vidocq-runtime-devservice-postgres`, `vidocq-runtime-devservices-junit` and
+  `org.postgresql:postgresql`, though the dev service itself logs `not started: vidocq.pool.url is jdbc:h2, not
+  PostgreSQL`. `vidocq:checkpom` warns the same way.
+- **Repro**: `ProjectDoctorTest.aPoolOnAnotherDatabasesUrlNeedsNoDevService`,
+  `aPoolOnAPostgresOrAnUnreadableUrlStillWantsItsDevService`, `aNamedPostgresDatasourceKeepsTheDevServiceWanted`,
+  `aPostgresUrlInAnotherFileOrProfileKeepsTheDevServiceWanted`,
+  `VidocqCheckPomMojoTest.aPoolOnAnotherDatabasesUrlHasNoDevServiceGap`.
+- **Cause**: the wiring skips the pool's dev service for a declared JDBC driver of another database only; the H2 jar
+  an application declares is the repackaged one, and the configured URL was not read.
+- **Fix**: the dev service of the pool is not wanted when `vidocq.pool.url`, and the URL of each datasource
+  `vidocq.dev.postgres.datasources` names, is a readable `jdbc:` URL of another database, the rule the dev service
+  applies, in every file it reads (`vidocq.properties` and `application.properties` of `src/main/resources`,
+  `conf/vidocq.properties`) and under every profile (`%dev.vidocq.pool.url`); a URL it cannot read (`${…}`), or a
+  PostgreSQL one in any of them, keeps it. A system property or an environment variable can still name PostgreSQL
+  at start, where the dev service then lacks its provider: the doctor cannot see them.
+
+## BUG-20270101-14 — `vidocq doctor --fix` says "2 change(s)" for 11 changed lines
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (`fix/doctor-removed-artifacts`)
+- **Module**: `vidocq-runtime-tooling` (`CoordinatesMigration.fix`)
+- **Symptom**: moving the names of 0.5 in the tutorial changed 11 lines in `pom.xml` and `module-info.java`; the line
+  said `2 change(s) in the pom, the sources and the service files`.
+- **Repro**: `LegacyCoordinatesDoctorTest.theFixCountsTheLinesAndTheFilesItChanged`.
+- **Cause**: the count was of files rewritten plus files renamed, under the word "change".
+- **Fix**: the line counts the lines and names the files it rewrote, and the service files it renamed.
+
 ## BUG-20261230-86 — A persistence unit that names a JNDI data source is told to create a pool of that name
 
 - **Date**: 2026-12-30

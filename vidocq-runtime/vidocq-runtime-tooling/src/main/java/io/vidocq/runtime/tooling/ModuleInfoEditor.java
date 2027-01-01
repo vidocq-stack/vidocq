@@ -37,6 +37,10 @@ import java.util.regex.Pattern;
 public final class ModuleInfoEditor {
 
     private static final Pattern SPACES = Pattern.compile("\\s+");
+
+    /** The {@code static} and {@code transitive} of a normalized {@code requires}, which name the same module. */
+
+    private static final Pattern REQUIRES_MODIFIERS = Pattern.compile("^requires (?:(?:static|transitive) )+");
     private static final String OPENS = "opens ";
     private static final String MARKER_PREFIX = "// vidocq:";
     /** Splits a source into its lines, each with its line feed. */
@@ -220,16 +224,21 @@ public final class ModuleInfoEditor {
         return removed.changed() ? new Result(emit(removed.source(), split.reflection()), true) : new Result(source, false);
     }
 
+    /** Removes a {@code requires} of {@code module} however it was written, and nothing else. */
+    public static Result removeRequires(String source, String module) {
+        return remove(source, null, module);
+    }
+
     private static Result removeFrom(String source, String id, String module) {
-        String marker = marker(id);
+        String marker = id == null ? null : marker(id);
         String requiresModule = module == null ? null : normalize("requires " + module);
         StringBuilder out = new StringBuilder();
         boolean changed = false;
         for (String line : source.split(LINE_ENDS, -1)) {
             String code = line.contains("//") ? line.substring(0, line.indexOf("//")) : line;
-            boolean marked = line.stripTrailing().endsWith(marker);
-            boolean ofModule = requiresModule != null
-                    && normalize(code.replace(";", "")).equals(requiresModule);
+            boolean marked = marker != null && line.stripTrailing().endsWith(marker);
+            boolean ofModule = requiresModule != null && REQUIRES_MODIFIERS.matcher(normalize(code.replace(";", "")))
+                    .replaceFirst("requires ").equals(requiresModule);
             if (marked || ofModule) {
                 changed = true;
             } else {

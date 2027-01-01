@@ -25,6 +25,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -100,11 +101,17 @@ public final class ExtensionEditor {
         Wiring wiring = new Wiring(runtimeVersion, wiredByPlugin, poms.compilerPluginVersion());
         boolean droppedInheritedPaths = !wiredByPlugin && PomEditor.dropsInheritedProcessorPaths(pom);
         boolean pomChanged = false;
-        ids = withCompanions(pom, canonical(ids, reporter), add, reporter);
+        ids = withCompanions(pom, canonical(ids, add, reporter), add, reporter);
         for (String id : ids) {
+            Optional<RemovedExtensions.Removed> removed = RemovedExtensions.named(id);
+            if (add && removed.isPresent()) {
+                reporter.error(id + " was removed in 1.0.0, no artifact provides it: " + removed.get().replacement()
+                        + " replaces it (vidocq extension add " + removed.get().replacement() + ")");
+                return Outcome.FAILED;
+            }
             ExtensionCoordinate coordinate;
             try {
-                coordinate = KnownExtensions.resolve(id);
+                coordinate = add ? KnownExtensions.resolve(id) : removable(id, reporter);
             } catch (IllegalArgumentException e) {
                 reporter.error("Invalid extension id '" + id + "': " + e.getMessage());
                 return Outcome.FAILED;
@@ -142,14 +149,41 @@ public final class ExtensionEditor {
      * The catalog ids {@code ids} name (Vidocq/vidocq#809): an id up to 0.4.0, {@code knock-health}, is now
      * {@code health-knock}, and {@code health} names it too, as no other id starts with it. Each change is noted.
      */
-    private static List<String> canonical(List<String> ids, Reporter reporter) {
+    private static List<String> canonical(List<String> ids, boolean add, Reporter reporter) {
         for (String id : ids) {
             String canonical = KnownExtensions.canonicalId(id);
             if (!canonical.equalsIgnoreCase(id.trim())) {
                 reporter.note(id.trim() + " is " + canonical);
             }
         }
-        return KnownExtensions.canonicalIds(ids);
+        List<String> named = KnownExtensions.canonicalIds(ids);
+        if (add) {
+            return named;
+        }
+        // A removed extension goes by its id of 0.5, which marks its lines in module-info.java (BUG-20270101-11).
+        return named.stream()
+                .map(id -> RemovedExtensions.named(id).map(RemovedExtensions.Removed::id).orElse(id))
+                .distinct().toList();
+    }
+
+    /**
+     * The coordinate to remove for {@code id}: that of a catalog extension, of a {@code groupId:artifactId}, or of an
+     * extension the catalog no longer lists, as 1.0.0 removed it (BUG-20270101-11), which the output says.
+     */
+    private static ExtensionCoordinate removable(String id, Reporter reporter) {
+        Optional<RemovedExtensions.Removed> removed = RemovedExtensions.named(id);
+        if (removed.isEmpty()) {
+            return KnownExtensions.resolve(id);
+        }
+        reporter.note(id + " was removed in 1.0.0: " + removed.get().replacement() + " replaces it (vidocq extension"
+                + " add " + removed.get().replacement() + ")");
+        return removed.get().coordinate();
+    }
+
+    /** The former ids of {@code id}, a catalog extension or a removed one. */
+    private static List<String> formerIds(String id) {
+        return RemovedExtensions.named(id).map(RemovedExtensions.Removed::formerIds)
+                .orElseGet(() -> KnownExtensions.formerIds(id));
     }
 
     /** The project's artifactId, which names it in the settings an extension writes; else its directory's name. */
@@ -309,8 +343,10 @@ public final class ExtensionEditor {
      * ids (#809), nor a {@code requires} of its module.
      */
     private static String removeDirectives(String source, String id) {
-        String updated = ModuleInfoEditor.remove(source, id, KnownExtensions.moduleName(id).orElse(null)).source();
-        for (String former : KnownExtensions.formerIds(id)) {
+        String module = KnownExtensions.moduleName(id)
+                .or(() -> RemovedExtensions.named(id).map(RemovedExtensions.Removed::module)).orElse(null);
+        String updated = ModuleInfoEditor.remove(source, id, module).source();
+        for (String former : formerIds(id)) {
             updated = ModuleInfoEditor.remove(updated, former, null).source();
         }
         return updated;
@@ -374,7 +410,9 @@ public final class ExtensionEditor {
      * output says so.
      */
     private static void releaseResourcePackages(Path projectDir, String id, Reporter reporter) {
-        for (String resourcePackage : KnownExtensions.resourcePackagesToOpen(id)) {
+        List<String> packages = RemovedExtensions.named(id).map(RemovedExtensions.Removed::resourcePackages)
+                .orElseGet(() -> KnownExtensions.resourcePackagesToOpen(id));
+        for (String resourcePackage : packages) {
             String relative = RESOURCES + resourcePackage.replace('.', '/');
             try {
                 releaseResourcePackage(projectDir, id, resourcePackage, relative, reporter);
@@ -408,7 +446,7 @@ public final class ExtensionEditor {
             return false;
         }
         String text = Files.readString(readme).replace("\r\n", "\n");
-        return Stream.concat(Stream.of(id), KnownExtensions.formerIds(id).stream())
+        return Stream.concat(Stream.of(id), formerIds(id).stream())
                 .anyMatch(name -> text.equals(readme(resourcePackage, name, true))
                         || text.equals(readme(resourcePackage, name, false)));
     }

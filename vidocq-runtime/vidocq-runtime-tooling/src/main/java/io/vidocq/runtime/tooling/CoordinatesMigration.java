@@ -73,8 +73,9 @@ final class CoordinatesMigration {
         String names = renames.entrySet().stream().map(e -> e.getKey() + " → " + e.getValue())
                 .collect(Collectors.joining(", "));
         return Diagnostic.fail(CHECK, "names of Vidocq 0.5: " + names,
-                "After 0.5, Vidocq moved the bricks to the family of their specification and merged the core and web"
-                        + " Jakarta EE extensions; the BOM manages only the new names, so Maven stops on \"version is"
+                "After 0.5, Vidocq moved the bricks to the family of their specification, merged the core and web"
+                        + " Jakarta EE extensions and took the word module out of the coordinates of the repackaged H2"
+                        + " jar; the BOM manages only the new names, so Maven stops on \"version is"
                         + " missing\" before any goal runs. Run vidocq doctor --fix: it moves the pom, module-info.java,"
                         + " the sources and the service files. The configuration keys keep their names.")
                 .asFixable();
@@ -87,9 +88,12 @@ final class CoordinatesMigration {
      * @return whether it changed a file
      */
     static boolean fix(Path projectDir, Reporter reporter) throws IOException {
-        int changed = 0;
-        List<Path> files = new ArrayList<>(files(projectDir));
+        long lines = 0;
+        List<String> rewritten = new ArrayList<>();
+        List<String> renamed = new ArrayList<>();
+        List<Path> files = new ArrayList<>();
         files.add(projectDir.resolve(POM_XML));
+        files.addAll(files(projectDir));
         for (Path file : files) {
             if (!Files.isRegularFile(file)) {
                 continue;
@@ -98,20 +102,45 @@ final class CoordinatesMigration {
             String moved = LegacyCoordinates.rewrite(text);
             if (!moved.equals(text)) {
                 Files.writeString(file, moved, BYTES);
-                changed++;
+                lines += changedLines(text, moved);
+                rewritten.add(relative(projectDir, file));
             }
             String name = file.getFileName().toString();
             String newName = LegacyCoordinates.rewrite(name);
             if (!newName.equals(name)) {
                 Files.move(file, file.resolveSibling(newName));
+                renamed.add(relative(projectDir, file));
+            }
+        }
+        if (rewritten.isEmpty() && renamed.isEmpty()) {
+            return false;
+        }
+        List<String> parts = new ArrayList<>();
+        if (!rewritten.isEmpty()) {
+            parts.add(lines + " line(s) in " + rewritten.size() + " file(s): " + String.join(", ", rewritten));
+        }
+        if (!renamed.isEmpty()) {
+            parts.add(renamed.size() + " file(s) renamed: " + String.join(", ", renamed));
+        }
+        reporter.success("Moved the names of Vidocq 0.5", String.join("; ", parts) + " (Vidocq/vidocq#1477)");
+        return true;
+    }
+
+    /** The lines {@code moved} changed in {@code text}: a name of 0.5 holds no line break, so both have as many. */
+    private static long changedLines(String text, String moved) {
+        List<String> before = text.lines().toList();
+        List<String> after = moved.lines().toList();
+        long changed = 0;
+        for (int i = 0; i < Math.min(before.size(), after.size()); i++) {
+            if (!before.get(i).equals(after.get(i))) {
                 changed++;
             }
         }
-        if (changed > 0) {
-            reporter.success("Moved the names of Vidocq 0.5", changed + " change(s) in the pom, the sources and the"
-                    + " service files (Vidocq/vidocq#1477)");
-        }
-        return changed > 0;
+        return changed;
+    }
+
+    private static String relative(Path projectDir, Path file) {
+        return projectDir.relativize(file).toString().replace('\\', '/');
     }
 
     /** The Java sources and the service files of the project, sorted. */

@@ -60,6 +60,28 @@ class LegacyCoordinatesTest {
         assertEquals("io/vidocq/jakartaee/vauban/api/Proxy", LegacyCoordinates.rewrite("io/vidocq/vauban/api/Proxy"));
     }
 
+    /** Vidocq/vidocq#764, BUG-20270101-10: the repackaged H2 jar lost the word module; its Java module did not. */
+    @Test
+    void theRepackagedH2ArtifactLosesTheWordModule() {
+        String pom = """
+                <groupId>io.vidocq.runtime.extensions.module.repackaged</groupId>
+                <artifactId>vidocq-runtime-h2-module-repackaged</artifactId>
+                requires com.h2database;
+                """;
+        assertEquals("""
+                <groupId>io.vidocq.runtime.extensions.repackaged</groupId>
+                <artifactId>vidocq-runtime-h2-repackaged</artifactId>
+                requires com.h2database;
+                """, LegacyCoordinates.rewrite(pom));
+        assertEquals(Map.of(
+                        "io.vidocq.runtime.extensions.module.repackaged", "io.vidocq.runtime.extensions.repackaged",
+                        "vidocq-runtime-h2-module-repackaged", "vidocq-runtime-h2-repackaged"),
+                LegacyCoordinates.renames(pom));
+        String moved = LegacyCoordinates.rewrite(pom);
+        assertEquals(moved, LegacyCoordinates.rewrite(moved));
+        assertTrue(LegacyCoordinates.renames(moved).isEmpty());
+    }
+
     @Test
     void theRuntimeAndTheConfigurationKeysStay() {
         String kept = "io.vidocq.runtime.core io.vidocq.runtime.extensions.microprofile.ravel"

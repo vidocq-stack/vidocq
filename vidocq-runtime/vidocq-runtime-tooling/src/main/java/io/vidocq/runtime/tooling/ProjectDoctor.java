@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -165,6 +166,10 @@ public final class ProjectDoctor {
         }
         // The other checks read the project as the fix leaves it: an extension under its name of 0.5 is declared.
         Facts facts = migrated(project);
+        List<RemovedExtensions.Removed> removed = RemovedExtensions.declared(facts.pom());
+        if (!removed.isEmpty()) {
+            diagnostics.add(RemovedExtensions.diagnostic(removed));
+        }
         Map<String, ExtensionCoordinate> declared = catalogExtensions(facts.pom());
         diagnostics.addAll(ApplicationDoctor.check(facts.poms(), extensions));
         if (facts.poms().application()) {
@@ -174,7 +179,7 @@ public final class ProjectDoctor {
         diagnostics.add(checkIndexer(facts, !declared.isEmpty()));
         diagnostics.add(checkGenerate(facts.poms()));
         diagnostics.add(checkModuleDirectives(facts, declared));
-        diagnostics.add(checkDevServices(facts.pom(), declared));
+        diagnostics.add(checkDevServices(facts.pom(), declared.keySet(), facts.resources(), facts.config()));
         if (facts.mavenVersion() != null) {
             diagnostics.add(checkMaven(facts.mavenVersion()));
         }
@@ -370,8 +375,18 @@ public final class ProjectDoctor {
         if (facts.unopenedPackages() != null) {
             facts.unopenedPackages().forEach((pkg, reason) -> missing.add("opens " + pkg + " (" + reason + ")"));
         }
+        List<String> problems = new ArrayList<>();
         if (!missing.isEmpty()) {
-            return Diagnostic.fail(MODULE_CHECK, "missing from module-info.java — " + String.join(", ", missing),
+            problems.add("missing from module-info.java — " + String.join(", ", missing));
+        }
+        // BUG-20270101-12: the Java module of a removed extension, which javac reports as "module not found".
+        List<String> stale = RemovedExtensions.staleRequires(facts.moduleInfo()).stream()
+                .map(RemovedExtensions.Stale::describe).toList();
+        if (!stale.isEmpty()) {
+            problems.add("module-info.java " + String.join(", ", stale));
+        }
+        if (!problems.isEmpty()) {
+            return Diagnostic.fail(MODULE_CHECK, String.join("; ", problems),
                     "The application does not compile, the module path refuses it, or its first request fails:"
                             + " vidocq:check-module-info fails the build on it.").asFixable();
         }
@@ -385,16 +400,26 @@ public final class ProjectDoctor {
     /**
      * The dev service of each extension that has one, with what it needs to start under {@code vidocq dev},
      * {@code vidocq test} and {@code mvn test} (BUG-20261031-05, -06, -07). A warning: the application still builds,
-     * it gets no database, Keycloak or collector without a URL of its own.
+     * it gets no database, Keycloak or collector without a URL of its own. Not for a dev service the configuration
+     * keeps from starting, the pool's on an H2 URL (BUG-20270101-13).
      */
-    private static Diagnostic checkDevServices(String pom, Map<String, ExtensionCoordinate> extensions) {
-        List<String> missing = DevServiceWiring.missing(extensions.keySet(), DevServiceWiring.Declared.of(pom));
+    private static Diagnostic checkDevServices(String pom, Set<String> extensions, Path resources,
+                                               Map<String, String> config) {
+        List<String> served = served(extensions, resources, config);
+        List<String> missing = DevServiceWiring.missing(served, DevServiceWiring.Declared.of(pom));
         if (!missing.isEmpty()) {
             return Diagnostic.warn(DEV_SERVICES_CHECK, String.join("; ", missing),
                     "Without them the application needs a URL of its own (vidocq.pool.url…) to start: vidocq doctor"
                             + " --fix declares them, as vidocq extension add does.").asFixable();
         }
-        long withOne = extensions.keySet().stream().filter(id -> DevServiceWiring.provider(id).isPresent()).count();
+        long withOne = served.stream().filter(id -> DevServiceWiring.provider(id).isPresent()).count();
+        List<String> elsewhere = extensions.stream().filter(id -> !served.contains(id)).toList();
+        if (!elsewhere.isEmpty()) {
+            String none = "none needed for " + String.join(", ", elsewhere) + ", whose configured URL names another"
+                    + " database";
+            return Diagnostic.ok(DEV_SERVICES_CHECK, withOne == 0 ? none
+                    : withOne + " wired for vidocq dev, vidocq test and mvn test; " + none);
+        }
         return Diagnostic.ok(DEV_SERVICES_CHECK, withOne == 0 ? "no extension of the project has one"
                 : withOne + " wired for vidocq dev, vidocq test and mvn test");
     }
@@ -486,9 +511,10 @@ public final class ProjectDoctor {
      * needs to start (the plugin, {@code vidocq.mainModule}, {@code vidocq-runtime-core}, {@code module-info.java}),
      * wires the missing codegen bundles and drops the orphans, makes the processor paths append to the parent's or
      * declares the indexer, declares what the dev services of the extensions need, adds the missing
-     * {@code module-info.java} directives, writes a missing Maven wrapper and upgrades an older one. What it adds
-     * carries no version when {@code vidocq-runtime-bom} versions it, else the runtime version of the pom's parent,
-     * else the one of the Vidocq dependencies there, else {@code defaultRuntimeVersion}.
+     * {@code module-info.java} directives and removes a {@code requires} of the Java module of a removed extension,
+     * writes a missing Maven wrapper and upgrades an older one. It never removes nor replaces a removed extension.
+     * What it adds carries no version when {@code vidocq-runtime-bom} versions it, else the runtime version of the
+     * pom's parent, else the one of the Vidocq dependencies there, else {@code defaultRuntimeVersion}.
      *
      * @return whether it changed a file
      */
@@ -536,6 +562,7 @@ public final class ProjectDoctor {
         }
         if (facts.moduleInfo() != null) {
             changed |= dropOpensOfOpenModule(projectDir, facts.moduleInfo(), reporter);
+            changed |= dropStaleRequires(projectDir, reporter);
             List<String> ids = List.copyOf(missingDirectives(facts, extensions).keySet());
             changed |= !ids.isEmpty() && ExtensionEditor.updateModuleInfo(projectDir, ids, true, reporter);
             changed |= readBeanApi(projectDir, reporter);
@@ -586,6 +613,34 @@ public final class ProjectDoctor {
     }
 
     /**
+     * Takes away each {@code requires} of the Java module of a removed extension (BUG-20270101-12): no artifact
+     * provides it, so javac stops on it. Only that line: an {@code opens} it had may serve an extension of the
+     * application's own.
+     */
+    private static boolean dropStaleRequires(Path projectDir, Reporter reporter) throws IOException {
+        Path file = projectDir.resolve(MODULE_INFO);
+        String source = Files.readString(file);
+        List<RemovedExtensions.Stale> stale = RemovedExtensions.staleRequires(source);
+        if (stale.isEmpty()) {
+            return false;
+        }
+        String updated = source;
+        for (RemovedExtensions.Stale requires : stale) {
+            ModuleInfoEditor.Result result = ModuleInfoEditor.removeRequires(updated, requires.module());
+            if (result.changed()) {
+                updated = result.source();
+                reporter.success("module-info.java: removed requires " + requires.module(),
+                        requires.removed().id() + " was removed in 1.0.0, no artifact provides its Java module");
+            }
+        }
+        if (updated.equals(source)) {
+            return false;
+        }
+        Files.writeString(file, updated);
+        return true;
+    }
+
+    /**
      * Opens the packages the runtime reaches by reflection, in the block {@code vidocq:complete-module-info} writes
      * (BUG-20261031-01).
      */
@@ -606,7 +661,8 @@ public final class ProjectDoctor {
         String pom = facts.pom();
         PomChain poms = facts.poms();
         String version = ApplicationDoctor.dependencyVersion(poms, defaultRuntimeVersion);
-        String fixed = DevServiceWiring.wire(pom, extensions.keySet(), poms, defaultRuntimeVersion, reporter).pom();
+        String fixed = DevServiceWiring.wire(pom, served(extensions.keySet(), facts.resources(), facts.config()), poms,
+                defaultRuntimeVersion, reporter).pom();
         List<ExtensionCoordinate> paths = PomDependencies.processorPaths(pom);
         for (ExtensionCoordinate orphan : orphanCodegens(paths, extensions)) {
             fixed = PomEditor.removeAnnotationProcessorPath(fixed, orphan).pom();
@@ -747,6 +803,16 @@ public final class ProjectDoctor {
             }
         }
         return numbers;
+    }
+
+    /**
+     * {@code ids} without those whose dev service would not start: read from every file the dev service reads, of
+     * the project whose {@code src/main/resources} is {@code resources}, or from {@code config} alone when the facts
+     * name no folder (BUG-20270101-13).
+     */
+    private static List<String> served(Collection<String> ids, Path resources, Map<String, String> config) {
+        return resources == null ? DevServiceWiring.served(ids, config)
+                : DevServiceWiring.served(ids, resources.getParent().getParent().getParent());
     }
 
     /** The entries of the project's configuration file; empty without one. */

@@ -897,6 +897,79 @@ class ExtensionEditorTest {
         return Files.readString(project.resolve("pom.xml"));
     }
 
+    /** The dependency and the lines the 0.5 CLI wrote for {@code migration-flyway}, removed in 1.0.0. */
+    private void writeFlywayProject() throws IOException {
+        writePom("");
+        Files.writeString(project.resolve("pom.xml"), PomEditor.add(pom(), new ExtensionCoordinate(
+                "io.vidocq.runtime.extensions.essentials", "vidocq-runtime-flyway-migration-extension"), null).pom());
+        writeModuleInfo();
+        Files.writeString(moduleInfo(), """
+                module com.acme.demo {
+                    requires io.vidocq.runtime.extensions.essentials.migration.flyway; // vidocq:migration-flyway
+                    opens db.migration; // vidocq:migration-flyway
+                }
+                """);
+        Path script = project.resolve("src/main/resources/db/migration/V1__init.sql");
+        Files.createDirectories(script.getParent());
+        Files.writeString(script, "create table book (id bigint primary key);\n");
+    }
+
+    /**
+     * BUG-20270101-11: an extension removed from the catalog is still removed by its id, which the application's pom
+     * and module-info.java name, with its directives; the scripts stay.
+     */
+    @Test
+    void aRemovedExtensionIsRemovedByItsIdWithItsDirectives() throws IOException {
+        writeFlywayProject();
+
+        ExtensionEditor.Outcome outcome = edit(List.of("migration-flyway"), false);
+
+        assertEquals(new ExtensionEditor.Outcome(true, true, true), outcome, reporter.lines.toString());
+        assertFalse(pom().contains("vidocq-runtime-flyway-migration-extension"), pom());
+        assertEquals("module com.acme.demo {\n}\n", Files.readString(moduleInfo()));
+        assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/V1__init.sql")));
+        assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith("note: migration-flyway was removed in 1.0.0")
+                && l.contains("migration-vdsmlt")), reporter.lines.toString());
+    }
+
+    /** BUG-20270101-11: by its coordinate, the removal took the dependency and left the directives. */
+    @Test
+    void aRemovedExtensionRemovedByItsCoordinateTakesItsDirectives() throws IOException {
+        writeFlywayProject();
+
+        ExtensionEditor.Outcome outcome = edit(List.of(
+                "io.vidocq.runtime.extensions.essentials:vidocq-runtime-flyway-migration-extension"), false);
+
+        assertEquals(new ExtensionEditor.Outcome(true, true, true), outcome, reporter.lines.toString());
+        assertEquals("module com.acme.demo {\n}\n", Files.readString(moduleInfo()));
+    }
+
+    /** Its former id of 0.4 names it too; adding it is still refused, with the extension to use instead. */
+    @Test
+    void aRemovedExtensionIsRemovedByItsFormerIdAndNeverAdded() throws IOException {
+        writeFlywayProject();
+
+        assertTrue(edit(List.of("flyway-migration"), false).succeeded(), reporter.lines.toString());
+        assertFalse(pom().contains("vidocq-runtime-flyway-migration-extension"), pom());
+
+        assertFalse(edit(List.of("migration-flyway"), true).succeeded());
+        assertFalse(pom().contains("vidocq-runtime-flyway-migration-extension"), pom());
+    }
+
+    /** Its coordinate is refused too: 1.0.0 publishes no such artifact, and the output names what replaces it. */
+    @Test
+    void aRemovedExtensionIsNotAddedByItsCoordinate() throws IOException {
+        writePom("");
+        String pom = pom();
+
+        assertFalse(edit(List.of("io.vidocq.runtime.extensions.essentials:vidocq-runtime-flyway-migration-extension"),
+                true).succeeded());
+
+        assertEquals(pom, pom());
+        assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith("error: ") && l.contains("removed in 1.0.0")
+                && l.contains("migration-vdsmlt")), reporter.lines.toString());
+    }
+
     /**
      * Adding the pool to a project with Telemetry adds the JDBC spans glue that goes with both, and removing one of
      * them removes it (BUG-20261030-25).

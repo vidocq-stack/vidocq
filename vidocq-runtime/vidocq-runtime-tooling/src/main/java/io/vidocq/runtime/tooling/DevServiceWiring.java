@@ -19,12 +19,18 @@
  */
 package io.vidocq.runtime.tooling;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -70,6 +76,16 @@ public final class DevServiceWiring {
             new ExtensionCoordinate("com.oracle.database.jdbc", "ojdbc17"),
             new ExtensionCoordinate("com.microsoft.sqlserver", "mssql-jdbc"),
             new ExtensionCoordinate("org.apache.derby", "derby"));
+
+    /** The URL of the default pool, which the PostgreSQL dev service sets unless it names another database. */
+    private static final String POOL_URL = "vidocq.pool.url";
+    /** The files the dev service reads the URLs from, as {@code ApplicationFiles.allOf} of the dev host does. */
+    private static final List<String> CONFIG_FILES = List.of("src/main/resources/vidocq.properties",
+            "src/main/resources/application.properties", "conf/vidocq.properties");
+    /** The names of the other datasources the PostgreSQL dev service starts a database for. */
+    private static final String NAMED_DATASOURCES = "vidocq.dev.postgres.datasources";
+    private static final String POSTGRESQL = "postgresql";
+    private static final Pattern JDBC_NAME = Pattern.compile("[a-z0-9_-]+");
 
     private static final Pattern BOM_VERSION = Pattern.compile(
             "<artifactId>vidocq-runtime-bom</artifactId>\\s*<version>([^<]+)</version>");
@@ -251,6 +267,89 @@ public final class DevServiceWiring {
                             + " connects to the database."));
         }
         return new PomEditor.Result(edited, !edited.equals(pom));
+    }
+
+    /**
+     * {@code ids} without those whose dev service would not start with the application's {@code config}, the entries
+     * of its {@code vidocq.properties}: the PostgreSQL dev service of the pool when {@value #POOL_URL}, and the URL of
+     * each datasource {@value #NAMED_DATASOURCES} names, is a {@code jdbc:} URL of another database, as the dev service
+     * itself decides ("not started: vidocq.pool.url is jdbc:h2, not PostgreSQL", BUG-20270101-13). A URL it cannot
+     * read, with a {@code ${…}} or no name after {@code jdbc:}, keeps the dev service, and so does a profile
+     * ({@code %dev.vidocq.pool.url}) that names PostgreSQL.
+     */
+    public static List<String> served(Collection<String> ids, Map<String, String> config) {
+        return served(ids, List.of(config));
+    }
+
+    /**
+     * {@link #served(Collection, Map)} for the project in {@code projectDir}, reading every file the dev service
+     * reads: {@code vidocq.properties} and {@code application.properties} of {@code src/main/resources}, and the
+     * {@code conf/vidocq.properties} of the directory {@code vidocq dev} starts in. A PostgreSQL URL in any of them
+     * keeps the dev service; so does a file it cannot read.
+     */
+    public static List<String> served(Collection<String> ids, Path projectDir) {
+        List<Map<String, String>> files = new ArrayList<>();
+        for (String name : CONFIG_FILES) {
+            Path file = projectDir.resolve(name);
+            try {
+                if (Files.isRegularFile(file)) {
+                    files.add(PropertiesText.entries(ConfigFileText.read(file)));
+                }
+            } catch (IOException _) {
+                return List.copyOf(ids);
+            }
+        }
+        return served(ids, files);
+    }
+
+    private static List<String> served(Collection<String> ids, List<Map<String, String>> files) {
+        boolean elsewhere = everyDatasourceElsewhere(files);
+        return ids.stream().filter(id -> Driver.of(id).isEmpty() || !elsewhere).toList();
+    }
+
+    private static boolean everyDatasourceElsewhere(List<Map<String, String>> files) {
+        Set<String> keys = new LinkedHashSet<>(List.of(POOL_URL));
+        for (String names : values(files, NAMED_DATASOURCES)) {
+            for (String name : names.split(",", -1)) {
+                String trimmed = name.strip();
+                if (!trimmed.isEmpty() && !trimmed.contains(".")) {
+                    keys.add("vidocq.pool." + trimmed + ".url");
+                }
+            }
+        }
+        return keys.stream().allMatch(key -> {
+            List<String> urls = values(files, key);
+            return !urls.isEmpty() && urls.stream().allMatch(DevServiceWiring::anotherDatabase);
+        });
+    }
+
+    /** The values {@code files} give {@code key}, that of each profile ({@code %dev.key}) included. */
+    private static List<String> values(List<Map<String, String>> files, String key) {
+        return files.stream().flatMap(file -> file.entrySet().stream())
+                .filter(entry -> withoutProfile(entry.getKey()).equals(key))
+                .map(Map.Entry::getValue).toList();
+    }
+
+    private static String withoutProfile(String key) {
+        int dot = key.indexOf('.');
+        return key.startsWith("%") && dot > 0 ? key.substring(dot + 1) : key;
+    }
+
+    /**
+     * Whether {@code url} is a readable {@code jdbc:} URL that is not PostgreSQL's, nor a wrapper driver's in front of
+     * it ({@code jdbc:otel:postgresql:}); Testcontainers' {@code jdbc:tc:} starts a container of its own.
+     */
+    static boolean anotherDatabase(String url) {
+        if (url == null) {
+            return false;
+        }
+        String[] parts = url.strip().toLowerCase(Locale.ROOT).split(":", 4);
+        if (parts.length < 3 || !"jdbc".equals(parts[0]) || !JDBC_NAME.matcher(parts[1]).matches()
+                || url.contains("${")) {
+            return false;
+        }
+        boolean postgres = POSTGRESQL.equals(parts[1]) || (!"tc".equals(parts[1]) && POSTGRESQL.equals(parts[2]));
+        return !postgres;
     }
 
     /** Whether the project declares a JDBC driver other than the one the dev service of {@code id} starts on. */

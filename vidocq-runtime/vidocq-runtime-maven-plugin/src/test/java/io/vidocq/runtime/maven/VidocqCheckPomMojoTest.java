@@ -583,6 +583,31 @@ class VidocqCheckPomMojoTest {
     }
 
     /**
+     * BUG-20270101-13: on a configured H2 URL the PostgreSQL dev service does not start, so checkpom does not ask for
+     * it; on a PostgreSQL URL it still does.
+     */
+    @Test
+    void aPoolOnAnotherDatabasesUrlHasNoDevServiceGap(@TempDir Path project) throws IOException {
+        Dependency pool = dep("io.vidocq.runtime.extensions.jakartaee", "vidocq-runtime-mansart-pool-extension",
+                "0.4.0");
+        assertEquals(3, VidocqCheckPomMojo.findDevServiceGaps(List.of(pool), null, project).size(), "no file");
+        Path config = project.resolve("src/main/resources/vidocq.properties");
+        Files.createDirectories(config.getParent());
+
+        Files.writeString(config, "vidocq.pool.url=jdbc:h2:mem:demo\n");
+        assertEquals(List.of(), VidocqCheckPomMojo.findDevServiceGaps(List.of(pool), null, project));
+
+        Path outside = project.resolve("conf/vidocq.properties");
+        Files.createDirectories(outside.getParent());
+        Files.writeString(outside, "vidocq.pool.url=jdbc:postgresql://db/demo\n");
+        assertEquals(3, VidocqCheckPomMojo.findDevServiceGaps(List.of(pool), null, project).size(), "conf/");
+        Files.delete(outside);
+
+        Files.writeString(config, "vidocq.pool.url=jdbc:postgresql://db/demo\n");
+        assertEquals(3, VidocqCheckPomMojo.findDevServiceGaps(List.of(pool), null, project).size());
+    }
+
+    /**
      * Vidocq/vidocq#380: IntelliJ IDEA reads the language level from the pom, not from what the plugin adds to the
      * model, so an application without the parent that leaves {@code maven.compiler.release} to the plugin builds on
      * Maven and shows Java 8 in IntelliJ. checkpom says so, a warning, with the line to add.

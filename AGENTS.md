@@ -19,7 +19,9 @@ moves from `vidocq-incubator/` to `vidocq-preview/` or `vidocq-components/` keep
 Jakarta EE extensions of the runtime share `io.vidocq.runtime.extensions.jakartaee` (folder
 `vidocq-runtime-extensions-jakartaee/`), the MicroProfile ones `io.vidocq.runtime.extensions.microprofile`.
 Configuration keys keep `io.vidocq.<brick>.*` and `vidocq.*`. The names of 0.5 and their replacement are in
-`LegacyCoordinates` of `vidocq-runtime-tooling`, which `vidocq doctor --fix` applies to an application.
+`LegacyCoordinates` of `vidocq-runtime-tooling`, which `vidocq doctor --fix` applies to an application; the
+extensions 1.0.0 removed (Flyway, Liquibase) are in `RemovedExtensions`, which `vidocq doctor` reports and
+`vidocq extension remove` still removes.
 
 ## Build
 

@@ -180,6 +180,14 @@ public class VidocqCheckPomMojo extends AbstractMojo {
      * warning, never a failure: the application builds, and a URL of its own still gives it a database.
      */
     static List<String> findDevServiceGaps(List<Dependency> dependencies, Plugin vidocqPlugin) {
+        return findDevServiceGaps(dependencies, vidocqPlugin, null);
+    }
+
+    /**
+     * {@link #findDevServiceGaps(List, Plugin)} for the project in {@code projectDir}, whose configuration files may
+     * keep a dev service from starting: the pool's on a URL of another database (BUG-20270101-13).
+     */
+    static List<String> findDevServiceGaps(List<Dependency> dependencies, Plugin vidocqPlugin, Path projectDir) {
         List<String> ids = new ArrayList<>();
         Map<ExtensionCoordinate, String> scopes = new LinkedHashMap<>();
         for (Dependency d : dependencies) {
@@ -192,7 +200,8 @@ public class VidocqCheckPomMojo extends AbstractMojo {
         }
         List<ExtensionCoordinate> onPlugin = vidocqPlugin == null ? List.of() : vidocqPlugin.getDependencies().stream()
                 .map(d -> new ExtensionCoordinate(d.getGroupId(), d.getArtifactId())).toList();
-        return DevServiceWiring.missing(ids, new DevServiceWiring.Declared(onPlugin, scopes)).stream()
+        return DevServiceWiring.missing(projectDir == null ? ids : DevServiceWiring.served(ids, projectDir),
+                        new DevServiceWiring.Declared(onPlugin, scopes)).stream()
                 .map(gap -> LOG_PREFIX + gap + ". `vidocq doctor --fix` declares it, as `vidocq extension add`"
                         + " does.")
                 .toList();
@@ -279,7 +288,8 @@ public class VidocqCheckPomMojo extends AbstractMojo {
 
         if (!devOnly) {
             Plugin vidocqPlugin = project.getPlugin(VIDOCQ_RUNTIME_GROUP + ":" + DevServiceWiring.PLUGIN.artifactId());
-            findDevServiceGaps(project.getDependencies(), vidocqPlugin).forEach(getLog()::warn);
+            Path basedir = project.getBasedir() == null ? null : project.getBasedir().toPath();
+            findDevServiceGaps(project.getDependencies(), vidocqPlugin, basedir).forEach(getLog()::warn);
             findRedundantGenerateExecutions(vidocqPlugin).forEach(getLog()::info);
         }
 
