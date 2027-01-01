@@ -46,8 +46,12 @@ import java.util.concurrent.atomic.AtomicReference;
  * so {@code get()} does not hang. The events fired from {@link #cancel(boolean)}
  * apply this capture, so the listener sees the submitting context on whatever
  * thread cancelled the task.
+ * <p>
+ * Sealed: the scheduled future of Huygens extends it
+ * ({@link HuygensScheduledFuture}).
  */
-public final class HuygensFutureTask<V> extends FutureTask<V> implements HuygensContextService.Contextual {
+public sealed class HuygensFutureTask<V> extends FutureTask<V> implements HuygensContextService.Contextual
+        permits HuygensScheduledFuture {
 
     private final Object task;
     private final ManagedTaskListener listener;

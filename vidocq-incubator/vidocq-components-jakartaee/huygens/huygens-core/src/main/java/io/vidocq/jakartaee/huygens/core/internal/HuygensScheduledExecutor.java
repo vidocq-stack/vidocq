@@ -1,0 +1,131 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.jakartaee.huygens.core.internal;
+
+import io.vidocq.jakartaee.huygens.core.ExecutorSettings;
+import jakarta.enterprise.concurrent.ContextService;
+import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
+import jakarta.enterprise.concurrent.Trigger;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The {@link ManagedScheduledExecutorService} of Huygens: a {@link HuygensExecutor}
+ * that also schedules one-shot tasks. A single virtual thread, the timer, holds the
+ * delayed tasks and dispatches each of them to the executor when its delay elapses:
+ * the task itself never runs on the timer thread, runs on one of the executor's
+ * threads with the context of the scheduling thread, and takes no permit of the
+ * maxAsync bound. The periodic and the trigger-based tasks are not implemented yet.
+ */
+public final class HuygensScheduledExecutor extends HuygensExecutor implements ManagedScheduledExecutorService {
+
+    // Only dispatches: the scheduled tasks run on the threads of the executor.
+    private final ScheduledThreadPoolExecutor timer;
+
+    public HuygensScheduledExecutor(String name, ExecutorSettings settings, ContextService context) {
+        super(name, settings, context);
+        this.timer = new ScheduledThreadPoolExecutor(1, Thread.ofVirtual().name(name + "-timer").factory());
+        this.timer.setRemoveOnCancelPolicy(true);
+    }
+
+    @Override
+    public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
+        Objects.requireNonNull(command);
+        Objects.requireNonNull(unit);
+        return schedule0(new HuygensScheduledFuture<>(command, null, huygensContext(), this), delay, unit);
+    }
+
+    @Override
+    public <V> ScheduledFuture<V> schedule(Callable<V> callable, long delay, TimeUnit unit) {
+        Objects.requireNonNull(callable);
+        Objects.requireNonNull(unit);
+        return schedule0(new HuygensScheduledFuture<>(callable, huygensContext(), this), delay, unit);
+    }
+
+    @Override
+    public ScheduledFuture<?> schedule(Runnable command, Trigger trigger) {
+        throw new UnsupportedOperationException("Trigger-based tasks are not implemented yet");
+    }
+
+    @Override
+    public <V> ScheduledFuture<V> schedule(Callable<V> callable, Trigger trigger) {
+        throw new UnsupportedOperationException("Trigger-based tasks are not implemented yet");
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleAtFixedRate(Runnable command, long initialDelay, long period, TimeUnit unit) {
+        throw new UnsupportedOperationException("Periodic tasks are not implemented yet");
+    }
+
+    @Override
+    public ScheduledFuture<?> scheduleWithFixedDelay(Runnable command, long initialDelay, long delay, TimeUnit unit) {
+        throw new UnsupportedOperationException("Periodic tasks are not implemented yet");
+    }
+
+    /**
+     * Tracks the future, notifies the listener of the submission and hands the
+     * dispatch to the timer. A zero or negative delay runs at once, as the timer
+     * does.
+     */
+    private <V> ScheduledFuture<V> schedule0(HuygensScheduledFuture<V> future, long delay, TimeUnit unit) {
+        checkRunning();
+        future.taskSubmitted(this);
+        trackTask(future);
+        try {
+            ScheduledFuture<?> timerFuture = timer.schedule(() -> dispatch(future), delay, unit);
+            future.timerFuture(timerFuture);
+            return future;
+        } catch (RuntimeException e) {
+            // The timer is stopped: the executor was shut down while scheduling.
+            untrackTask(future);
+            future.cancel(false);
+            throw e;
+        }
+    }
+
+    /**
+     * Dispatched by the timer when the delay elapses: runs the task on one of the
+     * executor's threads, without a permit of the bound.
+     */
+    private void dispatch(HuygensScheduledFuture<?> future) {
+        if (future.isDone()) {
+            // Cancelled while waiting in the timer.
+            return;
+        }
+        try {
+            executeUnbounded(future::run);
+        } catch (RejectedExecutionException e) {
+            // The executor was shut down while the timer fired: the shutdown already
+            // cancelled the tracked futures.
+            future.cancel(false);
+        }
+    }
+
+    @Override
+    public void shutdownByHuygens() {
+        // Stop the timer first: no new dispatch once the executor is stopped.
+        timer.shutdownNow();
+        super.shutdownByHuygens();
+    }
+}

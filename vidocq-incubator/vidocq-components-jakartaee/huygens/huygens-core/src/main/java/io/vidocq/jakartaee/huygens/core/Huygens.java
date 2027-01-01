@@ -21,15 +21,18 @@ package io.vidocq.jakartaee.huygens.core;
 
 import io.vidocq.jakartaee.huygens.core.internal.HuygensContextService;
 import io.vidocq.jakartaee.huygens.core.internal.HuygensExecutor;
+import io.vidocq.jakartaee.huygens.core.internal.HuygensScheduledExecutor;
 import io.vidocq.jakartaee.huygens.core.internal.HuygensThreadFactory;
 import jakarta.enterprise.concurrent.ContextService;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
+import jakarta.enterprise.concurrent.ManagedScheduledExecutorService;
 import jakarta.enterprise.concurrent.ManagedThreadFactory;
 
 /**
  * Entry point of the Huygens brick: the factories of the Jakarta Concurrency
  * objects ({@link ContextService}, {@link ManagedExecutorService},
- * {@link ManagedThreadFactory}), without a container.
+ * {@link ManagedScheduledExecutorService}, {@link ManagedThreadFactory}), without
+ * a container.
  */
 public final class Huygens {
 
@@ -42,6 +45,15 @@ public final class Huygens {
 
     public static ManagedExecutorService managedExecutorService(String name, ExecutorSettings settings, ContextService context) {
         return new HuygensExecutor(name, settings, context);
+    }
+
+    /**
+     * Creates the managed scheduled executor service of Huygens: a managed executor
+     * service that also schedules one-shot tasks after a delay.
+     */
+    public static ManagedScheduledExecutorService managedScheduledExecutorService(String name, ExecutorSettings settings,
+            ContextService context) {
+        return new HuygensScheduledExecutor(name, settings, context);
     }
 
     public static ManagedThreadFactory managedThreadFactory(String name, ContextService context, int priority, boolean virtual) {

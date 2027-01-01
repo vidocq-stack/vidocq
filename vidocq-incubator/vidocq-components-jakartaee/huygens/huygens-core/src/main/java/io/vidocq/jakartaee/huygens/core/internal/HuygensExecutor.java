@@ -59,8 +59,12 @@ import java.util.function.Supplier;
  * {@code Huygens.shutdown(ManagedExecutorService)} stops the executor, by
  * rejecting new tasks, cancelling the tasks not complete yet and interrupting
  * the threads.
+ * <p>
+ * Sealed: the managed scheduled executor service of Huygens extends it
+ * ({@link HuygensScheduledExecutor}).
  */
-public final class HuygensExecutor extends AbstractExecutorService implements ManagedExecutorService {
+public sealed class HuygensExecutor extends AbstractExecutorService implements ManagedExecutorService
+        permits HuygensScheduledExecutor {
 
     private final String name;
     private final ContextService context;
@@ -88,9 +92,7 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
 
     @Override
     public void execute(Runnable command) {
-        if (shutdown) {
-            throw new RejectedExecutionException("Executor '" + name + "' is shut down");
-        }
+        checkRunning();
         if (command instanceof HuygensFutureTask<?> huygensTask) {
             huygensTask.taskSubmitted(this);
         }
@@ -248,8 +250,34 @@ public final class HuygensExecutor extends AbstractExecutorService implements Ma
     }
 
     /** The Huygens context service of this executor, or null if there is none. */
-    private HuygensContextService huygensContext() {
+    final HuygensContextService huygensContext() {
         return context instanceof HuygensContextService huygens ? huygens : null;
+    }
+
+    /** Rejects a new task when the executor is shut down by {@link #shutdownByHuygens()}. */
+    final void checkRunning() {
+        if (shutdown) {
+            throw new RejectedExecutionException("Executor '" + name + "' is shut down");
+        }
+    }
+
+    /**
+     * Submits a task directly on the executor's threads, without taking a permit of
+     * the bound and without the tracking of {@link #execute(Runnable)}: the tasks
+     * scheduled with schedule* do not count towards maxAsync.
+     */
+    final void executeUnbounded(Runnable task) {
+        delegate.execute(task);
+    }
+
+    /** Tracks a future until it completes, so the shutdown cancels it. */
+    final void trackTask(Future<?> future) {
+        tasks.add(future);
+    }
+
+    /** Stops tracking a future, after it completed. */
+    final void untrackTask(Future<?> future) {
+        tasks.remove(future);
     }
 
     /**
