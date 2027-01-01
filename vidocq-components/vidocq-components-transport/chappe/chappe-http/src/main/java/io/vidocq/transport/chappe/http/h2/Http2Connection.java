@@ -1371,7 +1371,8 @@ public final class Http2Connection {
             return;
         }
         // Counted only when it is of no use: a slow reader opens its window as it reads. A stream waits for a window of
-        // MIN_DATA_FRAME (or less: see sendFloor) on both windows before it sends, so a few bytes of window make no
+        // MIN_DATA_FRAME (or less: see sendFloor, connectionFloor) on both windows before it sends, so a few bytes of
+        // window make no
         // DATA frame of a few bytes but on a window that small (BUG-20261204-03). A connection credit that opens
         // that window for none of the senders that wait for it is counted, and wakes none of them.
 
@@ -2205,8 +2206,8 @@ public final class Http2Connection {
     // -------------------------------------------------------------------------
 
     /**
-     * Waits until the connection window is open and the stream window holds
-     * {@link #sendFloor(int) the floor} of the {@code remaining} bytes to write, then takes from both
+     * Waits until the connection window holds {@link #connectionFloor(int) its floor} and the stream window holds
+     * {@link #sendFloor(int) its own} of the {@code remaining} bytes to write, then takes from both
      * windows at once what one DATA frame sends: at most {@code remaining}, both windows and the
      * remote max frame size. The caller writes those bytes or gives them back ({@link #writeReserved}).
      * A stream reset by the peer, or the end of the connection, ends the wait with an
@@ -2254,19 +2255,19 @@ public final class Http2Connection {
         // Wait on the connection-level condition if the connection window is closed, else on the stream-level one. Both
         // windows must hold the floor before a frame is written: a connection window opened a few bytes at a time
         // feeds no stream a frame of a few bytes.
-        int floor = sendFloor(remaining);
-        if (connectionSendWindow.get() < floor) {
+        int connectionFloor = connectionFloor(remaining);
+        if (connectionSendWindow.get() < connectionFloor) {
             refuseUnboundedWaitOfIdleStream(stream);
             if (!awaitConnectionWindow(stream, remaining)) connectionWindowStalled();
             return 0;
         }
-        int streamTaken = stream.reserveSendWindow(floor, Math.min(remaining, maxFrame));
+        int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
         if (streamTaken == 0) {
             refuseUnboundedWaitOfIdleStream(stream);
             if (!awaitStreamWindow(stream, remaining)) streamStalled(stream);
             return 0;
         }
-        int taken = reserveConnectionWindow(streamTaken, floor);
+        int taken = reserveConnectionWindow(streamTaken, connectionFloor);
         if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
         return taken;
     }
@@ -2276,11 +2277,11 @@ public final class Http2Connection {
      * floor} of the stream window; 0 when either is closed.
      */
     private int reserveOpenSendWindow(Http2Stream stream, int remaining, int maxFrame) {
-        int floor = sendFloor(remaining);
-        if (connectionSendWindow.get() < floor) return 0;
-        int streamTaken = stream.reserveSendWindow(floor, Math.min(remaining, maxFrame));
+        int connectionFloor = connectionFloor(remaining);
+        if (connectionSendWindow.get() < connectionFloor) return 0;
+        int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
         if (streamTaken == 0) return 0;
-        int taken = reserveConnectionWindow(streamTaken, floor);
+        int taken = reserveConnectionWindow(streamTaken, connectionFloor);
         if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
         return taken;
     }
@@ -2328,6 +2329,17 @@ public final class Http2Connection {
     }
 
     /**
+     * The connection window a stream waits for before it sends what is left of a write: the {@code remaining} bytes or
+     * {@link #MIN_DATA_FRAME}, whichever is less. It does not follow the peer's SETTINGS_INITIAL_WINDOW_SIZE, which
+     * governs the windows of the streams and not this one: a peer that lowers it to shrink {@link #sendFloor} opens
+     * each stream window once with a single WINDOW_UPDATE, and the DATA frames then follow the connection window alone,
+     * which it credits a byte at a time (BUG-20270101-102).
+     */
+    private static int connectionFloor(int remaining) {
+        return Math.min(remaining, MIN_DATA_FRAME);
+    }
+
+    /**
      * Waits for the connection send window to open, or the stream to be cancelled, until the
      * connection window has made no progress for {@code writeTimeout} (no bound when it is zero or
      * negative). Progress is {@link Http2Stream#MIN_PROGRESS_BYTES} credited to the connection window by
@@ -2344,14 +2356,13 @@ public final class Http2Connection {
     private boolean awaitConnectionWindow(Http2Stream stream, int remaining) throws InterruptedException {
         // Whoever cancels the stream, the gRPC deadline watchdog included, wakes this wait.
         stream.onCancel(this::wakeConnectionWindowWaiters);
-        int floor = sendFloor(remaining);
+        int floor = connectionFloor(remaining);
         connectionSendLock.lock();
         try {
             registerConnectionWaiter(floor);
             try {
                 long left = windowWaitNanos == 0 ? Long.MAX_VALUE : connectionStallLeft();
                 while (true) {
-                    floor = followFloor(floor, remaining); // it follows SETTINGS_INITIAL_WINDOW_SIZE
                     if (connectionSendWindow.get() >= floor || stream.isCancelled()) return true;
                     if (left <= 0) return false;
                     if (windowWaitNanos == 0) {
@@ -2381,19 +2392,9 @@ public final class Http2Connection {
         if (--connectionWindowWaiters == 0) connectionStallNanos += System.nanoTime() - connectionStallSince;
     }
 
-    /** The floor of a sender waiting for {@code remaining} bytes, registered as {@code floor}: registered again if it moved. */
-    private int followFloor(int floor, int remaining) {
-        int now = sendFloor(remaining);
-        if (now != floor) {
-            connectionWaiterFloors.merge(floor, -1, (n, _) -> n == 1 ? null : n - 1);
-            connectionWaiterFloors.merge(now, 1, Integer::sum);
-        }
-        return now;
-    }
-
     /**
      * Wakes the senders waiting for the connection window after the peer credited it, if the window it made holds what
-     * one of them waits for ({@link #sendFloor}); a credit that opens it for none of them wakes none, so that a window
+     * one of them waits for ({@link #connectionFloor}); a credit that opens it for none of them wakes none, so that a window
      * opened a few bytes at a time costs no thread a wake-up (Data Dribble).
      *
      * @param opened the window the credit made, which a sender that was not waiting may have taken meanwhile: it decides,

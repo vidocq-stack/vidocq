@@ -309,41 +309,77 @@ class Http2ControlFrameFloodTest {
     }
 
     /**
-     * A sender parked on the connection window waits for the floor it computed when it parked. A peer that lowers
-     * SETTINGS_INITIAL_WINDOW_SIZE lowers that floor (half of it, when under 1 KiB), and the sender goes on with a
-     * credit that holds the new floor: the stream window it waits for did not move, and neither did the sender.
+     * A sender parked on the connection window waits for 1 KiB of it, whatever SETTINGS_INITIAL_WINDOW_SIZE the peer
+     * announces: that setting governs the windows of the streams, not the connection window, and a peer that lowers it
+     * opens each stream window with one WINDOW_UPDATE (BUG-20270101-102). A credit under 1 KiB serves no sender; the
+     * one that makes 1 KiB does.
      */
     @Test
-    void aSenderParkedOnTheConnectionWindowFollowsALowerInitialWindow() throws Exception {
+    void aSenderParkedOnTheConnectionWindowKeepsItsFloorWhenTheInitialWindowIsLowered() throws Exception {
         startGrpc(call -> call.send(new byte[200_000]));
         try (var h2 = H2TestConnection.open(server.port(), setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 20))) {
             h2.headers(1, true, grpcRequest());
             h2.flush();
-            long received = 0;
-            while (received < 65_535) { // the connection window, spent: the sender waits for 1 KiB of it
-                Frame f = h2.read();
-                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
-                if (f.type() == TYPE_DATA) received += f.payload().length;
-            }
-            for (int i = 0;
-                    i < 50;
-                    i++) { // round trips that give the sender, which parks within microseconds, its time
-                h2.frame(TYPE_PING, 0, 0, new byte[8]);
-                h2.flush();
-                for (Frame f = h2.read(); !isPingAck(f, 0); f = h2.read()) {
-                    if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
-                }
-            }
-            h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1_000)); // a floor of 500
+            long received = spendTheConnectionWindow(h2);
+            h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1_000)); // a stream floor of 500
             h2.frame(TYPE_WINDOW_UPDATE, 0, 1, increment(1 << 20)); // the stream window, taken under by the new size
             h2.frame(TYPE_WINDOW_UPDATE, 0, 0, increment(500));
+            assertNoData(h2);
+            h2.frame(TYPE_WINDOW_UPDATE, 0, 0, increment(524));
             h2.flush();
-            long expected = received + 500;
-            while (received < expected) { // a SocketTimeoutException here: the sender still waits for 1 KiB
+            long expected = received + 1_024;
+            while (received < expected) { // a SocketTimeoutException here: the sender never went on
                 Frame f = h2.read();
                 if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
                 if (f.type() == TYPE_DATA) received += f.payload().length;
             }
+        }
+    }
+
+    /**
+     * A peer that announces SETTINGS_INITIAL_WINDOW_SIZE 1 opens each stream window once with a single WINDOW_UPDATE,
+     * then credits the connection window a byte at a time: no DATA frame of a byte is sent, as when it announces
+     * more (BUG-20270101-102).
+     */
+    @Test
+    void aConnectionWindowOpenedAByteAtATimeMakesNoOneByteFramesWhateverTheInitialWindow() throws Exception {
+        startGrpc(call -> call.send(new byte[200_000]));
+        try (var h2 = H2TestConnection.open(server.port(), setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 20))) {
+            h2.headers(1, true, grpcRequest());
+            h2.flush();
+            spendTheConnectionWindow(h2);
+            h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1));
+            h2.frame(TYPE_WINDOW_UPDATE, 0, 1, increment(1 << 20));
+            for (int i = 0; i < 300; i++) h2.frame(TYPE_WINDOW_UPDATE, 0, 0, increment(1));
+            assertNoData(h2);
+        }
+    }
+
+    /** Reads until the server has spent the connection window; the sender then waits for 1 KiB of it. */
+    private static long spendTheConnectionWindow(H2TestConnection h2) throws Exception {
+        long received = 0;
+        while (received < 65_535) {
+            Frame f = h2.read();
+            if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+            if (f.type() == TYPE_DATA) received += f.payload().length;
+        }
+        for (int i = 0; i < 50; i++) { // round trips that give the sender, which parks within microseconds, its time
+            h2.frame(TYPE_PING, 0, 0, new byte[8]);
+            h2.flush();
+            for (Frame f = h2.read(); !isPingAck(f, 0); f = h2.read()) {
+                if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+            }
+        }
+        return received;
+    }
+
+    /** Sends what is queued and a PING, and fails on a DATA frame or a GOAWAY before its ack. */
+    private static void assertNoData(H2TestConnection h2) throws Exception {
+        h2.frame(TYPE_PING, 0, 0, new byte[8]);
+        h2.flush();
+        for (Frame f = h2.read(); !isPingAck(f, 0); f = h2.read()) {
+            if (f.type() == TYPE_GOAWAY) fail("GOAWAY (error " + f.goawayErrorCode() + ")");
+            if (f.type() == TYPE_DATA) fail("a DATA frame of " + f.payload().length + " bytes on a window under 1 KiB");
         }
     }
 

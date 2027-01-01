@@ -148,6 +148,26 @@ cause hypothesis, and status.
   still readable.
 - **Behaviour change**: `bytesQueuedAfterTheEndHoldNoRoom` asserted that a body offered to a cancelled stream could
   still be read; it now asserts that the read fails.
+## BUG-20270101-102 — HTTP/2: the floor of a DATA frame on the connection window followed the peer's initial window size
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-h2-connection-send-floor)
+- **Module**: `chappe-http` (`Http2Connection.sendFloor`, `tryReserveSendWindow`, `awaitConnectionWindow`)
+- **Symptom**: a peer that announced `SETTINGS_INITIAL_WINDOW_SIZE` 0 or 1, opened each stream window once with one
+  `WINDOW_UPDATE`, and credited the connection window a byte at a time, made the server wake every sender parked on
+  the connection window and write and flush a DATA frame of one byte per credit, none of it counted against the
+  budget of frames that serve no request. The guard of BUG-20261219-42 (a frame waits for 1 KiB of the connection
+  window) only held for a peer that announced a large initial window.
+- **Minimal repro**: `Http2ControlFrameFloodTest.aConnectionWindowOpenedAByteAtATimeMakesNoOneByteFramesWhateverTheInitialWindow`.
+- **Cause**: the floor (`min(remaining, 1 KiB, half the peer's initial window)`) served both windows, but that
+  setting governs the windows of the streams and not the connection window: the comment that a peer then needs one
+  `WINDOW_UPDATE` per frame held for the stream window only.
+- **Fix**: the connection window has a floor of its own, `min(remaining, 1 KiB)`, that does not follow the settings
+  any more (the wait no longer re-registers its floor when `SETTINGS_INITIAL_WINDOW_SIZE` changes); the stream window
+  keeps the reduced floor, which lets a reader that opens its window a byte at a time be served. Reference page updated.
+- **Behaviour change**: `aSenderParkedOnTheConnectionWindowFollowsALowerInitialWindow` asserted the old behaviour (a
+  sender went on with 500 bytes of connection window after the peer lowered its initial window to 1,000): it now
+  asserts that 1 KiB is still needed.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

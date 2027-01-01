@@ -177,6 +177,52 @@ class Http2ResetStreamGuardsTest {
         assertEquals(0, framesOf(TYPE_DATA, 9), "DATA frames of the cancelled stream");
     }
 
+    /** A stream cut for its deadline still sends the write that ends it when both windows hold it now. */
+    @Test
+    void anExpiredStreamSendsItsLastWriteWhenBothWindowsAreOpen() throws IOException {
+        var stream = openStream(11, 65_535);
+        stream.expire();
+
+        connection.sendDataChunked(stream, new byte[10], 0, 10, true);
+
+        assertEquals(1, framesOf(TYPE_DATA, 11), "DATA frames of the expired stream");
+    }
+
+    @Test
+    void anExpiredStreamDoesNotWaitForTheConnectionWindowToSendItsLastWrite() throws IOException {
+        var drainer = openStream(13, 1 << 20);
+        connection.sendDataChunked(drainer, new byte[65_535], 0, 65_535, false); // the connection window is now 0
+        var stream = openStream(15, 65_535);
+        stream.expire();
+
+        assertThrows(IOException.class, () -> connection.sendDataChunked(stream, new byte[10], 0, 10, true));
+
+        assertEquals(0, framesOf(TYPE_DATA, 15), "DATA frames of the expired stream");
+    }
+
+    @Test
+    void anExpiredStreamDoesNotWaitForItsOwnWindowToSendItsLastWrite() {
+        var stream = openStream(17, 0);
+        stream.expire();
+
+        assertThrows(IOException.class, () -> connection.sendDataChunked(stream, new byte[10], 0, 10, true));
+
+        assertEquals(0, framesOf(TYPE_DATA, 17), "DATA frames of the expired stream");
+    }
+
+    @Test
+    void anExpiredStreamSendsOnlyWhatTheConnectionWindowHoldsOfItsLastWrite() throws IOException {
+        var drainer = openStream(19, 1 << 20);
+        connection.sendDataChunked(drainer, new byte[65_535 - 4], 0, 65_535 - 4, false); // 4 bytes of window left
+        var stream = openStream(21, 65_535);
+        stream.expire();
+
+        // the connection floor of a write of 4 bytes is 4: the window holds it, the write is sent
+        connection.sendDataChunked(stream, new byte[4], 0, 4, true);
+
+        assertEquals(1, framesOf(TYPE_DATA, 21), "DATA frames of the expired stream");
+    }
+
     /**
      * Waits up to 5 s for {@code thread} to park in a timed wait: the bounded wait for the connection
      * window ({@code writeTimeout}). A thread that ends first fails the test.
