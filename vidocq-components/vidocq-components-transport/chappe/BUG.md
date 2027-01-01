@@ -274,6 +274,22 @@ cause hypothesis, and status.
 - **Behaviour change**: `/caf%c3%a9` now matches a route `/caf%C3%A9` (the reference page said it did not), a route
   registered with lower-case digits matches no request, and handlers see the decoded sub-delimiters in `path()`.
   Reference page updated.
+## BUG-20270101-113 — Router: its own 404 and 405 answers passed outside every filter
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-router-own-answers-filtered), for the 404 and the 405; the 400 stays outside, as documented
+- **Module**: `chappe-api` (`DefaultRouterBuilder.CompiledRouter`)
+- **Symptom**: the path no route and no mount matched (the `notFound` handler, 404 by default) and the method a route does
+  not have (405) were answered without `Scope.wrap`: no filter added with `Router.Builder.filter` ran for them. An access
+  log filter wrote no line, header filters added nothing, and a guard on the root builder did not run before a
+  `notFound` handler the application set, while the documentation of the runtime recipe
+  (`router("default").filter(Filter.accessLog())`) says the filters see the 404 requests.
+- **Minimal repro**: `RouterOwnAnswersFilterTest` (`theAnswerForAPathNoRouteMatchesPassesThroughTheRootFilters`,
+  `theAnswerForAMethodARouteDoesNotHavePassesThroughTheRootFilters`, `theNotFoundHandlerRunsBehindTheRootFilters`).
+- **Cause**: the router called `fallback.handle` and `methodNotAllowed(...)` directly.
+- **Fix**: both run behind the filters of the root builder, in the order they were added. The `400` to a path that does not
+  resolve within the root keeps answering before any filter runs: it is documented and tested (BUG-20261219-43), and the
+  request it refuses is not a request a filter could route.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

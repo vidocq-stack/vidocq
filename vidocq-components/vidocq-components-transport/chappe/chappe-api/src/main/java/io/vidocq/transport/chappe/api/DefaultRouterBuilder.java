@@ -282,7 +282,8 @@ final class DefaultRouterBuilder implements Router.Builder {
                 dynamicRoutes.add(r);
             }
         }
-        return new CompiledRouter(Map.copyOf(staticByPath), List.copyOf(dynamicRoutes), mountSnapshot, fallback);
+        return new CompiledRouter(
+                Map.copyOf(staticByPath), List.copyOf(dynamicRoutes), mountSnapshot, fallback, scope.frozen());
     }
 
     /**
@@ -339,18 +340,22 @@ final class DefaultRouterBuilder implements Router.Builder {
         private final List<Route> dynamicRoutes;
 
         private final List<Mount> mounts;
-        /** The handler answering when nothing matches. */
+        /** The handler answering when nothing matches, behind the filters of the root builder. */
         private final Handler fallback;
+        /** The filters of the root builder, which the answers of the router itself (404, 405) also pass through. */
+        private final Scope root;
 
         CompiledRouter(
                 Map<String, EnumMap<HttpMethod, Route>> staticIndex,
                 List<Route> dynamicRoutes,
                 List<Mount> mounts,
-                Handler fallback) {
+                Handler notFound,
+                Scope root) {
             this.staticIndex = staticIndex;
             this.dynamicRoutes = dynamicRoutes;
             this.mounts = mounts;
-            this.fallback = fallback;
+            this.root = root;
+            this.fallback = root.wrap(notFound);
         }
 
         /**
@@ -410,7 +415,8 @@ final class DefaultRouterBuilder implements Router.Builder {
 
             // 405 Method Not Allowed if path matches but method does not (RFC 9110 §15.5.6)
             if (allowedMethods != null) {
-                return methodNotAllowed(allowedMethods, tryHeadAsGet);
+                Set<HttpMethod> allowed = allowedMethods;
+                return root.wrap(_ -> methodNotAllowed(allowed, tryHeadAsGet)).handle(request);
             }
             return dispatchToMount(raw, request, path);
         }

@@ -370,7 +370,7 @@ Router.builder()
 
 Behavior:
 
-* automatic `405 Method Not Allowed` with the `Allow` header when the path matches but not the method.
+* automatic `405 Method Not Allowed` with the `Allow` header when the path matches but not the method. The `405`, and the `404` (or the `notFound` handler's answer) for a path no route and no mount matches, pass through the filters of the root builder like any answer, so an access log or a guard added with `filter` sees them; the `400` to a path that does not resolve (below) does not (BUG-20270101-113).
 * trailing slash transparent: `/users` and `/users/` map to the same route.
 * two routes of the same method and pattern are refused by `build()` <<router-duplicate-routes>> [.tag-new]#NEW#: the second could never answer.
 * percent-decoding on path params: `/users/John%20Doe` → `pathParams().get("id") = "John Doe"`.
