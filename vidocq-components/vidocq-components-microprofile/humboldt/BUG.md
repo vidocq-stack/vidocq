@@ -167,6 +167,37 @@
   action another filter registered) that closes the scope and ends the span when the response filter has not; the
   response filter and the action share `HumboldtServerResponseFilter.end`, which does nothing the second time. The
   incoming context is extracted from `Context.root()`.
+## BUG-20270101-253 — Query strings were recorded whole on spans, exported and logged
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-url-redaction)
+- **Severity**: low
+- **Module**: humboldt-rest
+- **Symptom**: `url.query` of a server span and the query of `url.full` of a client span held the raw query string, with
+  the parameters that carry credentials in many protocols (`access_token`, `code`, `api_key`, the signature of a signed
+  URL). The spans go to the exporters, the collector path and, with the `logging` exporter, to the application log.
+- **Minimal repro**: `UrlRedactionTest` (the server, client and configuration tests).
+- **Cause**: no value of the query was ever hidden.
+- **Fix**: `UrlRedaction.query` replaces the value of a parameter whose name (compared without case, after
+  percent-decoding) is in a fixed list (the names of the OpenTelemetry HTTP conventions and the usual credential names),
+  or in the system property `humboldt.http.redacted-query-keys`, by `REDACTED`; the rest of the query is kept as it
+  was. The configuration page says what the `logging` exporter writes. No key drops the query altogether.
+
+## BUG-20270101-254 — url.full kept the user information of a URL whose host name java.net.URI does not take as server-based
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-url-redaction)
+- **Severity**: low
+- **Module**: humboldt-rest
+- **Symptom**: the client filter dropped the user information of `url.full` only when `URI.getUserInfo()` was not null. For an
+  authority that `java.net.URI` reads as registry-based (a host name with an underscore, as container service names
+  have), `getUserInfo()` and `getHost()` are null while the string still holds `user:password@host`, so the URL was
+  recorded as it stood.
+- **Minimal repro**: `UrlRedactionTest.user_information_is_dropped_whatever_the_authority_looks_like`.
+- **Cause**: the decision was taken on the parsed user information, not on the raw authority.
+- **Fix**: the URL is rebuilt from its raw components (`UrlRedaction.url`), the authority cut at its last `@`, and it is
+  never recorded from `URI.toString()` except for an opaque URI, which has no authority. The query keeps its raw
+  encoding (the old rebuild decoded it).
 
 ## BUG-20260712-01 — hardcoded implementation version constant in the published api artifact
 

@@ -47,6 +47,11 @@ The `otel.*` keys have the same names everywhere, but who reads them differs. In
 | Yes, as a system property only
 | Yes, as a system property only
 
+| `humboldt.http.redacted-query-keys` (<<system-properties>>)
+| Yes, as a system property only
+| Yes, as a system property only
+| Yes, as a system property only
+
 | `otel.bsp.*` and the other keys of <<not-read>>
 | No: not read
 | No: not read
@@ -135,7 +140,7 @@ otel.exporter.otlp.protocol=http/protobuf
 
 | `otel.traces.exporter`, `otel.metrics.exporter`, `otel.logs.exporter`
 | `otlp`
-| Where each signal goes: `otlp`, `none`, `logging` (written in the log of the application) or `in-memory` (for tests). A name it does not know, `console` for example, means `otlp`, and the start says so [.tag-new]#NEW#: `OTEL_TRACES_EXPORTER (otel.traces.exporter): unknown value 'console', ignored: otlp applies. Accepted values: otlp, none, in-memory, logging`. <<no-collector,What if there is no collector?>>
+| Where each signal goes: `otlp`, `none`, `logging` (written in the log of the application) or `in-memory` (for tests). The `logging` exporter writes every attribute of a span, those of your application too: do not use it where the log is read by people who should not read them. A name it does not know, `console` for example, means `otlp`, and the start says so [.tag-new]#NEW#: `OTEL_TRACES_EXPORTER (otel.traces.exporter): unknown value 'console', ignored: otlp applies. Accepted values: otlp, none, in-memory, logging`. <<no-collector,What if there is no collector?>>
 |===
 
 [#endpoint-explained%collapsible]
@@ -398,4 +403,8 @@ No message says so: the key does nothing.
 | `humboldt.context.debug`
 | `false`
 | Adds to the warning `Context attach/detach order mismatch` the two places of the code to look at. It costs an exception for each span: not in production. xref:reference.adoc#context-debug[What the warning means].
+
+| `humboldt.http.redacted-query-keys`
+| empty
+| Names of query parameters, separated by commas, whose value the spans replace by `REDACTED`, in addition to the ones Humboldt always hides: `token`, `access_token`, `id_token`, `refresh_token`, `code`, `api_key`, `apikey`, `password`, `secret`, `client_secret`, `session`, `sid` and the signatures of signed URLs (`Signature`, `sig`, `AWSAccessKeyId`, `X-Goog-Signature`, `X-Amz-*`). Names are compared without case and after percent-decoding. It applies to `url.query` of a server span and to the query of `url.full` of a client span.
 |===

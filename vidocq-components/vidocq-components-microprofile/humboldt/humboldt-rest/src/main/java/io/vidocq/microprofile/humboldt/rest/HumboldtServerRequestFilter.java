@@ -55,7 +55,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>{@code http.route} — parameterized template (e.g. {@code /users/{id}}),
  *       rebuilt from the matched resource class and method ({@link ResourceInfo}) and the base path</li>
  *   <li>{@code url.path} — full path including the context root, without query string</li>
- *   <li>{@code url.query} — query string without the leading {@code ?} (if present)</li>
+ *   <li>{@code url.query} — query string without the leading {@code ?} (if present), credential parameters redacted</li>
  *   <li>{@code url.scheme} — http/https</li>
  *   <li>{@code server.address} — host of the request URI</li>
  *   <li>{@code server.port} — port of the request URI (omitted if it is the scheme default)</li>
@@ -150,7 +150,8 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
         // return a requestUri stripped of the context — reconstruct from baseUri + getPath().
         String urlPath = buildFullPath(uriInfo);
         URI source = (baseUri != null) ? baseUri : requestUri;
-        String urlQuery = requestUri != null ? requestUri.getRawQuery() : null; // null if absent
+        // null if absent; the values of credential parameters hidden
+        String urlQuery = requestUri != null ? UrlRedaction.query(requestUri.getRawQuery()) : null;
         String scheme = httpScheme(source != null ? source.getScheme() : null, requestContext);
         String serverAddress = source != null ? source.getHost() : null;
         int serverPort = source != null ? source.getPort() : -1;

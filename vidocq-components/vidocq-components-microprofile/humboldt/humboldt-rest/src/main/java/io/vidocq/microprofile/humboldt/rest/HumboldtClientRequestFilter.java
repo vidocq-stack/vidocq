@@ -45,7 +45,7 @@ import java.net.URI;
  * <p>Attributes set on the span:</p>
  * <ul>
  *   <li>{@code http.request.method} — GET/POST/...</li>
- *   <li>{@code url.full} — full request URL (without fragment)</li>
+ *   <li>{@code url.full} — full request URL (without user information and fragment, credential parameters of the query redacted)</li>
  *   <li>{@code server.address} — host from the request URI</li>
  *   <li>{@code server.port} — port from the request URI (omitted if standard port for the scheme)</li>
  * </ul>
@@ -133,20 +133,12 @@ public class HumboldtClientRequestFilter implements ClientRequestFilter {
     }
 
     /**
-     * Returns the URL stripped of the fragment (never transmitted over the wire) and
-     * of any userinfo — OTel best practices (RFC 7235 §5.1.2 + GDPR: no credentials
-     * in plain text in trace attributes).
+     * Returns the URL stripped of the fragment (never transmitted over the wire) and of any userinfo, with the values
+     * of the credential parameters of its query replaced: OTel best practices (RFC 7235 §5.1.2 + GDPR: no
+     * credentials in plain text in trace attributes).
      */
     private String sanitize(URI uri) {
-        if (uri.getUserInfo() == null && uri.getFragment() == null) {
-            return uri.toString();
-        }
-        try {
-            return new URI(uri.getScheme(), null, uri.getHost(), uri.getPort(),
-                    uri.getPath(), uri.getQuery(), null).toString();
-        } catch (Exception _) {
-            return uri.toString();
-        }
+        return UrlRedaction.url(uri);
     }
 
     private static boolean isDefaultPort(String scheme, int port) {

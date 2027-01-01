@@ -298,6 +298,9 @@ The warning is logged when a scope is closed while another context, attached aft
 | `url.path`
 | The path of `getUriInfo().getBaseUri()` (the context root) + `getUriInfo().getPath()`, normalized to `/`
 
+| `url.query`
+| The raw query of `getUriInfo().getRequestUri()`. The value of a parameter that usually holds a credential (`token`, `access_token`, `code`, `api_key`, a signature, ...) is replaced by `REDACTED`; the list is in the configuration page (`humboldt.http.redacted-query-keys`).
+
 | `url.scheme`
 | `getUriInfo().getBaseUri().getScheme()`, in lower case, when it is `http` or `https`. Any other scheme (a transport may take it from the request line) is replaced by `https` or `http` from `SecurityContext.isSecure()`, and the attribute is left out when the request has no security context. It is a label of `http.server.request.duration`, so it comes from a bounded set.
 
@@ -317,7 +320,7 @@ The warning is logged when a scope is closed while another context, attached aft
 [#client-spans]
 === Client spans
 
-`HumboldtClientRequestFilter` starts a CLIENT span for each call of a MicroProfile Rest Client (registered by `HumboldtMpRestClientListener`) or of a Jakarta REST `Client` (registered by `HumboldtClientTracingFeature`), named after the method, with `http.request.method`, `url.full` (without user info or fragment), `server.address` and `server.port` (left out for the scheme's default port), and injects the propagation headers. `HumboldtClientResponseFilter` adds `http.response.status_code` and ends it; any status `≥ 400` sets the span status to `ERROR`.
+`HumboldtClientRequestFilter` starts a CLIENT span for each call of a MicroProfile Rest Client (registered by `HumboldtMpRestClientListener`) or of a Jakarta REST `Client` (registered by `HumboldtClientTracingFeature`), named after the method, with `http.request.method`, `url.full` (without user info or fragment, and with the value of each credential parameter of the query replaced by `REDACTED`, see the `humboldt.http.redacted-query-keys` system property in the configuration page), `server.address` and `server.port` (left out for the scheme's default port), and injects the propagation headers. `HumboldtClientResponseFilter` adds `http.response.status_code` and ends it; any status `≥ 400` sets the span status to `ERROR`.
 
 A call that gets no response (refused connection, timeout, I/O error, interrupt at shutdown), or whose response filters do not all run, never reaches the response filter. With the Vidocq clients, Cyrano and `cassini-client`, the span still ends: the request filter leaves a listener under the request property `io.vidocq.rest.client.failure-listener` (`HumboldtClientRequestFilter.FAILURE_LISTENER_PROPERTY`) that they call with the failure (xref:cyrano::reference.adoc#call-failure-listener[Cyrano's call failure listener]). The span then ends with:
 
