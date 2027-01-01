@@ -21,6 +21,25 @@ suspected cause, status. Updated on every investigation.
   `VAUBAN_SJAR_KEYPASSWORD_FILE` or `-Dvauban.sjar.keypasswordfile` names, else from the system property, which still works
   and is warned about (the warning does not quote it). The README and the configuration page say so. No test of the
   CDI container behaviour is affected: the change is in the key lookup of `vauban-sjar` only.
+## BUG-20270101-269 — The Maven goals wrote text taken from a dependency jar to the log unescaped
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/vauban-modularize-log-escape)
+- **Severity**: low
+- **Module**: vauban-maven-plugin
+- **Symptom**: `vauban:modularize` escapes what it logs of a jar (`ReportText.escape`), but phase 7, the writing of the
+  patched jar, had no such guard: a `ServiceLoader.load` reference whose descriptor is no method descriptor, or a class
+  whose `this_class` holds a `.`, made the class-file reader or the descriptor builder throw an
+  `IllegalArgumentException` that quotes the text as the jar wrote it, and it left `ModularizeMojo.execute` as it was.
+  `vauban:enhance-dependencies` logged as warnings the name of a final method and the text of a load failure taken from
+  the jar, unescaped, although its reference page says a jar cannot add a line or an escape sequence to the log.
+- **Minimal repro**: `UntrustedJarWriteFailureTest` (two jars), `EnhanceDependenciesMojoTest.aMethodNameTheJarChoosesIsEscapedInTheWarning`.
+- **Cause**: the guard of the synthesis was not applied to the writing of the jar, and the second goal did not use `ReportText`.
+- **Fix**: phase 7 turns a `RuntimeException` or a `ZipException` of the writing into an `IllegalStateException` that names
+  the jar, with the message escaped and no cause, as the synthesis does; `ReportText.escape` is public and
+  `EnhanceDependenciesMojo` escapes each warning. Not done: a duplicate entry name is refused by the JDK with its own
+  `ZipException`, now covered by the same guard, and `ServiceLoaderCalls` still fails on a malformed lookup instead of leaving
+  the class alone.
 
 ## BUG-20270101-40 — The build's composite loader lists again the resources of a loader its parent reaches
 

@@ -131,4 +131,34 @@ class EnhanceDependenciesMojoTest {
         assertTrue(log.infos.stream().anyMatch(info -> info.startsWith("Vauban: enhanced widget-1.0.jar -> "
                 + "widget-1.0.jar (1 type(s); providers: [")), log.infos.toString());
     }
+
+    /** A method name of a class file may hold a line break and an escape sequence. */
+    @Test
+    void aMethodNameTheJarChoosesIsEscapedInTheWarning() throws Exception {
+        var jar = tmp.resolve("evil-1.0.jar");
+        var evil = java.lang.classfile.ClassFile.of().build(java.lang.constant.ClassDesc.of("com.acme.Evil"), cb -> cb
+                .withFlags(java.lang.classfile.ClassFile.ACC_PUBLIC)
+                .withMethodBody("<init>", java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void),
+                        java.lang.classfile.ClassFile.ACC_PUBLIC, code -> code
+                                .aload(0)
+                                .invokespecial(java.lang.constant.ConstantDescs.CD_Object, "<init>",
+                                        java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void))
+                                .return_())
+                .withMethodBody("bad\nWARN forged\u001bc", java.lang.constant.MethodTypeDesc.of(
+                        java.lang.constant.ConstantDescs.CD_void),
+                        java.lang.classfile.ClassFile.ACC_PUBLIC | java.lang.classfile.ClassFile.ACC_FINAL,
+                        java.lang.classfile.CodeBuilder::return_));
+        try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new JarEntry("com/acme/Evil.class"));
+            out.write(evil);
+            out.closeEntry();
+        }
+
+        var log = execute(List.of("com.acme.Evil"), artifact("evil", jar.toFile()));
+
+        var forged = log.warnings.stream().filter(w -> w.contains("non-static final method")).toList();
+        assertEquals(1, forged.size(), log.warnings.toString());
+        assertTrue(forged.getFirst().chars().noneMatch(c -> c < 0x20 || (c >= 0x7f && c <= 0x9f)), forged.getFirst());
+        assertTrue(forged.getFirst().contains("bad\\u000aWARN forged\\u001bc"), forged.getFirst());
+    }
 }

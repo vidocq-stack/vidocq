@@ -437,8 +437,16 @@ public final class Modularizer {
                     synthesize(jar, name, closure, options, uses, log);
             // The descriptor cannot declare a service the jar's callers define: declare it where it is looked up.
             ServiceLoaderCalls calls = new ServiceLoaderCalls();
-            Path out = ModuleDescriptorSynthesizer.writeJarWithDescriptor(
-                    jar, synthesized.moduleInfo(), outDir, calls);
+            Path out;
+            try {
+                out = ModuleDescriptorSynthesizer.writeJarWithDescriptor(
+                        jar, synthesized.moduleInfo(), outDir, calls);
+            } catch (RuntimeException | java.util.zip.ZipException e) {
+                // A constant of a class the jar holds, or the name of one of its entries, is quoted in the message as
+                // the jar wrote it: escaped, and the cause left out, since Maven prints the message of every cause.
+                throw new IllegalStateException("vauban:modularize — cannot write the patched jar of "
+                        + escape(jar.getFileName()) + ": " + escape(e.getMessage()));
+            }
             patched.add(out);
             if (calls.packages() > 0) {
                 log.accept(escape(jar.getFileName()) + ": ServiceLoader lookups declare their service at the call, in "

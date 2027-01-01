@@ -28,6 +28,8 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
 
+import io.vidocq.jakartaee.vauban.maven.modularize.ReportText;
+
 import java.io.File;
 import java.net.MalformedURLException;
 import java.net.URL;
@@ -100,7 +102,8 @@ public class EnhanceDependenciesMojo extends AbstractMojo {
                 }
             }
             for (var w : warnings) {
-                log.warn(w);
+                // A warning quotes what the dependency jar holds (a method name, the text of a LinkageError): escaped.
+                log.warn(ReportText.escape(w));
             }
             log.info("Vauban enhance-dependencies: enhanced copies in " + outDir + ". Put them on the "
                     + "module path ahead of the originals — they shadow the originals. Each copy "

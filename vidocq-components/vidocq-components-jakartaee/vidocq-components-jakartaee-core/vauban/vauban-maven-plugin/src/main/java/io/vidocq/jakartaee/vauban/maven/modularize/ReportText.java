@@ -30,7 +30,7 @@ import io.vidocq.jakartaee.vauban.maven.module.JavaNames;
  * ({@code vidocq:jlink} reads the {@code kept automatic: } lines back) or drive the terminal that
  * shows them. Every such value goes through {@link #escape} before it is logged or reported.
  */
-final class ReportText {
+public final class ReportText {
 
     private static final char LINE_SEPARATOR = 0x2028;
     private static final char PARAGRAPH_SEPARATOR = 0x2029;
@@ -43,7 +43,7 @@ final class ReportText {
      * separators. A backslash is doubled, so an escape in the output always comes from here.
      * {@code null} gives {@code "null"}, as string concatenation does.
      */
-    static String escape(Object value) {
+    public static String escape(Object value) {
         String s = String.valueOf(value);
         StringBuilder out = null;
         for (int i = 0; i < s.length(); i++) {
