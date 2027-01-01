@@ -9,8 +9,11 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
 ## BUG-20261223-01 — A `META-INF/persistence.xml` under `@VidocqTest` stops every test class: "declared 2 times"
 
 - **Date**: 2026-12-23
-- **Status**: OPEN
-- **Affected module**: `noether-jpa-core` (`PersistenceUnits.files`), with `vidocq-runtime-junit` (the test layer)
+- **Status**: FIXED on branch `fix/noether-persistence-xml-under-vidocqtest`, with the Vauban part on
+  `fix/vauban-composite-loader-ancestors` (BUG-20270101-40); both are needed
+- **Affected module**: `vidocq-runtime-core` (`TestApplicationLayer.create`, the test layer of `@VidocqTest`) and
+  `vauban-core` (`VaubanContainerBuilder.buildCompositeClassLoader`); seen through `noether-jpa-core`
+  (`PersistenceUnits.files`), which is not at fault
 - **Symptom**: an application whose `src/main/resources/META-INF/persistence.xml` declares a unit makes every
   `@VidocqTest` class fail at start with `jakarta.persistence.PersistenceException: Persistence unit default is declared
   2 times, in file:.../target/classes/META-INF/persistence.xml, file:.../target/vidocq-test-layer/<hash>/META-INF/persistence.xml:
@@ -34,11 +37,21 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   Then a test `@VidocqTest class T { @PersistenceContext EntityManager em; @Test @Transactional void persists() { em.persist(new Thing()); } }`
   and `./mvnw test`: the class fails at start with the message above. Changing `@VidocqTest` to
   `@VidocqIntegrationTest` (an HTTP call to a resource that persists) passes.
-- **Suspected cause (hypothesis, not investigated)**: the test layer merges the test and main outputs into
-  `target/vidocq-test-layer/<hash>/` (`TestLayerDirectory.merge`), a copy that carries the module's
-  `META-INF/persistence.xml`, while `target/classes` stays visible to the class loader. `PersistenceUnits.files` removes
-  a file the loader lists twice by URL only, so the two copies of one file are two declarations, and `duplicate` throws
-  (a duplicate name became an error with the Noether entry of 2026-11-13).
+- **Repro**: `TestApplicationLayerTest.aResourceOfTheMergedOutputsIsListedOnce` and its two siblings
+  (`vidocq-runtime-core`), `CompositeLoaderResourceTest.anAncestorOfTheFirstLoaderDoesNotListWhatIsHidden`
+  (`vauban-core`), and end to end `PersistenceXmlInProcessTest` (`vidocq-runtime-it-noether-xml-inprocess`, the
+  application of the reproduction above).
+- **Cause**: one file seen through two loaders. The test layer merges the test and main outputs into
+  `target/vidocq-test-layer/<hash>/` (`TestLayerDirectory.merge`), and the test JVM keeps `target/classes` and
+  `target/test-classes` on its class path. Two paths listed them again: the layer loader lists its parent's resources
+  first, and its parent was the test JVM's loader; and the composite loader Vauban installs as the context class loader
+  of the build also asks the loaders of every bean class, the test JVM's among them (the runtime's own beans). Each
+  `META-INF` file of the application came twice, as two URLs, and `PersistenceUnits.files`, right to dedup by URL
+  only, read two declarations of `default`.
+- **Fix**: the parent of a test layer's loader is `TestLayerParentLoader`, the test JVM's loader without the resources
+  of the merged outputs (the merge holds every one of their files, the test output's copy over the main output's);
+  and Vauban's composite leaves out the loaders its first loader already delegates to (BUG-20270101-40). The
+  duplicate-name error of Noether is unchanged.
 - **Investigations**:
   - 2026-12-23: re-run on current `main` (build into a scratch repository): `@VidocqTest` red with the message above,
     `@VidocqIntegrationTest` green. The same application with the unit declared by keys instead reports
@@ -46,6 +59,10 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   - 2027-01-01: still red with the fix of BUG-20261223-02 (branch `fix/noether-units-entities-under-vidocqtest`): an
     application `vidocq create` wrote, its keys replaced by the `persistence.xml` above, fails at start with `declared
     2 times`. Another cause: that fix names the application module, this bug reads one file twice.
+  - 2027-01-01: cause found. `TestApplicationLayerTest` listed `classes/META-INF/persistence.xml` and its copy in the
+    merge through the layer loader; with the layer's parent fixed alone, the end-to-end test still failed, the two
+    URLs in the other order: the build's composite loader had the test JVM's loader too. Both fixes together: the new
+    end-to-end test green (2 tests), red on each of them alone.
 
 ## BUG-20261223-02 — A persistence unit declared by keys manages 0 entities under `@VidocqTest`
 

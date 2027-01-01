@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+    <!--
+        The unit of the reproduction of BUG-20261223-01: no class element, no jta-data-source (the default Mansart
+        pool, vidocq.pool.url). Under @VidocqTest, target/classes and the copy of the test layer both held this file,
+        and the unit was declared twice.
+    -->
+    <persistence-unit name="default" transaction-type="JTA">
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="create"/>
+        </properties>
+    </persistence-unit>
+</persistence>

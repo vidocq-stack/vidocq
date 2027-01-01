@@ -55,7 +55,7 @@ public final class TestApplicationLayer implements Closeable {
     /**
      * Merges {@code roots} into {@code mergedDirectory}, the first root winning on the same path, and resolves it with
      * {@code libraries} into a new Vauban layer, whose parent loader is the context class loader of before any test
-     * layer was activated. Installs nothing.
+     * layer was activated, without the resources of {@code roots}: the merge alone gives them. Installs nothing.
      *
      * @param roots           the outputs of the application's module, the test output first; a missing one is skipped
      * @param mergedDirectory the directory that keeps the merges between runs, one per content
@@ -74,8 +74,10 @@ public final class TestApplicationLayer implements Closeable {
             // class-path launch — the runtime lives in the unnamed module
             parentLayer = ModuleLayer.boot();
         }
-        var appLayer = VaubanLayerFactory.createAppLayer(paths, parentLayer,
-                VidocqAppLayer.parentLoaderForTest(), VidocqAppLayer.pluginContext());
+        // the test JVM has the roots on its path too: their resources come from the merge alone (BUG-20261223-01)
+        var parentLoader = new TestLayerParentLoader(VidocqAppLayer.parentLoaderForTest(), roots);
+        var appLayer = VaubanLayerFactory.createAppLayer(paths, parentLayer, parentLoader,
+                VidocqAppLayer.pluginContext());
         var name = ModuleFinder.of(merged).findAll().stream()
                 .map(reference -> reference.descriptor().name())
                 .findFirst()
