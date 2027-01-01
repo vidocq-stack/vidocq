@@ -44,9 +44,11 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -358,25 +360,61 @@ public final class SchemaGenerator {
     private void collectProperties(Class<?> clazz,
                                    Map<String, Schema> properties,
                                    List<String> required) {
+        // A property is hidden as a whole, whichever declaration of it carries the annotation: the getter, the field
+        // or an override in a subclass.
+        Set<String> hidden = hiddenProperties(clazz);
         // Walk class hierarchy (skip Object).
         for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
-                addFieldProperty(f, properties, required);
+                addFieldProperty(f, hidden, properties, required);
             }
             // Also pick up bean-style getters not backed by a field.
             for (Method m : c.getDeclaredMethods()) {
                 if (isGetter(m)) {
-                    addGetterProperty(c, m, properties, required);
+                    addGetterProperty(c, m, hidden, properties, required);
                 }
             }
         }
     }
 
-    private void addFieldProperty(Field f, Map<String, Schema> properties, List<String> required) {
+    /**
+     * The names of the properties that a {@code @Schema(hidden = true)} hides, on a field or a getter of the class or of
+     * a superclass: the name of the member, and the name the annotation gives it.
+     */
+    private static Set<String> hiddenProperties(Class<?> clazz) {
+        Set<String> hidden = new HashSet<>();
+        for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (isHidden(f.getAnnotation(org.eclipse.microprofile.openapi.annotations.media.Schema.class))) {
+                    hidden.add(f.getName());
+                }
+            }
+            for (Method m : c.getDeclaredMethods()) {
+                addHiddenGetter(m, hidden);
+            }
+        }
+        return hidden;
+    }
+
+    /** Adds the names of the property of {@code m} to {@code hidden} when it is a getter marked hidden. */
+    private static void addHiddenGetter(Method m, Set<String> hidden) {
+        var ann = m.getAnnotation(org.eclipse.microprofile.openapi.annotations.media.Schema.class);
+        if (!isGetter(m) || !isHidden(ann)) {
+            return;
+        }
+        hidden.add(propertyNameOf(m));
+        if (!ann.name().isEmpty()) {
+            hidden.add(ann.name());
+        }
+    }
+
+    private void addFieldProperty(Field f, Set<String> hidden, Map<String, Schema> properties,
+                                  List<String> required) {
         int mods = f.getModifiers();
         var fieldAnn = f.getAnnotation(org.eclipse.microprofile.openapi.annotations.media.Schema.class);
         String name = f.getName();
-        if (Modifier.isStatic(mods) || f.isSynthetic() || isHidden(fieldAnn) || properties.containsKey(name)) {
+        if (Modifier.isStatic(mods) || f.isSynthetic() || isHidden(fieldAnn) || hidden.contains(name)
+                || properties.containsKey(name)) {
             return;
         }
         Schema propSchema = generate(f.getGenericType(), fieldAnn);
@@ -387,13 +425,17 @@ public final class SchemaGenerator {
         }
     }
 
-    private void addGetterProperty(Class<?> c, Method m, Map<String, Schema> properties, List<String> required) {
+    private void addGetterProperty(Class<?> c, Method m, Set<String> hidden, Map<String, Schema> properties,
+                                   List<String> required) {
         String derivedPropertyName = propertyNameOf(m);
         var ann = m.getAnnotation(org.eclipse.microprofile.openapi.annotations.media.Schema.class);
         if (derivedPropertyName == null || isHidden(ann) || isHidden(backingFieldSchema(c, derivedPropertyName))) {
             return;
         }
         String prop = (ann != null && !ann.name().isEmpty()) ? ann.name() : derivedPropertyName;
+        if (hidden.contains(derivedPropertyName) || hidden.contains(prop)) {
+            return;
+        }
         Schema existing = properties.get(prop);
         Schema propSchema;
         if (existing == null) {

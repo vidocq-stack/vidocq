@@ -10,7 +10,22 @@ Track reproducible bugs with:
 
 ## Entries
 
-### BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
+### BUG-20270101-258 — A property marked hidden on its getter, or on an override, was still published
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-hidden-property)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `SchemaGenerator.collectProperties` decided hiding per member: a field whose own `@Schema` did not
+  hide it was published first, and the getter of the same name, marked `@Schema(hidden = true)`, only returned, leaving
+  the property (and its `required` entry) in the schema. Likewise a getter marked hidden in a subclass override, or in
+  the superclass and overridden plainly in a subclass, was published by the other level of the hierarchy walk.
+- **Minimal repro**: `HiddenPropertyTest` (three tests).
+- **Cause**: no set of hidden names was carried across the fields and getters of the hierarchy.
+- **Fix**: the names hidden anywhere in the hierarchy, by a field or a getter (its member name and the name its
+  annotation gives), are collected before the walk and skipped at every level.
+
+## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 
 - **id**: BUG-20260715-01
 - **date**: 2026-07-15
