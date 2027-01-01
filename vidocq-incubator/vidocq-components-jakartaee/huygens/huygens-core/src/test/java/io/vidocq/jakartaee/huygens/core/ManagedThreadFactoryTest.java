@@ -77,7 +77,7 @@ class ManagedThreadFactoryTest {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                 try {
                     Files.delete(path);
-                } catch (IOException ignored) {
+                } catch (IOException _) {
                     // Best-effort cleanup of the temporary directory.
                 }
             });
@@ -168,8 +168,7 @@ class ManagedThreadFactoryTest {
     void forkJoinPoolAcceptsTheFactory() throws Exception {
         TestThreadContextProvider.VALUE.set("at-factory-creation");
         ManagedThreadFactory factory = Huygens.managedThreadFactory("forkjoin", contextService(), Thread.NORM_PRIORITY, false);
-        ForkJoinPool pool = new ForkJoinPool(2, factory, null, false);
-        try {
+        try (ForkJoinPool pool = new ForkJoinPool(2, factory, null, false)) {
             List<Callable<String>> tasks = List.of(
                     TestThreadContextProvider.VALUE::get,
                     TestThreadContextProvider.VALUE::get,
@@ -180,7 +179,6 @@ class ManagedThreadFactoryTest {
                 assertEquals("at-factory-creation", result.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             }
         } finally {
-            pool.shutdownNow();
             Huygens.shutdown(factory);
         }
     }

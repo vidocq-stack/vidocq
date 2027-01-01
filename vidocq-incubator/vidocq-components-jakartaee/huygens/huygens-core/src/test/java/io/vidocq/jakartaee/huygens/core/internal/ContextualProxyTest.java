@@ -55,6 +55,24 @@ class ContextualProxyTest {
         String farewell(String name);
     }
 
+    interface ThrowingAnything {
+        void run() throws Throwable;
+    }
+
+    @Test
+    void reflectiveProxyRethrowsABareThrowable() {
+        Throwable failure = new Throwable("neither an exception nor an error");
+        ThrowingAnything instance = () -> {
+            throw failure;
+        };
+        Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
+                Map.of(), List.of(ThrowingAnything.class), List.of());
+
+        Throwable thrown = assertThrows(Throwable.class, ((ThrowingAnything) proxy)::run);
+
+        assertSame(failure, thrown);
+    }
+
     interface Throwing {
         String call() throws Exception;
     }
@@ -176,11 +194,17 @@ class ContextualProxyTest {
     @Test
     void aClassOrANonImplementedInterfaceIsRefused() {
         Greeter instance = new Greeter();
+        List<ThreadContextProvider> noProviders = List.of();
+        ContextServiceSettings settings = settings();
+        Map<String, String> noProperties = Map.of();
+        List<Class<?>> aClass = List.of(String.class);
+        List<Class<?>> notImplemented = List.of(Greeting.class, Throwing.class);
+        List<ContextualProxyProvider> noProxyProviders = List.of();
 
         assertThrows(IllegalArgumentException.class, () -> ContextualProxies.createProxy(
-                List.of(), settings(), instance, Map.of(), List.of(String.class), List.of()));
+                noProviders, settings, instance, noProperties, aClass, noProxyProviders));
         assertThrows(IllegalArgumentException.class, () -> ContextualProxies.createProxy(
-                List.of(), settings(), instance, Map.of(), List.of(Greeting.class, Throwing.class), List.of()));
+                noProviders, settings, instance, noProperties, notImplemented, noProxyProviders));
     }
 
     @Test
@@ -195,7 +219,7 @@ class ContextualProxyTest {
         // Object methods must reach the instance without entering the captured context.
         assertEquals(instance.toString(), proxy.toString());
         assertEquals(instance.hashCode(), proxy.hashCode());
-        assertTrue(proxy.equals(instance));
+        assertEquals(proxy, instance);
         assertNotSame(instance, proxy);
     }
 
@@ -205,7 +229,7 @@ class ContextualProxyTest {
         Object proxy = ContextualProxies.createProxy(List.of(), settings(), instance,
                 Map.of(), List.of(Throwing.class), List.of());
 
-        Exception thrown = assertThrows(Exception.class, () -> ((Throwing) proxy).call());
+        Exception thrown = assertThrows(Exception.class, ((Throwing) proxy)::call);
 
         assertEquals("checked", thrown.getMessage());
     }
@@ -224,7 +248,8 @@ class ContextualProxyTest {
 
     @Test
     void getExecutionPropertiesOfAForeignObjectIsRefused() {
-        assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(new Object()));
+        Object foreign = new Object();
+        assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(foreign));
         assertThrows(IllegalArgumentException.class, () -> ContextualProxies.getExecutionProperties(null));
     }
 

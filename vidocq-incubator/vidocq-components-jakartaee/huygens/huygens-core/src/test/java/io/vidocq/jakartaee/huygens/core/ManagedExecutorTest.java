@@ -76,17 +76,22 @@ class ManagedExecutorTest {
         try {
             CountDownLatch release = new CountDownLatch(1);
             CountDownLatch started = new CountDownLatch(2);
+            // Counted down when a task starts beyond the bound of two async tasks.
+            CountDownLatch beyondBound = new CountDownLatch(1);
             AtomicInteger running = new AtomicInteger();
             AtomicInteger maxRunning = new AtomicInteger();
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < 6; i++) {
                 futures.add(executor.submit(() -> {
                     int now = running.incrementAndGet();
+                    if (now > 2) {
+                        beyondBound.countDown();
+                    }
                     maxRunning.accumulateAndGet(now, Math::max);
                     started.countDown();
                     try {
                         release.await();
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     } finally {
                         running.decrementAndGet();
@@ -96,7 +101,8 @@ class ManagedExecutorTest {
             }
             // The first two tasks hold the bound and wait; the four others cannot start.
             assertTrue(started.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-            Thread.sleep(200);
+            assertFalse(beyondBound.await(200, TimeUnit.MILLISECONDS),
+                    "tasks must not run beyond maxAsync");
             assertEquals(2, running.get());
             release.countDown();
             for (Future<?> future : futures) {
@@ -185,7 +191,9 @@ class ManagedExecutorTest {
             assertTrue(blockerStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
 
             AtomicBoolean supplierRan = new AtomicBoolean(false);
+            CountDownLatch supplierStarted = new CountDownLatch(1);
             CompletableFuture<String> future = executor.supplyAsync(() -> {
+                supplierStarted.countDown();
                 supplierRan.set(true);
                 return "result";
             });
@@ -196,9 +204,10 @@ class ManagedExecutorTest {
 
             // Release the blocker so the queued task can acquire the permit and run.
             release.countDown();
-            Thread.sleep(500);
+            // The supplier must not start although the task was dequeued.
+            assertFalse(supplierStarted.await(500, TimeUnit.MILLISECONDS),
+                    "The supplier ran although the future was cancelled");
 
-            // The supplier must not have run although the task was dequeued.
             assertFalse(supplierRan.get(), "The supplier ran although the future was cancelled");
         } finally {
             release.countDown();
@@ -220,13 +229,19 @@ class ManagedExecutorTest {
             assertTrue(blockerStarted.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
 
             AtomicBoolean runnableRan = new AtomicBoolean(false);
-            CompletableFuture<Void> future = executor.runAsync(() -> runnableRan.set(true));
+            CountDownLatch runnableStarted = new CountDownLatch(1);
+            CompletableFuture<Void> future = executor.runAsync(() -> {
+                runnableStarted.countDown();
+                runnableRan.set(true);
+            });
 
             assertTrue(future.cancel(false));
             assertTrue(future.isCancelled());
 
             release.countDown();
-            Thread.sleep(500);
+            // The runnable must not start although the task was dequeued.
+            assertFalse(runnableStarted.await(500, TimeUnit.MILLISECONDS),
+                    "The runnable ran although the future was cancelled");
 
             assertFalse(runnableRan.get(), "The runnable ran although the future was cancelled");
         } finally {
@@ -268,7 +283,7 @@ class ManagedExecutorTest {
     private static void awaitQuietly(CountDownLatch latch) {
         try {
             latch.await();
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
     }

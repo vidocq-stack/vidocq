@@ -71,7 +71,7 @@ class ManagedCompletableFutureTest {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                 try {
                     Files.delete(path);
-                } catch (IOException ignored) {
+                } catch (IOException _) {
                     // Best-effort cleanup of the temporary directory.
                 }
             });

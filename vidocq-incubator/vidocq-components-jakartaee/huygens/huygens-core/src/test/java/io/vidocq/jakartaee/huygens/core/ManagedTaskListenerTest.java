@@ -75,7 +75,7 @@ class ManagedTaskListenerTest {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                 try {
                     Files.delete(path);
-                } catch (IOException ignored) {
+                } catch (IOException _) {
                     // Best-effort cleanup of the temporary directory.
                 }
             });
@@ -143,7 +143,7 @@ class ManagedTaskListenerTest {
                 blockerStarted.countDown();
                 try {
                     release.await();
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             });
@@ -299,7 +299,7 @@ class ManagedTaskListenerTest {
             return done.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         }
 
-        private void record(String event, ManagedExecutorService executor) {
+        private void recordEvent(String event, ManagedExecutorService executor) {
             events.add(event);
             contexts.add(TestThreadContextProvider.VALUE.get());
             executors.add(executor);
@@ -307,23 +307,23 @@ class ManagedTaskListenerTest {
 
         @Override
         public void taskSubmitted(Future<?> future, ManagedExecutorService executor, Object task) {
-            record("submitted", executor);
+            recordEvent("submitted", executor);
         }
 
         @Override
         public void taskAborted(Future<?> future, ManagedExecutorService executor, Object task, Throwable exception) {
-            record("aborted:" + exception.getClass().getSimpleName(), executor);
+            recordEvent("aborted:" + exception.getClass().getSimpleName(), executor);
         }
 
         @Override
         public void taskDone(Future<?> future, ManagedExecutorService executor, Object task, Throwable exception) {
-            record("done:" + (exception == null ? "null" : exception.getClass().getSimpleName()), executor);
+            recordEvent("done:" + (exception == null ? "null" : exception.getClass().getSimpleName()), executor);
             done.countDown();
         }
 
         @Override
         public void taskStarting(Future<?> future, ManagedExecutorService executor, Object task) {
-            record("starting", executor);
+            recordEvent("starting", executor);
         }
     }
 
@@ -357,7 +357,7 @@ class ManagedTaskListenerTest {
                 blockerStarted.countDown();
                 try {
                     release.await();
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             });
@@ -365,16 +365,20 @@ class ManagedTaskListenerTest {
 
             // invokeAny on another thread: its tasks are queued, none can run.
             AtomicReference<Throwable> outcome = new AtomicReference<>();
+            CountDownLatch invokeReturned = new CountDownLatch(1);
             Thread invoking = new Thread(() -> {
                 try {
                     executor.invokeAny(List.of(() -> "a", () -> "b"));
                 } catch (Throwable t) {
                     outcome.set(t);
+                } finally {
+                    invokeReturned.countDown();
                 }
             });
             invoking.start();
-            // Give invokeAny time to submit its tasks (they queue on the bound).
-            Thread.sleep(200);
+            // Give invokeAny time to submit its tasks (they queue on the bound): none
+            // can run, so invokeAny is still waiting when the wait ends.
+            assertFalse(invokeReturned.await(200, TimeUnit.MILLISECONDS));
             Huygens.shutdown(executor);
             // invokeAny must return or throw, not hang.
             invoking.join(TIMEOUT_SECONDS * 1000);

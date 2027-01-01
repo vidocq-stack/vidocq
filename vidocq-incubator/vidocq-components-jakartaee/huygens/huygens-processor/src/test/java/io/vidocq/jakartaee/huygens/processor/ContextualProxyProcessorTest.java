@@ -685,7 +685,7 @@ class ContextualProxyProcessorTest {
             runner.events.clear();
             assertEquals("Greeter", proxy.toString());
             assertEquals(instance.hashCode(), proxy.hashCode());
-            assertTrue(proxy.equals(instance));
+            assertEquals(proxy, instance);
             assertTrue(runner.events.isEmpty(), "the Object methods entered the context: " + runner.events);
         }
     }

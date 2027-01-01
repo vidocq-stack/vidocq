@@ -20,6 +20,7 @@
 package io.vidocq.jakartaee.huygens.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -157,17 +158,22 @@ class ManagedExecutorNestingTest {
         try {
             CountDownLatch release = new CountDownLatch(1);
             CountDownLatch started = new CountDownLatch(1);
+            // Counted down when a task starts beyond the bound of one async task.
+            CountDownLatch beyondBound = new CountDownLatch(1);
             AtomicInteger running = new AtomicInteger();
             AtomicInteger maxRunning = new AtomicInteger();
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 futures.add(executor.submit(() -> {
                     int now = running.incrementAndGet();
+                    if (now > 1) {
+                        beyondBound.countDown();
+                    }
                     maxRunning.accumulateAndGet(now, Math::max);
                     started.countDown();
                     try {
                         release.await();
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                     } finally {
                         running.decrementAndGet();
@@ -177,7 +183,8 @@ class ManagedExecutorNestingTest {
             }
             // The first task holds the single permit and waits; the others cannot start.
             assertTrue(started.await(5, TimeUnit.SECONDS));
-            Thread.sleep(200);
+            assertFalse(beyondBound.await(200, TimeUnit.MILLISECONDS),
+                    "independent tasks must not run beyond maxAsync");
             assertEquals(1, running.get(), "independent tasks must not run beyond maxAsync");
             release.countDown();
             for (Future<?> future : futures) {
@@ -197,7 +204,8 @@ class ManagedExecutorNestingTest {
         ManagedExecutorService executor = Huygens.managedExecutorService("managed-task",
                 ExecutorSettings.defaults(), null);
         try {
-            assertThrows(IllegalArgumentException.class, () -> executor.runAsync(new ManagedRunnable()));
+            ManagedRunnable task = new ManagedRunnable();
+            assertThrows(IllegalArgumentException.class, () -> executor.runAsync(task));
         } finally {
             Huygens.shutdown(executor);
         }
@@ -209,7 +217,8 @@ class ManagedExecutorNestingTest {
         ManagedExecutorService executor = Huygens.managedExecutorService("managed-task",
                 ExecutorSettings.defaults(), null);
         try {
-            assertThrows(IllegalArgumentException.class, () -> executor.supplyAsync(new ManagedSupplier()));
+            ManagedSupplier task = new ManagedSupplier();
+            assertThrows(IllegalArgumentException.class, () -> executor.supplyAsync(task));
         } finally {
             Huygens.shutdown(executor);
         }
@@ -222,7 +231,8 @@ class ManagedExecutorNestingTest {
                 ExecutorSettings.defaults(), null);
         try {
             CompletableFuture<Object> future = executor.completedFuture("x");
-            assertThrows(IllegalArgumentException.class, () -> future.thenRun(new ManagedRunnable()));
+            ManagedRunnable task = new ManagedRunnable();
+            assertThrows(IllegalArgumentException.class, () -> future.thenRun(task));
         } finally {
             Huygens.shutdown(executor);
         }
@@ -235,7 +245,8 @@ class ManagedExecutorNestingTest {
                 ExecutorSettings.defaults(), null);
         try {
             CompletableFuture<Object> future = executor.completedFuture("x");
-            assertThrows(IllegalArgumentException.class, () -> future.thenApplyAsync(new ManagedFunction()));
+            ManagedFunction task = new ManagedFunction();
+            assertThrows(IllegalArgumentException.class, () -> future.thenApplyAsync(task));
         } finally {
             Huygens.shutdown(executor);
         }
@@ -248,7 +259,8 @@ class ManagedExecutorNestingTest {
                 ExecutorSettings.defaults(), null);
         try {
             CompletableFuture<Object> future = executor.completedFuture("x");
-            assertThrows(IllegalArgumentException.class, () -> future.exceptionally(new ManagedExceptionFunction()));
+            ManagedExceptionFunction task = new ManagedExceptionFunction();
+            assertThrows(IllegalArgumentException.class, () -> future.exceptionally(task));
         } finally {
             Huygens.shutdown(executor);
         }
@@ -261,7 +273,8 @@ class ManagedExecutorNestingTest {
                 ExecutorSettings.defaults(), null);
         try {
             CompletableFuture<Object> future = executor.completedFuture("x");
-            assertThrows(IllegalArgumentException.class, () -> future.completeAsync(new ManagedSupplier()));
+            ManagedSupplier task = new ManagedSupplier();
+            assertThrows(IllegalArgumentException.class, () -> future.completeAsync(task));
         } finally {
             Huygens.shutdown(executor);
         }
@@ -284,6 +297,7 @@ class ManagedExecutorNestingTest {
     private static final class ManagedRunnable implements Runnable, ManagedTask {
         @Override
         public void run() {
+            // Nothing to run: the refusal happens before the task runs.
         }
 
         @Override

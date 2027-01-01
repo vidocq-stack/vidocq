@@ -45,6 +45,7 @@ public class TestThreadContextProvider implements ThreadContextProvider {
     private static final AtomicInteger IDS = new AtomicInteger();
 
     public TestThreadContextProvider() {
+        // The ServiceLoader instantiates the provider through this constructor.
     }
 
     @Override

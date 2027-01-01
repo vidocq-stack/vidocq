@@ -87,7 +87,7 @@ class ContextServiceTest {
             paths.sorted(Comparator.reverseOrder()).forEach(path -> {
                 try {
                     Files.delete(path);
-                } catch (IOException ignored) {
+                } catch (IOException _) {
                     // Best-effort cleanup of the temporary directory.
                 }
             });
@@ -249,7 +249,7 @@ class ContextServiceTest {
     }
 
     @Test
-    void submitCompletesExceptionallyWhenBeginThrows() throws Exception {
+    void submitCompletesExceptionallyWhenBeginThrows() {
         ContextService context = contextService();
         ManagedExecutorService executor = Huygens.managedExecutorService("fail-begin", ExecutorSettings.defaults(), context);
         try {
@@ -265,7 +265,7 @@ class ContextServiceTest {
     }
 
     @Test
-    void supplyAsyncCompletesExceptionallyWhenBeginThrows() throws Exception {
+    void supplyAsyncCompletesExceptionallyWhenBeginThrows() {
         ContextService context = contextService();
         ManagedExecutorService executor = Huygens.managedExecutorService("fail-begin-async", ExecutorSettings.defaults(), context);
         try {
@@ -319,7 +319,7 @@ class ContextServiceTest {
         Runnable outer = context.contextualRunnable(() -> {
             try {
                 inner.run();
-            } catch (IllegalStateException expected) {
+            } catch (IllegalStateException _) {
                 caught.set(true);
             }
         });
@@ -327,7 +327,7 @@ class ContextServiceTest {
         outer.run();
         assertTrue(caught.get());
         assertEquals("v3", TestThreadContextProvider.VALUE.get());
-        assertEquals(List.of("begin:v2", "begin:v1", "end:v1", "end:v2"), TestThreadContextProvider.EVENTS);
+        assertEquals(TestThreadContextProvider.EVENTS, List.of("begin:v2", "begin:v1", "end:v1", "end:v2"));
     }
 
     @Test
@@ -436,12 +436,15 @@ class ContextServiceTest {
 
     @Test
     void unknownContextTypeListedFails() {
-        assertThrows(IllegalStateException.class, () -> Huygens.contextService(
-                new ContextServiceSettings(Set.of("Remaining", "NoSuchContextType"), Set.of(), Set.of())));
-        assertThrows(IllegalStateException.class, () -> Huygens.contextService(
-                new ContextServiceSettings(Set.of(), Set.of("NoSuchContextType"), Set.of())));
-        assertThrows(IllegalStateException.class, () -> Huygens.contextService(
-                new ContextServiceSettings(Set.of(), Set.of(), Set.of("NoSuchContextType"))));
+        ContextServiceSettings unknownPropagated = new ContextServiceSettings(
+                Set.of("Remaining", "NoSuchContextType"), Set.of(), Set.of());
+        ContextServiceSettings unknownCleared = new ContextServiceSettings(
+                Set.of(), Set.of("NoSuchContextType"), Set.of());
+        ContextServiceSettings unknownUnchanged = new ContextServiceSettings(
+                Set.of(), Set.of(), Set.of("NoSuchContextType"));
+        assertThrows(IllegalStateException.class, () -> Huygens.contextService(unknownPropagated));
+        assertThrows(IllegalStateException.class, () -> Huygens.contextService(unknownCleared));
+        assertThrows(IllegalStateException.class, () -> Huygens.contextService(unknownUnchanged));
         // "Transaction" and "Remaining" are built-in identifiers, "Application"
         // has its built-in provider: none of them requires a provider service.
         assertDoesNotThrow(() -> Huygens.contextService(
@@ -515,6 +518,7 @@ class ContextServiceTest {
         Flow.Subscriber<String> delegate = new Flow.Subscriber<>() {
             @Override
             public void onSubscribe(Flow.Subscription subscription) {
+                // No subscription is signalled in this test.
             }
 
             @Override
@@ -524,10 +528,12 @@ class ContextServiceTest {
 
             @Override
             public void onError(Throwable throwable) {
+                // No error is signalled in this test.
             }
 
             @Override
             public void onComplete() {
+                // No completion is signalled in this test.
             }
         };
         TestThreadContextProvider.VALUE.set("submitter");
@@ -544,6 +550,7 @@ class ContextServiceTest {
         Flow.Processor<String, String> delegate = new Flow.Processor<>() {
             @Override
             public void onSubscribe(Flow.Subscription subscription) {
+                // No subscription is signalled in this test.
             }
 
             @Override
@@ -553,14 +560,17 @@ class ContextServiceTest {
 
             @Override
             public void onError(Throwable throwable) {
+                // No error is signalled in this test.
             }
 
             @Override
             public void onComplete() {
+                // No completion is signalled in this test.
             }
 
             @Override
             public void subscribe(Flow.Subscriber<? super String> subscriber) {
+                // No subscriber is attached in this test.
             }
         };
         TestThreadContextProvider.VALUE.set("submitter");
