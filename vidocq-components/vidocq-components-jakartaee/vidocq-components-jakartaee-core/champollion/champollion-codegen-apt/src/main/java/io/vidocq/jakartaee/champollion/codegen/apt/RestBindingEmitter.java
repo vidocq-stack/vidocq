@@ -564,8 +564,14 @@ final class RestBindingEmitter {
             r.append("        if (e != jakarta.json.stream.JsonParser.Event.START_ARRAY) throw __expected(\"an array\", e);\n");
             r.append(I8).append(impl).append('<').append(render(elem)).append("> c = new ").append(impl)
                     .append("<>();\n");
+            // A set refuses an array that sends many distinct elements to one bin: it would cost the square of the array.
+            boolean set = "java.util.Set".equals(erased);
+            if (set) {
+                r.append("        io.vidocq.jakartaee.champollion.jsonb.spi.SetElements<").append(render(elem))
+                        .append("> s = new io.vidocq.jakartaee.champollion.jsonb.spi.SetElements<>(c);\n");
+            }
             r.append("        while ((e = p.next()) != jakarta.json.stream.JsonParser.Event.END_ARRAY) {\n");
-            r.append("            c.add(e == jakarta.json.stream.JsonParser.Event.VALUE_NULL ? null : ")
+            r.append("            ").append(set ? "s" : "c").append(".add(e == jakarta.json.stream.JsonParser.Event.VALUE_NULL ? null : ")
                     .append(elemReader).append(WITH_EVENT);
             r.append("        }\n        return c;\n");
         } else if (RestBindings.MAP.equals(erased)) {

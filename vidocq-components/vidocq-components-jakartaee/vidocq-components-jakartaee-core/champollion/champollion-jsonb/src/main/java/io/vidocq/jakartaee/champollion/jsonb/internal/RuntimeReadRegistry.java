@@ -21,6 +21,7 @@ package io.vidocq.jakartaee.champollion.jsonb.internal;
 
 import io.vidocq.jakartaee.champollion.jsonb.spi.DeserializerParser;
 import io.vidocq.jakartaee.champollion.jsonb.spi.PrimedJsonParser;
+import io.vidocq.jakartaee.champollion.jsonb.spi.SetElements;
 import io.vidocq.jakartaee.champollion.jsonp.internal.NumberLimits;
 import jakarta.json.bind.JsonbException;
 import jakarta.json.stream.JsonParser;
@@ -1623,16 +1624,21 @@ final class RuntimeReadRegistry {
         return new LinkedHashMap<>();
     }
 
+    @SuppressWarnings("unchecked")
     private BindingReader collectionReader(BindingReader elemReader, Class<?> raw) {
         return parser -> {
             JsonParser.Event e = parser.next();
             if (e == JsonParser.Event.VALUE_NULL) return null;
             if (e != JsonParser.Event.START_ARRAY) throw new JsonbException("Expected array, got " + e);
             java.util.Collection<Object> out = newCollectionFor(raw);
+            // A set refuses an array that sends many distinct elements to one bin (it would cost the square of the array).
+            var elements = out instanceof java.util.Set<?> set ? new SetElements<Object>((java.util.Set<Object>) set) : null;
             while (true) {
                 JsonParser.Event tok = parser.next();
                 if (tok == JsonParser.Event.END_ARRAY) return out;
-                out.add(elemReader.read(new PrimedJsonParser(tok, parser)));
+                Object element = elemReader.read(new PrimedJsonParser(tok, parser));
+                if (elements != null) elements.add(element);
+                else out.add(element);
             }
         };
     }

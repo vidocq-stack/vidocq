@@ -37,6 +37,24 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Fix**: `ChampollionJsonArray` and `ChampollionJsonObject` write their text with a package-private `appendTo` that
   the two `toString()` methods and each other call, into one buffer; the text is the same. Other `JsonValue`
   implementations are appended with their own `toString()`.
+## BUG-20270101-202 — JSON-B: a `Set` read from an array has no bound on elements that share one hash code
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-jsonb-set-collisions)
+- **Severity**: medium (availability: a request body costs CPU as the square of its size)
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry.collectionReader`, new `spi.SetElements`),
+  `champollion-codegen-apt` (`RestBindingEmitter`).
+- **Symptom**: a `Set<E>` property whose elements are not `Comparable` and hash by content (a record, a bean, a
+  list, a map, `Object`) reads an array of 20,000 elements with one hash code in about 4.5 s, in the runtime and in the
+  generated REST bindings; the time grows with the square of the array.
+- **Minimal repro**: `SetElementsCollisionTest` (runtime), `RestBindingsSetCollisionTest` (generated binding), red
+  before the fix (no refusal).
+- **Cause**: the readers add each element to a `HashSet` / `LinkedHashSet`; the bin of elements with one hash code
+  is searched with `equals` at each insertion when they cannot be ordered.
+- **Fix**: `SetElements` fills the set and counts the distinct elements per hash code for elements that are not
+  `Comparable` and for sets that are not sorted; the 257th is refused with a `JsonbException`. The runtime reader and the
+  emitted REST readers use it. The limit is fixed (256), not configurable: no legitimate set has that many distinct
+  elements with one hash code.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 
