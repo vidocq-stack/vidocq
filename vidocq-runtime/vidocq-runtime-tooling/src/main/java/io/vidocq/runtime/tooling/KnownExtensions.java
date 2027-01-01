@@ -171,17 +171,22 @@ public final class KnownExtensions {
             return null;
         }
         String trimmed = id.trim();
+        String prefix = prefixOf(trimmed);
         Optional<RegistryEntry> known = byId(trimmed);
         if (known.isPresent()) {
             return known.get().id();
         }
-        List<String> starting = startingWith(trimmed);
+        List<String> starting = startingWith(prefix);
         return starting.size() == 1 ? starting.getFirst() : trimmed;
     }
 
-    /** The catalog ids that start with the function {@code id} names ({@code rest} → {@code rest-cassini}, ...). */
-    private static List<String> startingWith(String id) {
-        String prefix = id.toLowerCase(Locale.ROOT) + "-";
+    /** The prefix of the catalog ids of the function {@code id} names: {@code rest} → {@code rest-}. */
+    private static String prefixOf(String id) {
+        return id.toLowerCase(Locale.ROOT) + "-";
+    }
+
+    /** The catalog ids that start with {@code prefix} ({@code rest-} → {@code rest-cassini}, ...). */
+    private static List<String> startingWith(String prefix) {
         return CATALOG.stream().map(RegistryEntry::id).filter(c -> c.startsWith(prefix)).toList();
     }
 
@@ -223,7 +228,7 @@ public final class KnownExtensions {
     }
 
     private static IllegalArgumentException unknown(String id) {
-        List<String> starting = startingWith(id);
+        List<String> starting = startingWith(prefixOf(id));
         if (starting.size() > 1) {
             return new IllegalArgumentException("ambiguous: several extensions of the Vidocq catalog start with it: "
                     + String.join(", ", starting) + ". Name one of them.");

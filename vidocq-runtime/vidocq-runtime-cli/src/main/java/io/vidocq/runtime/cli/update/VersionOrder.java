@@ -84,7 +84,7 @@ final class VersionOrder {
 
     private static int compareQualifiers(List<String> x, List<String> y) {
         for (int i = 0; i < Math.max(x.size(), y.size()); i++) {
-            int c = compareTokens(i < x.size() ? x.get(i) : null, i < y.size() ? y.get(i) : null);
+            int c = compareTokens(i < x.size() ? x.get(i) : "", i < y.size() ? y.get(i) : "");
             if (c != 0) {
                 return c;
             }
@@ -92,10 +92,10 @@ final class VersionOrder {
         return 0;
     }
 
-    /** Two tokens of a qualifier; {@code null} for a missing one, which stands for the release. */
+    /** Two tokens of a qualifier; an empty one for a missing one, which stands for the release. */
     private static int compareTokens(String a, String b) {
-        boolean aNumber = a != null && Character.isDigit(a.charAt(0));
-        boolean bNumber = b != null && Character.isDigit(b.charAt(0));
+        boolean aNumber = !a.isEmpty() && Character.isDigit(a.charAt(0));
+        boolean bNumber = !b.isEmpty() && Character.isDigit(b.charAt(0));
         if (aNumber && bNumber) {
             return new BigInteger(a).compareTo(new BigInteger(b));
         }
@@ -107,6 +107,6 @@ final class VersionOrder {
     }
 
     private static int rank(String word) {
-        return word == null ? RELEASE : RANKS.getOrDefault(word, OTHER);
+        return word.isEmpty() ? RELEASE : RANKS.getOrDefault(word, OTHER);
     }
 }
