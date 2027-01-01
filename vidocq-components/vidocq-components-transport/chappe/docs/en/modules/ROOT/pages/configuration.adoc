@@ -1281,7 +1281,7 @@ They apply however Chappe runs: in a Vidocq application, from a `main`, or with 
 java -Dio.vidocq.chappe.grpc.inflateBudget=134217728 ...
 ----
 
-*The server-wide budget.* `io.vidocq.chappe.grpc.serverInflateBudget` bounds what the calls of all the connections hold together, 256 MiB by default, eight connection budgets: a client that opens many connections cannot make the server hold more than that, whatever the number. A call that does not fit in what the server has left ends with `RESOURCE_EXHAUSTED` too. Raise it with `-Dio.vidocq.chappe.grpc.serverInflateBudget=<bytes>` for a server with many busy gRPC clients and a large heap; it is read once.
+*The server-wide budget.* `io.vidocq.chappe.grpc.serverInflateBudget` bounds what the calls of all the connections hold together, 256 MiB by default, eight connection budgets: a client that opens many connections cannot make the server hold more than that, whatever the number. One client address (an IPv4 address, an IPv6 /64 prefix) may hold a quarter of it, 64 MiB by default, so that one client cannot use it all up: the others keep the rest. A call that does not fit in what the server has left, or in what is left of the share of its client address, ends with `RESOURCE_EXHAUSTED` too, even a call whose message is small: the 64 KiB a small message is granted past the budget of its connection is granted only while the server and that share have the room for it. The status message does not say how much room is left. Raise it with `-Dio.vidocq.chappe.grpc.serverInflateBudget=<bytes>` for a server with many busy gRPC clients and a large heap; it is read once.
 
 *What it does not cover.* Uncompressed messages. Details: xref:reference.adoc#request-body-limits[Request body limits].
 ====

@@ -102,7 +102,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
         // Inbound grpc-encoding negotiation (same logic as GrpcCallImpl).
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = GrpcCallImpl.unsupportedEncoding(clientEncoding);
-        this.inflation = GrpcCallImpl.inflation(connection);
+        this.inflation = GrpcCallImpl.inflation(connection, request.remoteAddress());
         this.frameReader = GrpcCallImpl.frameReader(clientEncoding, inflation);
 
         // TEXT mode body: read all then Base64-decode. V1 assumes a single

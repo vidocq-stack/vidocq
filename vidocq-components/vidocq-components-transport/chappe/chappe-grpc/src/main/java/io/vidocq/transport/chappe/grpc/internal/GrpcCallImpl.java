@@ -22,6 +22,7 @@ package io.vidocq.transport.chappe.grpc.internal;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -92,15 +93,18 @@ public final class GrpcCallImpl implements GrpcCall {
         // the normal pipeline (trailers-only response).
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = unsupportedEncoding(clientEncoding);
-        this.inflation = inflation(connection);
+        this.inflation = inflation(connection, request.remoteAddress());
         this.frameReader = frameReader(clientEncoding, inflation);
         this.bodyStream = stream.createBody().asInputStream();
     }
 
-    /** The gzip decompressor of a call, charging the inflated messages to {@code connection}'s budget. */
-    static GrpcInflation inflation(Http2Connection connection) {
+    /**
+     * The gzip decompressor of a call, charging the inflated messages to {@code connection}'s budget, and to the share
+     * of the server's budget of the client address {@code remote}.
+     */
+    static GrpcInflation inflation(Http2Connection connection, InetSocketAddress remote) {
         return new GrpcInflation(
-                connection.attachment(GrpcInflateBudget.class, GrpcInflateBudget::new),
+                connection.attachment(GrpcInflateBudget.class, () -> new GrpcInflateBudget(remote)),
                 GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE);
     }
 

@@ -290,6 +290,30 @@ cause hypothesis, and status.
 - **Fix**: both run behind the filters of the root builder, in the order they were added. The `400` to a path that does not
   resolve within the root keeps answering before any filter runs: it is documented and tested (BUG-20261219-43), and the
   request it refuses is not a request a filter could route.
+## BUG-20270101-100 — gRPC: one client address could use up the server's gzip inflate budget, and small messages were granted past it
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-grpc-inflate-budget)
+- **Module**: `chappe-grpc` (`GrpcServerInflateBudget`, `GrpcInflateBudget`, `GrpcCallImpl`, `GrpcWebCallImpl`)
+- **Symptom**: (1) the calls of one client address, on a few connections of 32 MiB each (eight fill the 256 MiB of the
+  server), could hold the whole server-wide inflate budget: every gzip message of every other client past 64 KiB was
+  then refused with `RESOURCE_EXHAUSTED`. (2) The 64 KiB that a message is granted whatever the room left was granted
+  by both budgets even when nothing was left, and nothing counted the calls holding such a message: the excess was
+  64 KiB per concurrent call, about 6.4 MiB per connection at 100 streams, times the connections, contrary to what the
+  Javadoc and the reference page said (the heap the inflation pins is bounded whatever the number of connections).
+  The status message also told the client how many bytes the server had left.
+- **Minimal repro**: `GrpcServerInflateBudgetTest.oneClientAddressCannotHoldMoreThanAQuarterOfTheServerBudget`,
+  `aSmallMessageIsRefusedOnceTheServerHasNoRoomForIt`, `manySmallMessagesNeverHoldMoreThanTheServerBudget`,
+  `theRefusalsForTheServerBudgetCarryNoCountOfTheRoomLeft`.
+- **Cause**: the server budget was one counter with no share per client, and both `reserve` methods clamped the grant
+  up to the small-message floor instead of to the room.
+- **Fix**: the budget of a connection knows the key of its client address (IPv4 address, IPv6 /64, as for the
+  connection limits), and the server budget keeps a counter per address: an address may hold a quarter of the budget
+  (64 MiB by default); a message past what is left of that share ends its call with `RESOURCE_EXHAUSTED`. The floor
+  is no longer granted past the room: what the server and the share of the address have left bounds every grant,
+  small messages included, so what the calls hold never exceeds the server budget. The status message names the
+  budget that refused the message and no count of bytes. Javadoc, `reference.adoc`, `configuration.adoc` and the
+  module page updated.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

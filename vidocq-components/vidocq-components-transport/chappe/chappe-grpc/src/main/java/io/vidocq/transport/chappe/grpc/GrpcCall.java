@@ -65,10 +65,11 @@ public interface GrpcCall {
      * Over HTTP/2, the {@code grpc-encoding: gzip} messages the calls of one connection have received share a
      * budget once inflated, 32 MiB by default (system property {@code io.vidocq.chappe.grpc.inflateBudget}, in
      * bytes). Each call counts only its last message, until it reads the next one, completes or its handler
-     * returns; a message of 64 KiB or less inflated always passes. The budget does not bound a message the
-     * handler keeps past those points, nor uncompressed messages. All the connections of the server also share a
-     * budget, 256 MiB by default (system property {@code io.vidocq.chappe.grpc.serverInflateBudget}, in bytes), which
-     * refuses a message the same way.
+     * returns; a message of 64 KiB or less inflated passes while the server has the room for it. The budget does not
+     * bound a message the handler keeps past those points, nor uncompressed messages. All the connections of the
+     * server also share a budget, 256 MiB by default (system property
+     * {@code io.vidocq.chappe.grpc.serverInflateBudget}, in bytes), of which one client address may hold a quarter:
+     * a message past what is left of either is refused the same way.
      *
      * @return the message bytes, or {@code null} if the client half-closed (END_STREAM)
      * @throws IOException if I/O or framing fails. Over HTTP/2, a message larger than 4 MiB, on the

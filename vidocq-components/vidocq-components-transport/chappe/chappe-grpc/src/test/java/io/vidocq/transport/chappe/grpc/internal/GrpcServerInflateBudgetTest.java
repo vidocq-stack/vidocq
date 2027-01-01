@@ -20,12 +20,15 @@
 package io.vidocq.transport.chappe.grpc.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.util.ArrayList;
@@ -38,6 +41,7 @@ import io.vidocq.transport.chappe.api.ServerConfig;
 import io.vidocq.transport.chappe.http.ConnectionInfo;
 import io.vidocq.transport.chappe.http.h2.Http2Connection;
 import io.vidocq.transport.chappe.http.h2.Http2Stream;
+import io.vidocq.transport.chappe.http.internal.OrphanedHandlers;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -80,13 +84,13 @@ class GrpcServerInflateBudgetTest {
         var server = new GrpcServerInflateBudget(3L * SIZE);
         var inflations = new ArrayList<GrpcInflation>();
         for (int i = 0; i < 3; i++) {
-            var inflation = new GrpcInflation(new GrpcInflateBudget(MAX, server), MAX);
+            var inflation = call(server, MAX, null);
             assertEquals(SIZE, inflation.decompress(gzip(new byte[SIZE])).length);
             inflations.add(inflation);
         }
         assertEquals(3L * SIZE, server.held());
 
-        var late = new GrpcInflation(new GrpcInflateBudget(MAX, server), MAX);
+        var late = call(server, MAX, null);
         var refusal = assertThrows(GrpcMessageTooLargeException.class, () -> late.decompress(gzip(new byte[SIZE])));
 
         assertTrue(refusal.getMessage().contains("server"), refusal.getMessage());
@@ -100,18 +104,131 @@ class GrpcServerInflateBudgetTest {
         assertEquals(0, server.held());
     }
 
+    /** A small message is granted only while the server has the room for it: there is no free floor any more. */
     @Test
-    void aSmallMessageIsDeliveredWhateverTheServerHasLeft() throws IOException {
+    void aSmallMessageIsRefusedOnceTheServerHasNoRoomForIt() {
         var server = new GrpcServerInflateBudget(0);
-        var inflation = new GrpcInflation(new GrpcInflateBudget(MAX, server), MAX);
 
-        assertEquals(SMALL, inflation.decompress(gzip(new byte[SMALL])).length);
+        var refusal = assertThrows(GrpcMessageTooLargeException.class, () -> call(server, MAX, null)
+                .decompress(gzip(new byte[10])));
+
+        assertTrue(refusal.getMessage().contains("server"), refusal.getMessage());
+        assertEquals(0, server.held());
+    }
+
+    @Test
+    void aSmallMessageIsDeliveredWhileTheServerHasRoomForIt() throws IOException {
+        var server = new GrpcServerInflateBudget(SMALL + 10L);
+        var inflation = call(server, 0, null);
+
+        assertEquals(SMALL, inflation.decompress(gzip(new byte[SMALL])).length, "a connection at its limit: the floor");
         assertEquals(SMALL, server.held(), "small messages are charged too");
-        assertThrows(
-                GrpcMessageTooLargeException.class,
-                () -> new GrpcInflation(new GrpcInflateBudget(MAX, server), MAX).decompress(gzip(new byte[SMALL + 1])));
+        var refusal = assertThrows(
+                GrpcMessageTooLargeException.class, () -> call(server, 0, null).decompress(gzip(new byte[SMALL])));
+        assertTrue(refusal.getMessage().contains("server"), refusal.getMessage());
+        assertEquals(SMALL, server.held(), "the refused message holds nothing");
         inflation.end();
         assertEquals(0, server.held());
+    }
+
+    /** The excess of the small messages no longer grows with the calls: the server's budget is never passed. */
+    @Test
+    void manySmallMessagesNeverHoldMoreThanTheServerBudget() throws IOException {
+        var server = new GrpcServerInflateBudget(10L * SMALL);
+        int accepted = 0;
+        var inflations = new ArrayList<GrpcInflation>();
+        for (int call = 0; call < 200; call++) {
+            var inflation = call(server, 0, null);
+            try {
+                inflation.decompress(gzip(new byte[SMALL]));
+                accepted++;
+            } catch (GrpcMessageTooLargeException _) {
+                // refused: no room left
+            }
+            inflations.add(inflation);
+        }
+        assertEquals(10, accepted);
+        assertEquals(10L * SMALL, server.held());
+        inflations.forEach(GrpcInflation::end);
+        assertEquals(0, server.held());
+    }
+
+    /** A client address holds at most a quarter of the budget, however many connections it opens. */
+    @Test
+    void oneClientAddressCannotHoldMoreThanAQuarterOfTheServerBudget() throws IOException {
+        var server = new GrpcServerInflateBudget(8L * SIZE);
+        assertEquals(2L * SIZE, server.peerLimit());
+        var inflations = new ArrayList<GrpcInflation>();
+        for (int connection = 0; connection < 2; connection++) {
+            var inflation = call(server, MAX, "a client");
+            assertEquals(SIZE, inflation.decompress(gzip(new byte[SIZE])).length);
+            inflations.add(inflation);
+        }
+
+        var refusal = assertThrows(GrpcMessageTooLargeException.class, () -> call(server, MAX, "a client")
+                .decompress(gzip(new byte[SIZE])));
+
+        assertTrue(refusal.getMessage().contains("client address"), refusal.getMessage());
+        assertEquals(2L * SIZE, server.held("a client"));
+        assertEquals(2L * SIZE, server.held());
+        // the other clients still have the rest of the server's room
+        var other = call(server, MAX, "another client");
+        assertEquals(SIZE, other.decompress(gzip(new byte[SIZE])).length);
+        assertEquals(SIZE, server.held("another client"));
+        // and what the client gave back is its room again
+        inflations.getFirst().end();
+        assertEquals(SIZE, server.held("a client"));
+        assertEquals(SIZE, call(server, MAX, "a client").decompress(gzip(new byte[SIZE])).length);
+        other.end();
+    }
+
+    @Test
+    void theSmallMessagesOfOneClientAddressAreBoundedByItsShareToo() throws IOException {
+        var server = new GrpcServerInflateBudget(8L * SMALL);
+        int accepted = 0;
+        for (int call = 0; call < 50; call++) {
+            try {
+                call(server, 0, "a client").decompress(gzip(new byte[SMALL]));
+                accepted++;
+            } catch (GrpcMessageTooLargeException _) {
+                // refused: its share is spent
+            }
+        }
+        assertEquals(2, accepted, "a quarter of eight small messages");
+        assertEquals(SMALL, call(server, 0, "another client").decompress(gzip(new byte[SMALL])).length);
+    }
+
+    /** The status goes to the client: it holds no count of what the server has left. */
+    @Test
+    void theRefusalsForTheServerBudgetCarryNoCountOfTheRoomLeft() throws IOException {
+        var server = new GrpcServerInflateBudget(4L * SIZE);
+        call(server, MAX, "a client").decompress(gzip(new byte[SIZE]));
+
+        var forTheShare = assertThrows(GrpcMessageTooLargeException.class, () -> call(server, MAX, "a client")
+                .decompress(gzip(new byte[2 * SIZE])));
+        call(server, MAX, "b").decompress(gzip(new byte[SIZE]));
+        call(server, MAX, "c").decompress(gzip(new byte[SIZE]));
+        call(server, MAX, "d").decompress(gzip(new byte[SIZE]));
+        var forTheServer = assertThrows(
+                GrpcMessageTooLargeException.class, () -> call(server, MAX, "e").decompress(gzip(new byte[SIZE])));
+
+        assertFalse(forTheShare.getMessage().matches(".*\\d.*"), forTheShare.getMessage());
+        assertFalse(forTheServer.getMessage().matches(".*\\d.*"), forTheServer.getMessage());
+    }
+
+    /** The budget of a call is the one of the address the request came from. */
+    @Test
+    void aCallIsChargedToTheShareOfTheAddressOfItsRequest() throws Exception {
+        var connection = connection();
+        var stream = gzipStream(new byte[SIZE]);
+        stream.request().setRemoteAddress(new InetSocketAddress("192.0.2.7", 40_000));
+        var call = new GrpcCallImpl(stream, stream.request(), connection);
+        var peer = connection
+                .attachment(GrpcInflateBudget.class, GrpcInflateBudget::new)
+                .peer();
+
+        assertEquals(OrphanedHandlers.peerOf(new InetSocketAddress("192.0.2.7", 1)), peer);
+        assertNotNull(call);
     }
 
     @Test
@@ -194,6 +311,11 @@ class GrpcServerInflateBudgetTest {
             c.receive();
         });
         assertEquals(before, shared.held());
+    }
+
+    /** A call of the client address {@code peer} on a connection whose budget is {@code connectionLimit}. */
+    private static GrpcInflation call(GrpcServerInflateBudget server, long connectionLimit, Object peer) {
+        return new GrpcInflation(new GrpcInflateBudget(connectionLimit, server, peer), MAX);
     }
 
     private static Http2Stream gzipStream(byte[]... messages) throws IOException {

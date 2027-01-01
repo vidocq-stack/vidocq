@@ -21,9 +21,12 @@ package io.vidocq.transport.chappe.grpc.internal;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+
+import io.vidocq.transport.chappe.http.internal.OrphanedHandlers;
 
 /**
  * The bytes the gRPC calls of one HTTP/2 connection may hold inflated at once (BUG-20261204-04).
@@ -32,8 +35,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * one connection held about 400 MiB for 400 KiB on the wire. Each call is charged the inflated size of the last
  * message it received, until its handler asks for the next message, completes the call or returns. A message that
  * does not fit in what the connection has left is refused, and its call ends with {@code RESOURCE_EXHAUSTED}, unless
- * it inflates to {@value #SMALL_MESSAGE} bytes or less: such a message always passes, and is charged too. What the
- * calls of a connection are charged thus never exceeds the budget plus {@value #SMALL_MESSAGE} bytes per call.
+ * it inflates to {@value #SMALL_MESSAGE} bytes or less: such a message passes while the room of the whole server
+ * allows it, and is charged too. What the calls of a connection are charged thus never exceeds the budget plus
+ * {@value #SMALL_MESSAGE} bytes per call, and what those of all the connections are charged never exceeds the
+ * budget of the server.
  * <p>
  * Nothing waits for room: the streams of a connection never wait on each other, and flow control is untouched, as
  * the compressed bytes are read off the stream before they are inflated. The messages of one connection are
@@ -43,7 +48,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * What it does not bound: a message the application keeps after it read the next one, completed the call or
  * returned; and the messages sent uncompressed, whose size is what the peer sends, not a multiple of it. The
  * number of connections is bounded through the {@linkplain GrpcServerInflateBudget budget of the whole server},
- * which the calls of every connection also draw on.
+ * which the calls of every connection also draw on, and of which one client address may hold a quarter.
  * <p>
  * The budget is 32 MiB, or the number of bytes in the system property {@value #LIMIT_PROPERTY}, read when a
  * connection starts; a value that is not a number of bytes, zero or more, keeps the default with a warning.
@@ -70,13 +75,28 @@ public final class GrpcInflateBudget {
 
     private final long limit;
     private final GrpcServerInflateBudget server;
+    /** The key of the client address of the connection, whose share of the server's budget its calls draw on. */
+    private final Object peer;
+
     private final AtomicLong held = new AtomicLong();
     /** One inflation at a time: it sizes itself on the room left, which only a release can grow meanwhile. */
     private final ReentrantLock inflating = new ReentrantLock();
 
-    /** The budget of a new connection: {@value #LIMIT_PROPERTY} as it is now, or 32 MiB. */
+    /** The budget of a connection whose client address is unknown: only the server's budget bounds its calls. */
     public GrpcInflateBudget() {
-        this(limitFrom(System.getProperty(LIMIT_PROPERTY)), GrpcServerInflateBudget.shared());
+        this(null);
+    }
+
+    /**
+     * The budget of a new connection: {@value #LIMIT_PROPERTY} as it is now, or 32 MiB.
+     *
+     * @param remote the address of the client; its calls draw on the share of the server's budget of that address
+     */
+    public GrpcInflateBudget(InetSocketAddress remote) {
+        this(
+                limitFrom(System.getProperty(LIMIT_PROPERTY)),
+                GrpcServerInflateBudget.shared(),
+                OrphanedHandlers.peerOf(remote));
     }
 
     /**
@@ -84,7 +104,7 @@ public final class GrpcInflateBudget {
      * @throws IllegalArgumentException if {@code limit} is negative
      */
     GrpcInflateBudget(long limit) {
-        this(limit, new GrpcServerInflateBudget(Long.MAX_VALUE / 2));
+        this(limit, new GrpcServerInflateBudget(Long.MAX_VALUE / 2), null);
     }
 
     /**
@@ -93,9 +113,25 @@ public final class GrpcInflateBudget {
      * @throws IllegalArgumentException if {@code limit} is negative
      */
     GrpcInflateBudget(long limit, GrpcServerInflateBudget server) {
+        this(limit, server, null);
+    }
+
+    /**
+     * @param limit  the inflated bytes the calls of the connection may hold at once
+     * @param server the budget of the whole server, which the calls of the connection draw on too
+     * @param peer   the key of the client address of the connection; {@code null} when it is unknown
+     * @throws IllegalArgumentException if {@code limit} is negative
+     */
+    GrpcInflateBudget(long limit, GrpcServerInflateBudget server, Object peer) {
         if (limit < 0) throw new IllegalArgumentException("limit must be >= 0, got " + limit);
         this.limit = limit;
         this.server = server;
+        this.peer = peer;
+    }
+
+    /** The key of the client address of the connection, {@code null} when it is unknown. */
+    Object peer() {
+        return peer;
     }
 
     /** The budget a value of {@value #LIMIT_PROPERTY} sets: the default when it is absent or not a byte count. */
@@ -150,26 +186,30 @@ public final class GrpcInflateBudget {
             int floor = Math.min(SMALL_MESSAGE, maxMessageSize);
             // The room left, and a small message at least, never more than the message size limit.
             int connectionCap = Math.clamp(room, floor, maxMessageSize);
-            // What the server has left may be less: the room is reserved, so that no other connection takes it.
-            reserved = server.reserve(connectionCap, floor);
+            // What the server, or the share of the client address, has left may be less, even than the floor: the
+            // room is reserved, so that no other connection takes it.
+            reserved = server.reserve(peer, connectionCap);
             int cap = (int) reserved;
             byte[] message = gz.readNBytes(cap);
             if (gz.read() != -1) {
                 if (cap < connectionCap) {
-                    throw new GrpcMessageTooLargeException("gRPC message inflates past the " + cap
-                            + " bytes left of the server's inflate budget of " + server.limit() + " bytes");
+                    // The status carries no count of the bytes left: it would tell a client how full the server is.
+                    throw new GrpcMessageTooLargeException(
+                            server.peerShareIsTheLimit(peer)
+                                    ? "gRPC message inflates past what is left of the share of its client address in the server's inflate budget"
+                                    : "gRPC message inflates past what is left of the server's inflate budget");
                 }
                 throw cap == maxMessageSize
                         ? new GrpcMessageTooLargeException(maxMessageSize)
                         : new GrpcMessageTooLargeException("gRPC message inflates past the " + room
                                 + " bytes left of its connection's budget of " + limit + " bytes");
             }
-            server.give(reserved - message.length); // the message keeps its size, charged to the call
+            server.give(peer, reserved - message.length); // the message keeps its size, charged to the call
             reserved = 0;
             held.addAndGet(message.length);
             return message;
         } finally {
-            server.give(reserved);
+            server.give(peer, reserved);
             inflating.unlock();
         }
     }
@@ -178,7 +218,7 @@ public final class GrpcInflateBudget {
     void release(long bytes) {
         if (bytes > 0) {
             held.addAndGet(-bytes);
-            server.give(bytes);
+            server.give(peer, bytes);
         }
     }
 
