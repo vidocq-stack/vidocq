@@ -2476,3 +2476,17 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Minimal repro**: `JdkHttpRequestTargetTest.aTargetWithTwoLeadingSlashesIsRefused`.
 - **Cause**: the adapter trusted the path of the parsed URI.
 - **Fix**: the adapter refuses with `400` a target that has an authority and no scheme.
+## BUG-20270101-166 — The Content-Type writer dropped the quotes of media type parameters
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-media-type-quoting)
+- **Severity**: medium (a parameter value that adds a media type or changes the structure of a header)
+- **Symptom**: `MediaTypes.format` wrote `;name=value` as it was: a value with a comma, a semicolon, a quote or a
+  control character was written raw, so that `text/plain;a="x,text/html"` reached the wire as `text/plain;a=x,text/html`,
+  which a peer reads as two media types. `parse` cut quoted values at a `;` or a `,`, and accepted an unquoted value with a
+  comma or a space.
+- **Minimal repro**: `MediaTypesTest` (the quoting, the escaping, the refusals and the quoted separators).
+- **Cause**: format and parse did not follow RFC 9110 §5.6.6 (a parameter value is a token or a quoted-string).
+- **Fix**: `format` writes a value as a token, else as a quoted-string with `\` and `"` escaped, refuses a control
+  character, a parameter name or a type that is no token; `parse` splits on `;` and `,` outside quoted-strings, resolves
+  the escapes of a quoted value and refuses an unquoted value with a comma, a space, a quote or a control character.

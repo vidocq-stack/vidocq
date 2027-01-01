@@ -82,8 +82,8 @@ public final class MediaTypes {
     }
 
     private static MediaType parseUncached(String raw) {
-        String[] parts = raw.split(";", -1);
-        String[] ts = parts[0].trim().split("/", 2);
+        List<String> parts = splitOutsideQuotes(raw, ';');
+        String[] ts = parts.get(0).trim().split("/", 2);
         if (ts.length < 2) {
             throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(raw));
         }
@@ -95,14 +95,61 @@ public final class MediaTypes {
             throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(raw));
         }
         Map<String, String> params = new HashMap<>();
-        for (int i = 1; i < parts.length; i++) {
-            String seg = parts[i].trim();
+        for (int i = 1; i < parts.size(); i++) {
+            String seg = parts.get(i).trim();
             if (seg.isEmpty()) continue;
             int eq = seg.indexOf('=');
-            if (eq < 0) params.put(seg, "");
-            else params.put(seg.substring(0, eq).trim(), unquote(seg.substring(eq + 1).trim()));
+            if (eq < 0) {
+                params.put(seg, "");
+            } else {
+                params.put(seg.substring(0, eq).trim(), parameterValue(seg.substring(eq + 1).trim(), raw));
+            }
         }
         return new MediaType(type, subtype, params);
+    }
+
+    /**
+     * RFC 9110 §5.6.6: a parameter value is a token or a quoted-string. A quoted one is read whole, its escapes
+     * resolved; an unquoted one that holds a comma, a space, a quote or a control character is no token, and a peer
+     * that reads the header differently would see a second media type in it.
+     */
+    private static String parameterValue(String value, String raw) {
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
+            return unquote(value, raw);
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == ',' || c == ' ' || c == '"' || c <= 31 || c == 127) {
+                throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(raw));
+            }
+        }
+        return value;
+    }
+
+    /** Splits at {@code separator}, except inside a quoted-string (RFC 9110 §5.6.4), where {@code \} escapes. */
+    private static List<String> splitOutsideQuotes(String raw, char separator) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean quoted = false;
+        int i = 0;
+        while (i < raw.length()) {
+            char c = raw.charAt(i);
+            if (quoted && c == '\\' && i + 1 < raw.length()) {
+                current.append(c).append(raw.charAt(i + 1));
+                i += 2;
+                continue;
+            }
+            if (c == '"') quoted = !quoted;
+            if (c == separator && !quoted) {
+                parts.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+            i++;
+        }
+        parts.add(current.toString());
+        return parts;
     }
 
     private static boolean isValidMediaTypeToken(String s) {
@@ -126,7 +173,7 @@ public final class MediaTypes {
             if (cached != null) return cached;
         }
         List<MediaType> out = new ArrayList<>();
-        for (String tok : raw.split(",", -1)) {
+        for (String tok : splitOutsideQuotes(raw, ',')) {
             if (!tok.isBlank()) out.add(cacheable ? parse(tok) : parseUncached(tok));
         }
         List<MediaType> parsed = List.copyOf(out);
@@ -212,11 +259,25 @@ public final class MediaTypes {
         return s;
     }
 
-    private static String unquote(String s) {
-        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
-            return s.substring(1, s.length() - 1);
+    /** The quoted-string {@code s}, quotes included, without them and with its escapes resolved. */
+    private static String unquote(String s, String raw) {
+        StringBuilder out = new StringBuilder(s.length());
+        int end = s.length() - 1;
+        int i = 1;
+        while (i < end) {
+            char c = s.charAt(i);
+            if (c == '\\' && i + 1 < end) {
+                c = s.charAt(i + 1);
+                i += 2;
+            } else {
+                if (c == '"' || c <= 31 && c != '\t' || c == 127) {
+                    throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(raw));
+                }
+                i++;
+            }
+            out.append(c);
         }
-        return s;
+        return out.toString();
     }
 
     /** The media types declared by {@code @Produces} / {@code @Consumes}, as a read-only list in
@@ -248,11 +309,50 @@ public final class MediaTypes {
      */
     public static String format(MediaType mt) {
         if (mt == null) return "*/*";
+        if (!isValidMediaTypeToken(mt.getType()) || !isValidMediaTypeToken(mt.getSubtype())) {
+            throw new IllegalArgumentException("Invalid media type: " + RequestText.excerpt(mt.getType() + "/" + mt.getSubtype()));
+        }
         StringBuilder sb = new StringBuilder();
         sb.append(mt.getType()).append('/').append(mt.getSubtype());
         for (Map.Entry<String, String> e : mt.getParameters().entrySet()) {
-            sb.append(';').append(e.getKey()).append('=').append(e.getValue());
+            String name = e.getKey();
+            if (!isToken(name)) {
+                throw new IllegalArgumentException("Invalid media type parameter name: " + RequestText.excerpt(name));
+            }
+            sb.append(';').append(name).append('=');
+            appendValue(sb, e.getValue());
         }
         return sb.toString();
+    }
+
+    /** RFC 9110 §5.6.6: the value as a token when it is one, else as a quoted-string with {@code \} and {@code "} escaped. */
+    private static void appendValue(StringBuilder sb, String value) {
+        String v = value == null ? "" : value;
+        if (isToken(v)) {
+            sb.append(v);
+            return;
+        }
+        sb.append('"');
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c <= 31 && c != '\t' || c == 127) {
+                throw new IllegalArgumentException("Invalid media type parameter value: a control character");
+            }
+            if (c == '"' || c == '\\') sb.append('\\');
+            sb.append(c);
+        }
+        sb.append('"');
+    }
+
+    /** RFC 9110 §5.6.2: one or more of the visible ASCII characters other than the delimiters. */
+    private static boolean isToken(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            boolean ok = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                    || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+            if (!ok) return false;
+        }
+        return true;
     }
 }

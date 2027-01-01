@@ -121,4 +121,79 @@ class MediaTypesTest {
         assertEquals(List.of("application/json", "text/plain"),
                 MediaTypes.fromSet(produces).stream().map(MediaTypes::format).toList());
     }
+
+    // ---- parameters with a comma, a semicolon, a quote: the wire form keeps them inside one media type ----
+
+    @Test
+    void aParameterValueThatIsNoTokenIsWrittenAsAQuotedString() {
+        MediaType mt = new MediaType("text", "plain", java.util.Map.of("a", "x,text/html"));
+
+        assertEquals("text/plain;a=\"x,text/html\"", MediaTypes.format(mt));
+    }
+
+    @Test
+    void aQuoteAndABackslashOfAValueAreEscaped() {
+        MediaType mt = new MediaType("text", "plain", java.util.Map.of("a", "x\"y\\z"));
+
+        String written = MediaTypes.format(mt);
+
+        assertEquals("text/plain;a=\"x\\\"y\\\\z\"", written);
+        assertEquals("x\"y\\z", MediaTypes.parse(written).getParameters().get("a"));
+    }
+
+    @Test
+    void aValueWrittenAsAQuotedStringIsReadBackWhole() {
+        MediaType mt = new MediaType("text", "plain", java.util.Map.of("a", "x;y, z"));
+
+        assertEquals("x;y, z", MediaTypes.parse(MediaTypes.format(mt)).getParameters().get("a"));
+    }
+
+    @Test
+    void aControlCharacterInAParameterIsRefused() {
+        MediaType mt = new MediaType("text", "plain", java.util.Map.of("a", "x\r\nSet-Cookie: a=b"));
+
+        assertThrows(IllegalArgumentException.class, () -> MediaTypes.format(mt));
+    }
+
+    @Test
+    void aParameterNameOrATypeThatIsNoTokenIsRefused() {
+        MediaType badName = new MediaType("text", "plain", java.util.Map.of("a,b", "c"));
+        MediaType badType = new MediaType("te,xt", "plain");
+        MediaType badSubtype = new MediaType("text", "pl ain");
+
+        assertThrows(IllegalArgumentException.class, () -> MediaTypes.format(badName));
+        assertThrows(IllegalArgumentException.class, () -> MediaTypes.format(badType));
+        assertThrows(IllegalArgumentException.class, () -> MediaTypes.format(badSubtype));
+    }
+
+    @Test
+    void anUnquotedValueWithACommaOrASpaceIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> MediaTypes.parse("text/plain;a=x,text/html"));
+        assertThrows(IllegalArgumentException.class, () -> MediaTypes.parse("text/plain;a=x y"));
+    }
+
+    @Test
+    void aQuotedCommaDoesNotSplitAnAcceptHeader() {
+        List<MediaType> list = MediaTypes.parseList("text/plain;a=\"x,y\", text/html;q=0.5");
+
+        assertEquals(2, list.size());
+        assertEquals("x,y", list.get(0).getParameters().get("a"));
+        assertEquals("text/html", list.get(1).getType() + "/" + list.get(1).getSubtype());
+    }
+
+    @Test
+    void aQuotedSemicolonDoesNotEndAParameter() {
+        MediaType mt = MediaTypes.parse("text/plain;a=\"x;b=y\";c=d");
+
+        assertEquals("x;b=y", mt.getParameters().get("a"));
+        assertEquals("d", mt.getParameters().get("c"));
+        assertEquals(2, mt.getParameters().size());
+    }
+
+    @Test
+    void theParametersOfTheCommonTypesAreWrittenAsTheyWere() {
+        MediaType mt = MediaTypes.parse("multipart/form-data;boundary=----WebKitFormBoundary7MA4YWxk;charset=UTF-8");
+
+        assertEquals("multipart/form-data;boundary=----WebKitFormBoundary7MA4YWxk;charset=UTF-8", MediaTypes.format(mt));
+    }
 }
