@@ -51,6 +51,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -142,10 +143,10 @@ class OtlpHttpSenderLogTest {
             exchange.close();
         });
         server.start();
-        String target = "127.0.0.1:" + server.getAddress().getPort() + "/v1/traces";
+        String target = "127.0.0.1:" + server.getAddress().getPort();
         export = "OTLP traces export to http://" + target;
         sender = OtlpHttpSender.builder()
-                .setEndpoint(URI.create("http://user:secret@" + target + "?key=secret"))
+                .setEndpoint(URI.create("http://user:secret@" + target + "/ingest-t0k3n/v1/traces?key=secret"))
                 .setSignalLabel("traces")
                 .setMaxRetries(1)
                 .setRequestTimeout(Duration.ofSeconds(2))
@@ -197,6 +198,17 @@ class OtlpHttpSenderLogTest {
         long start = System.nanoTime();
         var result = sender.send(new byte[0]).join(20, TimeUnit.SECONDS);
         return new Sent(result.isDone(), result.isSuccess(), Duration.ofNanos(System.nanoTime() - start));
+    }
+
+    @Test
+    void a_token_in_the_path_of_the_endpoint_is_in_no_message() {
+        status.set(503);
+        sendOnce();
+        status.set(200);
+        sendOnce();
+
+        assertFalse(lines.isEmpty());
+        lines.forEach(line -> assertFalse(line.contains("t0k3n") || line.contains("secret"), line));
     }
 
     @Test

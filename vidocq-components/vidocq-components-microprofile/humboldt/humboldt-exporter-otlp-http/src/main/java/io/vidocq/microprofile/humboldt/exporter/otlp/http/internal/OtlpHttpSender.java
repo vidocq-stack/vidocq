@@ -40,7 +40,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
@@ -155,12 +157,20 @@ public final class OtlpHttpSender implements Releasable {
      * @return an asynchronous result — success if status 2xx (possibly after retry).
      */
     public CompletableResultCode send(byte[] body) {
-        HttpRequest.Builder reqB = HttpRequest.newBuilder(endpoint)
-                .timeout(requestTimeout)
-                .header("Content-Type", contentType)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body));
-        headers.forEach(reqB::header);
-        HttpRequest req = reqB.build();
+        HttpRequest req;
+        try {
+            HttpRequest.Builder reqB = HttpRequest.newBuilder(endpoint)
+                    .timeout(requestTimeout)
+                    .header("Content-Type", contentType)
+                    .POST(HttpRequest.BodyPublishers.ofByteArray(body));
+            headers.forEach(reqB::header);
+            req = reqB.build();
+        } catch (IllegalArgumentException _) {
+            // The client's message quotes the name or the value it refuses, which may be a credential.
+            failures.failed(() -> exportTo(signalLabel, endpoint)
+                    + " failed, its data is dropped: the HTTP client refuses a configured header");
+            return CompletableResultCode.ofFailure();
+        }
 
         return inFlight.start(() -> exportTo(signalLabel, endpoint), result -> sendWithRetry(req, result, 0));
     }
@@ -348,11 +358,11 @@ public final class OtlpHttpSender implements Releasable {
     }
 
     /**
-     * How a message names an export: {@code OTLP traces export to http://localhost:4318/v1/traces}, without the user
-     * information and the query an endpoint may carry.
+     * How a message names an export: {@code OTLP traces export to http://localhost:4318}, by the origin of the
+     * endpoint only: its user information, path and query may hold a password or the token of an ingestion URL.
      */
     public static String exportTo(String signalLabel, URI endpoint) {
-        return "OTLP " + signalLabel + " export to " + origin(endpoint) + endpoint.getRawPath();
+        return "OTLP " + signalLabel + " export to " + origin(endpoint);
     }
 
     /**
@@ -412,6 +422,39 @@ public final class OtlpHttpSender implements Releasable {
         return escaped + "... (" + (text.length() - kept) + " more characters)";
     }
 
+    /** The headers the HTTP client sets itself and refuses from the application (as the JDK client does). */
+    private static final Set<String> RESERVED_HEADERS = Set.of("connection", "content-length", "expect", "host", "upgrade");
+
+    /** Refuses a header the HTTP client would refuse at each export, with a message that quotes no value. */
+    static void checkHeader(String name, String value) {
+        if (!isToken(name)) {
+            throw new IllegalArgumentException("An OTLP/HTTP header name is not valid (an HTTP token is expected: letters,"
+                    + " digits and !#$%&'*+-.^_`|~); check that each header is written name=value, comma-separated");
+        }
+        if (RESERVED_HEADERS.contains(name.toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("The OTLP/HTTP header '" + name + "' is set by the HTTP client and cannot be configured");
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            boolean valid = c == '\t' || (c >= 0x20 && c != 0x7f && c <= 0xff);
+            if (!valid) {
+                throw new IllegalArgumentException("The value of the OTLP/HTTP header '" + name + "' has a control character"
+                        + " or a character above U+00FF, at index " + i);
+            }
+        }
+    }
+
+    private static boolean isToken(String name) {
+        if (name.isEmpty()) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            boolean valid = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
+            if (!valid) return false;
+        }
+        return true;
+    }
+
     /**
      * Bounded exponential backoff: 100ms × 2^attempt, capped at 5s.
      * Public so tests can perform sanity checks.
@@ -436,13 +479,23 @@ public final class OtlpHttpSender implements Releasable {
             return this;
         }
 
+        /**
+         * Adds a header sent with every request; a {@code null} name or value is ignored.
+         *
+         * @throws IllegalArgumentException for a name that is no token, that the HTTP client reserves (such as
+         *         {@code Host}), or a value with a control character or a character above U+00FF. The message quotes
+         *         no value, and a name only when it is a valid token: a header written with a colon
+         *         ({@code Name: value=...}) puts its credential in the name.
+         */
         public Builder addHeader(String name, String value) {
-            if (name != null && value != null) headers.put(name, value);
+            if (name == null || value == null) return this;
+            checkHeader(name, value);
+            headers.put(name, value);
             return this;
         }
 
         public Builder addAllHeaders(Map<String, String> all) {
-            if (all != null) headers.putAll(all);
+            if (all != null) all.forEach(this::addHeader);
             return this;
         }
 

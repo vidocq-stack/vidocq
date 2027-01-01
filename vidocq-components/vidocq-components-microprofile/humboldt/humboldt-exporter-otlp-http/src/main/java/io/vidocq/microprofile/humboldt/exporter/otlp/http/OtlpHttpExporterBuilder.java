@@ -75,7 +75,13 @@ public abstract sealed class OtlpHttpExporterBuilder<B extends OtlpHttpExporterB
         return self();
     }
 
-    /** Adds a header sent with every request; a {@code null} name or value is ignored. */
+    /**
+     * Adds a header sent with every request; a {@code null} name or value is ignored.
+     *
+     * @throws IllegalArgumentException if the name is no HTTP token or is one the HTTP client sets itself
+     *                                  ({@code Host}, {@code Content-Length}, ...), or the value has a control
+     *                                  character or a character above U+00FF; the message quotes no value
+     */
     public B addHeader(String name, String value) {
         sender.addHeader(name, value);
         return self();

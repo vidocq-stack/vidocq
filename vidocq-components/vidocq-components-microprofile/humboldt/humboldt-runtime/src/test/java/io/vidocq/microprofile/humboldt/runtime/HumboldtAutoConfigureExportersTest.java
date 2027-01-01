@@ -188,6 +188,23 @@ class HumboldtAutoConfigureExportersTest {
     }
 
     @Test
+    void an_http_header_the_client_refuses_fails_the_start_naming_the_key_and_quoting_no_value() {
+        for (String headers : List.of("Authorization=Bearer s3cr3t\u200b", "Authorization: Bearer s3cr3t=x")) {
+            Map<String, String> env = enabled(OTLP, NONE, NONE);
+            env.put("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint);
+            env.put("OTEL_EXPORTER_OTLP_HEADERS", headers);
+            EnvConfig config = EnvConfig.of(env, Map.of());
+
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                    () -> HumboldtAutoConfigure.configure(config));
+
+            assertTrue(e.getMessage().contains("OTEL_EXPORTER_OTLP_HEADERS")
+                    && e.getMessage().contains("otel.exporter.otlp.headers"), e.getMessage());
+            assertFalse(e.getMessage().contains("s3cr3t"), e.getMessage());
+        }
+    }
+
+    @Test
     void per_signal_trace_and_metric_endpoints_override_the_base_endpoint() {
         Map<String, String> env = enabled(OTLP, OTLP, NONE);
         env.put("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", endpoint + "/t");

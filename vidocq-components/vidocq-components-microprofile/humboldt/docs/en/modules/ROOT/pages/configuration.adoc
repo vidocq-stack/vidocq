@@ -163,6 +163,7 @@ otel.exporter.otlp.protocol=grpc
 *What it does not cover.* Requests are never compressed.
 
 *What the start refuses.* [.tag-new]#NEW# An endpoint that is not an `http` or `https` URL naming a host stops the start, over HTTP too (it used to fail at each export). Over gRPC the address is `scheme://host:port` only: user information (`user:password@`), a path, a query or a fragment stops the start; credentials go in `otel.exporter.otlp.headers`. The message names the key and at most the scheme, host and port of the address, never the value as written, which may carry a password: `OTEL_EXPORTER_OTLP_ENDPOINT (otel.exporter.otlp.endpoint): The OTLP/gRPC endpoint http://collector:4317 carries user information: ...`.
+A header the HTTP client cannot send stops the start too, over HTTP as over gRPC: a name that is no HTTP token (an entry written `Authorization: Bearer abc=` puts its credential before the first `=`, so in the name), a name the client sets itself (`Host`, `Content-Length`, ...), a value with a control character or a character above U+00FF (a pasted zero-width space). The message names the key and, for a valid name, the header; it never quotes a value. The log of a failed export names the origin of the endpoint only (`http://collector:4318`), never its path, which may hold the token of an ingestion URL.
 ====
 
 [#no-collector%collapsible]

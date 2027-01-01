@@ -198,6 +198,37 @@
 - **Fix**: the URL is rebuilt from its raw components (`UrlRedaction.url`), the authority cut at its last `@`, and it is
   never recorded from `URI.toString()` except for an opaque URI, which has no authority. The query keeps its raw
   encoding (the old rebuild decoded it).
+## BUG-20270101-255 — A header the HTTP client refuses was quoted in the log at each export
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-otlp-http-log-secrets)
+- **Severity**: low
+- **Module**: humboldt-exporter-otlp-http
+- **Symptom**: `otel.exporter.otlp.headers` entries were stored unchecked. The JDK client refuses a name or a value it
+  cannot send (a control character, a character above U+00FF, a name written with a colon so that the credential falls
+  before the first `=`) with an exception whose message quotes it, and that message was logged at each failed export.
+  The gRPC exporters check their headers when they are built.
+- **Minimal repro**: `OtlpHttpSenderHeaderTest`, `HumboldtAutoConfigureExportersTest.an_http_header_the_client_refuses_fails_the_start_naming_the_key_and_quoting_no_value`.
+- **Cause**: no check of the headers of the OTLP/HTTP sender.
+- **Fix**: `OtlpHttpSender.Builder.addHeader` refuses such a header with a message that quotes no value and a name only
+  when it is a valid token; the start names `OTEL_EXPORTER_OTLP_HEADERS`. The sender also catches a refusal of the client
+  at send time and logs a fixed text. **Behaviour change**: a configuration that started and logged each export as failed
+  now stops the start, as it already does over gRPC.
+
+## BUG-20270101-256 — The export failure messages of the OTLP/HTTP exporter quoted the path of the endpoint
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/humboldt-otlp-http-log-secrets)
+- **Severity**: low
+- **Module**: humboldt-exporter-otlp-http
+- **Symptom**: the warning of a lost batch, the line of a skipped one and the line "works again" named the export by
+  the origin of the endpoint followed by its raw path, so the token of an ingestion URL
+  (`https://collector/ingest/<token>/v1/traces`) went to the application log at each failure, although the
+  documentation shows the origin only.
+- **Minimal repro**: `OtlpHttpSenderLogTest.a_token_in_the_path_of_the_endpoint_is_in_no_message`.
+- **Cause**: `OtlpHttpSender.exportTo` appended `endpoint.getRawPath()`.
+- **Fix**: the message names the origin only. The gRPC exporters share the method and are unchanged (their endpoint has
+  no path).
 
 ## BUG-20260712-01 — hardcoded implementation version constant in the published api artifact
 

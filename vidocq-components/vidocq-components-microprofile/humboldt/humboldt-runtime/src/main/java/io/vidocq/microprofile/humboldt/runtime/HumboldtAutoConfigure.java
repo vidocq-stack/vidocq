@@ -439,7 +439,8 @@ public final class HumboldtAutoConfigure {
     /**
      * Sets the endpoint, the protocol, the timeout and the headers of {@code target} on {@code builder}.
      *
-     * @throws IllegalArgumentException naming the key, for an endpoint that is not an http or https URL
+     * @throws IllegalArgumentException naming the key, for an endpoint that is not an http or https URL or a header the
+     *                                  HTTP client refuses
      */
     private static <B extends OtlpHttpExporterBuilder<B>> B http(B builder, OtlpTarget target) {
         try {
@@ -448,7 +449,14 @@ public final class HumboldtAutoConfigure {
             throw endpointRefused(target, e);
         }
         builder.setProtocol(target.protocol()).setRequestTimeout(target.timeout());
-        target.headers().forEach(header -> builder.addHeader(header.getKey(), header.getValue()));
+        for (Map.Entry<String, String> header : target.headers()) {
+            try {
+                builder.addHeader(header.getKey(), header.getValue());
+            } catch (IllegalArgumentException e) {
+                // The builder's message quotes no value, and a name only when it is a valid one.
+                throw new IllegalArgumentException(named(OTLP_HEADERS) + ": " + e.getMessage(), e);
+            }
+        }
         return builder;
     }
 
