@@ -36,6 +36,18 @@ Track reproducible bugs with:
 - **Minimal repro**: `SchemaPropertyHiddenTest` (two tests).
 - **Cause**: the copy was written back only when not empty; the original collection was left as it was.
 - **Fix**: both collections are always written back, `null` when empty.
+### BUG-20270101-260 — @Schema(hidden = true) on an enum type was ignored
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-hidden-enum)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `registerEnum` read the class-level `@Schema` for `name` and `enumeration` only, so a hidden enum was
+  registered under `components/schemas` with all its constants and referenced by `$ref`, while the same flag on a class is honoured.
+- **Minimal repro**: `HiddenEnumTest.a_hidden_enum_gives_a_plain_string_and_registers_nothing`.
+- **Cause**: the `hidden` attribute was never read for an enum.
+- **Fix**: a hidden enum gives a plain `type: string` schema, no component and no constants, as a hidden class gives a
+  plain object.
 
 ## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 

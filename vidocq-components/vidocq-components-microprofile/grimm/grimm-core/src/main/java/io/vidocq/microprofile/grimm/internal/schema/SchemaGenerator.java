@@ -296,12 +296,16 @@ public final class SchemaGenerator {
     // ------------------ Enums ------------------
 
     private Schema registerEnum(Class<?> enumClass) {
+        var enumAnn = enumClass.getAnnotation(
+                org.eclipse.microprofile.openapi.annotations.media.Schema.class);
+        // A hidden enum, as a hidden class, gives a plain schema: no component, and none of its constants.
+        if (isHidden(enumAnn)) {
+            return stringSchema(null);
+        }
         String existing = registry.nameOf(enumClass);
         if (existing != null) {
             return registry.buildRef(existing);
         }
-        var enumAnn = enumClass.getAnnotation(
-                org.eclipse.microprofile.openapi.annotations.media.Schema.class);
         String preferred = (enumAnn != null && !enumAnn.name().isEmpty())
                 ? enumAnn.name() : simpleName(enumClass);
         String name = registry.reserve(enumClass, preferred);
