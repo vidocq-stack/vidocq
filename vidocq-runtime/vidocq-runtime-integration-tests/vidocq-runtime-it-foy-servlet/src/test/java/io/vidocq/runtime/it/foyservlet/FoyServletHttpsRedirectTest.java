@@ -21,33 +21,25 @@ package io.vidocq.runtime.it.foyservlet;
 
 import io.vidocq.runtime.core.VidocqBootstrap;
 
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyStore;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
-
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManagerFactory;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -60,8 +52,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
  * <p>The key store is generated at test time with the JDK's {@code keytool}: nothing is committed.
  */
 class FoyServletHttpsRedirectTest {
-
-    private static final String PASSWORD = "it-store-secret";
 
     /** {@code /greeting} needs a confidential transport; {@code /ticket} does not. */
     private static final String CONFIDENTIAL_WEB_XML = """
@@ -76,7 +66,9 @@ class FoyServletHttpsRedirectTest {
             </web-app>
             """;
 
-    private static Path dir;
+    @TempDir
+    static Path dir;
+    private static LoopbackTls tls;
 
     private final List<String> keys = new ArrayList<>();
     private VidocqBootstrap bootstrap;
@@ -87,27 +79,7 @@ class FoyServletHttpsRedirectTest {
 
     @BeforeAll
     static void generate() throws Exception {
-        dir = Files.createTempDirectory("vidocq-it-redirect-");
-        List<String> command = List.of(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(),
-                "-genkeypair", "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1", "-validity", "2",
-                "-dname", "CN=localhost", "-ext", "san=ip:127.0.0.1", "-storetype", "PKCS12",
-                "-keystore", store().toString(), "-storepass", PASSWORD, "-keypass", PASSWORD);
-        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        process.getOutputStream().close();
-        byte[] output;
-        try (InputStream in = process.getInputStream()) {
-            output = in.readAllBytes();
-        }
-        if (!process.waitFor(60, TimeUnit.SECONDS) || process.exitValue() != 0) {
-            process.destroyForcibly();
-            throw new IllegalStateException("keytool failed: " + new String(output, StandardCharsets.UTF_8));
-        }
-    }
-
-    @AfterAll
-    static void delete() throws IOException {
-        Files.delete(store());
-        Files.delete(dir);
+        tls = LoopbackTls.create(dir);
     }
 
     @AfterEach
@@ -175,8 +147,8 @@ class FoyServletHttpsRedirectTest {
                 "vidocq.chappe.listener.default.host", "127.0.0.1",
                 "vidocq.chappe.listener.default.port", "0",
                 "vidocq.https.port", "0",
-                "vidocq.tls.key-store", store().toString(),
-                "vidocq.tls.key-store-password", PASSWORD));
+                "vidocq.tls.key-store", tls.store().toString(),
+                "vidocq.tls.key-store-password", tls.password()));
         config.putAll(extra);
         config.forEach((key, value) -> {
             System.setProperty(key, value);
@@ -200,22 +172,10 @@ class FoyServletHttpsRedirectTest {
 
     private static HttpResponse<String> get(String scheme, int port, String target, HttpClient.Redirect redirect)
             throws Exception {
-        KeyStore trusted = KeyStore.getInstance("PKCS12");
-        try (InputStream in = Files.newInputStream(store())) {
-            trusted.load(in, PASSWORD.toCharArray());
-        }
-        TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-        trust.init(trusted);
-        SSLContext context = SSLContext.getInstance("TLS");
-        context.init(null, trust.getTrustManagers(), null);
-        try (HttpClient http = HttpClient.newBuilder().sslContext(context).followRedirects(redirect)
+        try (HttpClient http = HttpClient.newBuilder().sslContext(tls.clientContext()).followRedirects(redirect)
                 .connectTimeout(Duration.ofSeconds(30)).build()) {
             return http.send(HttpRequest.newBuilder(URI.create(scheme + "://127.0.0.1:" + port + target))
                     .timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString());
         }
-    }
-
-    private static Path store() {
-        return dir.resolve("server.p12");
     }
 }

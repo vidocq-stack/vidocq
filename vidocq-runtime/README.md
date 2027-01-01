@@ -226,8 +226,32 @@ Produces a ZIP distribution:
 myapp-1.0/
   bin/myapp.sh    Unix launcher (module-path)
   bin/myapp.cmd   Windows launcher
-  lib/*.jar       Application + dependencies
+  app/*.jar       Application layer
+  lib/*.jar       Runtime and its dependencies
 ```
+
+### Checking production defaults in the packaged application
+
+From the monorepo root:
+
+```bash
+./mvnw -ntp -pl :vidocq-runtime-it-foy-servlet -am verify
+```
+
+`PackagedProductionDefaultsIT` runs as part of `verify` (including PR builds that select this project and the nightly
+build). It extracts the ZIP and starts its launcher twice without setting a launch mode or profile. The test supplies
+loopback HTTPS and a temporary certificate. It checks automatic production mode, an ordinary Servlet response, the
+live session timeout, session cookie attributes, and HSTS with and without an explicit opt-in. The development
+console, dev service providers and JARs marked `Vidocq-Dev-Only` must be absent from the ZIP. This does not test
+their settings when installed.
+
+A synthetic event checks the seven fields of `io.vidocq.security.audit`, independently of the JDK's localized level
+name. Routing, retention, access and integrity of the logs are operator decisions.
+
+Under `vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-it-foy-servlet/target/`, `packaged-defaults.txt`
+records the build revision, JDK, format and extensions, **not** a pass. Check the three cases in
+`failsafe-reports/TEST-io.vidocq.runtime.it.foyservlet.PackagedProductionDefaultsIT.xml` for the current run.
+Missing or skipped results are not evidence. The test does not save the application log, cookies or response bodies.
 
 ## MicroProfile 7.2 Extensions
 

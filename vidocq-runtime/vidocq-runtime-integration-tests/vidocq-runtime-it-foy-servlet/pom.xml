@@ -148,6 +148,49 @@
                 </configuration>
             </plugin>
             <plugin>
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>generate</id>
+                        <goals><goal>generate</goal></goals>
+                    </execution>
+                    <execution>
+                        <id>package</id>
+                        <goals><goal>package</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <version>3.5.4</version>
+                <configuration>
+                    <argLine>
+                        @{argLine}
+                        --add-modules java.net.http
+                        --add-reads io.vidocq.runtime.it.foyservlet=java.net.http
+                    </argLine>
+                    <failIfNoTests>true</failIfNoTests>
+                    <enablePropertiesElement>false</enablePropertiesElement>
+                    <enableOutErrElements>false</enableOutErrElements>
+                    <systemPropertyVariables>
+                        <it.distribution>${project.build.directory}/${project.build.finalName}</it.distribution>
+                        <it.application>${project.artifactId}</it.application>
+                        <it.revision>${git.commit.id.abbrev}</it.revision>
+                        <it.dirty>${git.dirty}</it.dirty>
+                    </systemPropertyVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.sonatype.central</groupId>
                 <artifactId>central-publishing-maven-plugin</artifactId>
                 <configuration>

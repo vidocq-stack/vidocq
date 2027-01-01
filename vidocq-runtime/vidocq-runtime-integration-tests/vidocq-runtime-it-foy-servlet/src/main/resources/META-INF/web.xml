@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- The environment elements only: the servlets are annotated (EnvironmentElementsModulePathTest). -->
+<!-- The servlets are annotated. The environment entries are used by EnvironmentElementsModulePathTest. -->
 <web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <!-- One deterministic audit event without a user or a login (PackagedProductionDefaultsIT). -->
+    <security-constraint>
+        <web-resource-collection>
+            <web-resource-name>Audit fixture</web-resource-name>
+            <url-pattern>/audit-event</url-pattern>
+        </web-resource-collection>
+        <auth-constraint/>
+    </security-constraint>
     <env-entry>
         <env-entry-name>limit</env-entry-name>
         <env-entry-type>java.lang.Integer</env-entry-type>
