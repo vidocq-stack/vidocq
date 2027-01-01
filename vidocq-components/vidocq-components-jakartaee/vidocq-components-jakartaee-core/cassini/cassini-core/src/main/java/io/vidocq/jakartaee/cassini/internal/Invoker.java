@@ -108,6 +108,8 @@ public final class Invoker {
     private io.vidocq.jakartaee.cassini.spi.bean.BeanProvider beanProvider;
     /** §3.1.1: the classes of the resource instances the application or the builder gave ({@link #setSingletonResources}). */
     private java.util.Set<Class<?>> singletonResources = java.util.Set.of();
+    /** The resource classes a {@code ResourceFactory} made the same instance of twice, which requests then share. */
+    private java.util.Set<Class<?>> observedShared = java.util.Set.of();
     /** §3.1.1: whether concurrent requests share the instance of a resource class, decided at its first request. */
     private final Map<Class<?>, Boolean> sharedResources = new java.util.concurrent.ConcurrentHashMap<>();
     // §3.4.1 dynamic sub-resource dispatch (extracted - this class stays the facade)
@@ -157,6 +159,10 @@ public final class Invoker {
      * §3.1.1: the classes of the resource instances the application or the builder gave, such as those of
      * {@code Application.getSingletons()}: concurrent requests share them ({@link #sharedResource}).
      */
+    public void setObservedSharedResources(java.util.Set<Class<?>> classes) {
+        this.observedShared = classes == null ? java.util.Set.of() : classes;
+    }
+
     public void setSingletonResources(java.util.Set<Class<?>> classes) {
         this.singletonResources = classes == null ? java.util.Set.of() : java.util.Set.copyOf(classes);
     }
@@ -171,6 +177,12 @@ public final class Invoker {
      * provider load at start what the first request was to load, such as a client proxy.
      */
     boolean sharedResource(Class<?> beanClass) {
+        // A resource factory decides the lifetime of what it makes and is not asked: an instance it makes again is shared,
+        // from the request that saw it, whatever was decided before.
+        if (observedShared.contains(beanClass)) {
+            if (!Boolean.TRUE.equals(sharedResources.put(beanClass, Boolean.TRUE))) warnParamFields(beanClass);
+            return true;
+        }
         return sharedResources.computeIfAbsent(beanClass, c -> {
             boolean shared = singletonResources.contains(c)
                     || (beanProvider != null && beanProvider.sharedAcrossRequests(c));

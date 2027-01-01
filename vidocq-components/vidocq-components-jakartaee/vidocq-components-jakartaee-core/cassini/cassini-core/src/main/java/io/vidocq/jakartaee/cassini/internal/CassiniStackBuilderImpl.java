@@ -112,7 +112,10 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         providers.filters().applyDynamicFeatures(routes);
         var router = new UriRouter(routes);
 
-        var invoker = new Invoker(resolver(Map.copyOf(resourceSingletons)), providers.bodies(), providers.mappers());
+        Set<Class<?>> sharedByFactory = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        var invoker = new Invoker(resolver(Map.copyOf(resourceSingletons), sharedByFactory), providers.bodies(),
+                providers.mappers());
+        invoker.setObservedSharedResources(sharedByFactory);
         invoker.setFilters(providers.filters());
         // §9: allows the Invoker to de-proxy a CDI bean (actual contextual instance)
         // for @Context injection into @RequestScoped resources (cf. BeanProvider).
@@ -345,8 +348,10 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
     }
 
     /** Resolves a resource instance: singleton, BeanProvider, ResourceFactory, generated adapter, reflection. */
-    private Function<Class<?>, Object> resolver(Map<Class<?>, Object> singletons) {
+    private Function<Class<?>, Object> resolver(Map<Class<?>, Object> singletons, Set<Class<?>> sharedByFactory) {
         final ResourceFactory factory = resourceFactory;
+        // The last instance the factory made of each class, held weakly: one it makes again is one requests share.
+        final Map<Class<?>, java.lang.ref.WeakReference<Object>> lastMade = new java.util.concurrent.ConcurrentHashMap<>();
         final BeanProvider bp = beanProvider;
         return cls -> {
             Object fixed = singletons.get(cls);
@@ -361,7 +366,10 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
                 }
             }
             if (factory != null) {
-                return factory.create(cls);
+                Object made = factory.create(cls);
+                var previous = lastMade.put(cls, new java.lang.ref.WeakReference<>(made));
+                if (previous != null && previous.get() == made) sharedByFactory.add(cls);
+                return made;
             }
             return newResource(cls);
         };

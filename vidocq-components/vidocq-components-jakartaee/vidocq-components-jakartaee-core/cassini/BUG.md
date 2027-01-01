@@ -1608,6 +1608,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   per class, at its first request (§3.2). The `Application` gets the same shared injection.
 - **Open**: a `ResourceFactory` decides the lifetime of what it creates and is not asked. An object a sub-resource
   locator returns and a `@Context ContainerRequestContext` field: see BUG-20270101-150.
+- **Open**: an object a sub-resource locator returns gets its `@Context` fields per request, as the locator's caller
+  cannot tell whether it is shared. A `@Context ContainerRequestContext` field, which Jakarta REST does not define for
+  resources, still gets a per-request value. A `ResourceFactory` decides the lifetime of what it creates and is not
+  asked (fixed later, below).
+- **Fixed later (fix/cassini-factory-shared-resource)**: a `ResourceFactory` decides the lifetime of what it creates
+  and is not asked, so an instance it hands out that concurrent requests share was written per request. The stack now
+  remembers, weakly, the last instance the factory made of each resource class: one it makes again is shared, and from
+  that request its `@Context` fields get the values of `ProviderContexts`, its `@*Param` fields are left alone and a
+  warning names them (`Invoker.setObservedSharedResources`, `FactorySharedResourceTest`). The first request that meets
+  the instance, which cannot know it is shared, keeps the values it injected until a later request replaces them.
 
 ## BUG-20261209-143 — A dot segment reached a resource that the container in front had mapped elsewhere
 
