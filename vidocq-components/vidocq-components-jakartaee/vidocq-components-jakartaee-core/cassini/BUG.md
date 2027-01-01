@@ -2323,4 +2323,18 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   fails with `413` at the first byte past the bound; `CassiniClientResponseContext` reads what a filter's stream holds
   up to the client bound, one byte more fails the call with a `ProcessingException`. A stream the interceptor only
   wraps stays readable up to the bound.
+## BUG-20270101-153 — The fallback writer sent the text of any entity under the media type the client's Accept chose
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-fallback-writer-plain)
+- **Severity**: medium (script in the application's origin, for a method with no `@Produces` that returns text a user
+  stored)
+- **Symptom**: for an entity no writer handles, the last-resort writer sends its `toString()`. A method with no
+  `@Produces` takes the media type from the `Accept` header, which a browser sends as `text/html,...`: the text went
+  out as `Content-Type: text/html`, and the browser ran any markup in it.
+- **Minimal repro**: `FallbackWriterMediaTypeTest.theToStringOfAnEntityIsPlainTextWhateverTheClientAccepts`.
+- **Cause**: `ResponsePipeline.producedMediaType` kept the media type chosen from `Accept` for every writer, the
+  fallback one included.
+- **Fix**: the response of the fallback writer is `text/plain` (a `text/plain` media type keeps its parameters) with
+  `X-Content-Type-Options: nosniff`. A `String` entity keeps the media type the method negotiated (Jakarta REST §4.2.3).
 

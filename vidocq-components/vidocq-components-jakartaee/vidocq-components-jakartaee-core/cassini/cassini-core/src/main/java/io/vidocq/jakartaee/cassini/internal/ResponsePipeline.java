@@ -329,6 +329,10 @@ final class ResponsePipeline {
         for (var e : extraHeaders.entrySet()) {
             for (String v : e.getValue()) outHeaders.add(e.getKey(), v);
         }
+        // The text of a toString() is sent as plain text, which a browser must not take for something else.
+        if (writer instanceof MessageBodyRegistry.FallbackToStringWriter) {
+            outHeaders.putSingle("X-Content-Type-Options", "nosniff");
+        }
         // §6.5.2: if route==null (pre-matching abort/exception), only globally
         // bound writer interceptors apply.
         var wInterceptors = route == null ? host.filters().writerInterceptorsFor(null, null)
@@ -347,6 +351,7 @@ final class ResponsePipeline {
     /** §4.2.4: when the method did not specify a Content-Type, the first concrete media type the
      *  selected writer declares in its @Produces. */
     static MediaType producedMediaType(MediaType selected, MessageBodyWriter<?> writer) {
+        if (writer instanceof MessageBodyRegistry.FallbackToStringWriter) return plainText(selected);
         if (!selected.isWildcardType()) return selected;
         // CASSINI-040: the generated descriptor first, the annotation read by reflection otherwise.
         ProviderDescriptor d = ProviderDescriptors.of(writer.getClass());
@@ -360,6 +365,16 @@ final class ResponsePipeline {
         if (produces == null || produces.length == 0) return selected;
         MediaType inferred = MediaType.valueOf(produces[0]);
         return inferred.isWildcardType() ? selected : inferred;
+    }
+
+    /**
+     * The media type of what the fallback writer sends, the {@code toString()} of an entity no writer handles: plain
+     * text, whatever the client accepted. That text is not markup: under a {@code text/html} that the
+     * {@code Accept} header of a browser chose, it would run as a page.
+     */
+    private static MediaType plainText(MediaType selected) {
+        boolean plain = "text".equalsIgnoreCase(selected.getType()) && "plain".equalsIgnoreCase(selected.getSubtype());
+        return plain ? selected : MediaType.TEXT_PLAIN_TYPE;
     }
 
     CassiniHttpResponse fromJaxRs(jakarta.ws.rs.core.Response jr, ResourceMethod route,
