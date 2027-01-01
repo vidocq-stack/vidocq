@@ -91,6 +91,22 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Cause**: the per-decoder group encoder is a 64-byte buffered `CodedOutputStream`; when the group failed,
   `skipGroupContent` threw before `flush()` and the bytes stayed in the buffer until the next group flushed them.
 - **Fix**: an encoder a group failed with is dropped, and a new one is made for the next group.
+## BUG-20270101-207 — Protobuf: each unknown field number costs a map entry, a builder with five lists and a second copy
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/champollion-protobuf-unknown-fields)
+- **Severity**: low (availability: heap of a message that keeps its unknown fields, about 460 bytes allocated for 4 bytes on the wire)
+- **Module**: `champollion-protobuf` (`UnknownFieldSet`).
+- **Symptom**: a message record that declares `UnknownFieldSet unknownFields` and receives 20,000 fields with distinct
+  unknown numbers (4 bytes each) allocated 9.3 MB while it was read: about 460 bytes per field, and the set was copied
+  again when it was built. One message of the transport's 4 MiB limit cost hundreds of MB.
+- **Minimal repro**: `UnknownFieldsCostTest.distinctUnknownFieldsCostAFewTimesTheirBytes`, red before the fix.
+- **Cause**: the builder kept, for each distinct number, a `LinkedHashMap` entry, a boxed key, a `FieldBuilder` with
+  five `ArrayList`s and their arrays, beside the ordered list of raw entries, and `build()` copied both.
+- **Fix**: the builder keeps the ordered entries only (one small object each); the view by field number (`asMap`,
+  `get`, `equals`, `hashCode`) is built the first time something asks for it. What is written back, and its size, are
+  unchanged. No count or byte bound is added: a bound that refuses a message would change what a gateway that
+  forwards unknown fields accepts; the cost per field is now a small multiple of its bytes.
 
 ## BUG-20261228-91 — Tests: the allocation checks fail when the JIT spends a one-off cost in their measured round
 

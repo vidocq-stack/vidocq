@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Collects wire fields whose number is ignored by the local schema.
@@ -40,9 +41,13 @@ import java.util.Map;
  */
 public final class UnknownFieldSet {
 
-    public static final UnknownFieldSet EMPTY = new UnknownFieldSet(Map.of(), List.of());
+    public static final UnknownFieldSet EMPTY = new UnknownFieldSet(List.of());
 
-    private final Map<Integer, Field> fields;
+    /**
+     * The fields by number, built from {@link #orderedEntries} the first time something asks for them: a message read
+     * from the wire keeps its entries only, a small object each, and pays for the view when it is looked at.
+     */
+    private final AtomicReference<Map<Integer, Field>> fields = new AtomicReference<>();
     /**
      * Flat list of occurrences in the exact order they were read from the wire.
      * Lets {@link #writeTo(CodedOutputStream)} re-emit while preserving
@@ -51,21 +56,35 @@ public final class UnknownFieldSet {
      */
     private final List<RawEntry> orderedEntries;
 
-    private UnknownFieldSet(Map<Integer, Field> fields, List<RawEntry> orderedEntries) {
-        this.fields = fields;
+    private UnknownFieldSet(List<RawEntry> orderedEntries) {
         this.orderedEntries = orderedEntries;
     }
 
     public boolean isEmpty() {
-        return fields.isEmpty();
+        return orderedEntries.isEmpty();
     }
 
     public Map<Integer, Field> asMap() {
-        return Collections.unmodifiableMap(fields);
+        return Collections.unmodifiableMap(fields());
     }
 
     public Field get(int fieldNumber) {
-        return fields.get(fieldNumber);
+        return fields().get(fieldNumber);
+    }
+
+    /** The fields by number, in the order their first entry was read. */
+    private Map<Integer, Field> fields() {
+        Map<Integer, Field> view = fields.get();
+        if (view == null) {
+            Map<Integer, FieldBuilder> builders = new LinkedHashMap<>();
+            for (RawEntry e : orderedEntries) e.addTo(builders.computeIfAbsent(e.fieldNumber, _ -> new FieldBuilder()));
+            Map<Integer, Field> snapshot = LinkedHashMap.newLinkedHashMap(builders.size());
+            for (Map.Entry<Integer, FieldBuilder> e : builders.entrySet()) snapshot.put(e.getKey(), e.getValue().toField());
+            view = Collections.unmodifiableMap(snapshot);
+            // Two threads may build the same view: the first stored is kept.
+            if (!fields.compareAndSet(null, view)) view = fields.get();
+        }
+        return view;
     }
 
     /**
@@ -93,12 +112,12 @@ public final class UnknownFieldSet {
 
     @Override
     public boolean equals(Object o) {
-        return o instanceof UnknownFieldSet other && fields.equals(other.fields);
+        return o instanceof UnknownFieldSet other && fields().equals(other.fields());
     }
 
     @Override
     public int hashCode() {
-        return fields.hashCode();
+        return fields().hashCode();
     }
 
     /**
@@ -215,30 +234,25 @@ public final class UnknownFieldSet {
      * into {@code skipField(tag, recorder)}.
      */
     public static final class Builder implements CodedInputStream.UnknownFieldRecorder {
-        private final Map<Integer, FieldBuilder> fields = new LinkedHashMap<>();
         private final List<RawEntry> entries = new ArrayList<>();
 
         @Override
         public void recordVarint(int fieldNumber, long value) {
-            fieldFor(fieldNumber).varints.add(value);
             entries.add(RawEntry.varint(fieldNumber, value));
         }
 
         @Override
         public void recordFixed64(int fieldNumber, long value) {
-            fieldFor(fieldNumber).fixed64s.add(value);
             entries.add(RawEntry.fixed64(fieldNumber, value));
         }
 
         @Override
         public void recordLengthDelimited(int fieldNumber, byte[] value) {
-            fieldFor(fieldNumber).lengthDelimited.add(value);
             entries.add(RawEntry.lengthDelimited(fieldNumber, value));
         }
 
         @Override
         public void recordFixed32(int fieldNumber, int value) {
-            fieldFor(fieldNumber).fixed32s.add(value);
             entries.add(RawEntry.fixed32(fieldNumber, value));
         }
 
@@ -262,7 +276,6 @@ public final class UnknownFieldSet {
 
         /** Records a group whose content {@link CodedInputStream} has just read, field by field: no check. */
         void recordReadGroup(int fieldNumber, byte[] content) {
-            fieldFor(fieldNumber).groups.add(content);
             entries.add(RawEntry.group(fieldNumber, content));
         }
 
@@ -280,19 +293,9 @@ public final class UnknownFieldSet {
             }
         }
 
-        private FieldBuilder fieldFor(int fieldNumber) {
-            return fields.computeIfAbsent(fieldNumber, n -> new FieldBuilder());
-        }
-
         public UnknownFieldSet build() {
-            if (fields.isEmpty()) return EMPTY;
-            Map<Integer, Field> snapshot = LinkedHashMap.newLinkedHashMap(fields.size());
-            for (Map.Entry<Integer, FieldBuilder> e : fields.entrySet()) {
-                snapshot.put(e.getKey(), e.getValue().toField());
-            }
-            return new UnknownFieldSet(
-                    Collections.unmodifiableMap(snapshot),
-                    List.copyOf(entries));
+            if (entries.isEmpty()) return EMPTY;
+            return new UnknownFieldSet(List.copyOf(entries));
         }
     }
 
@@ -341,6 +344,17 @@ public final class UnknownFieldSet {
             out.writeTag(fieldNumber, WireFormat.WIRETYPE_START_GROUP);
             out.writeRawBytes(content, 0, content.length);
             out.writeTag(fieldNumber, WireFormat.WIRETYPE_END_GROUP);
+        }
+
+        /** Adds this occurrence to the lists of its field number. */
+        void addTo(FieldBuilder field) {
+            switch (wireType) {
+                case WireFormat.WIRETYPE_VARINT -> field.varints.add(varintOrFixed64);
+                case WireFormat.WIRETYPE_FIXED64 -> field.fixed64s.add(varintOrFixed64);
+                case WireFormat.WIRETYPE_FIXED32 -> field.fixed32s.add(fixed32);
+                case WireFormat.WIRETYPE_LENGTH_DELIMITED -> field.lengthDelimited.add(bytes);
+                default -> field.groups.add(bytes);
+            }
         }
 
         void writeTo(CodedOutputStream out) throws IOException {
