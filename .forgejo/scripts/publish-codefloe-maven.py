@@ -72,6 +72,13 @@ def find_bundles(root):
     return sorted(pathlib.Path(root).glob("**/target/central-publishing/*.zip"))
 
 
+def published_file(name):
+    """A file common to the two registries, not a directory, checksum or Maven bookkeeping."""
+    file = name.rsplit("/", 1)[-1]
+    return not (name.endswith("/") or file.endswith(SKIPPED_SUFFIXES) or file.startswith(SKIPPED_PREFIXES)
+                or file in SKIPPED_FILES)
+
+
 def bundle_entries(root, version):
     """(path in the repository layout, bytes) of every file to upload, or an error message."""
     bundles = find_bundles(root)
@@ -81,9 +88,7 @@ def bundle_entries(root, version):
     for bundle in bundles:
         with zipfile.ZipFile(bundle) as z:
             for name in z.namelist():
-                file = name.rsplit("/", 1)[-1]
-                if (name.endswith("/") or file.endswith(SKIPPED_SUFFIXES) or file.startswith(SKIPPED_PREFIXES)
-                        or file in SKIPPED_FILES):
+                if not published_file(name):
                     continue
                 parts = name.split("/")
                 if len(parts) < 4 or parts[-2] != version:

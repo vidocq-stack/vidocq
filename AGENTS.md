@@ -78,7 +78,9 @@ extensions 1.0.0 removed (Flyway, Liquibase) are in `RemovedExtensions`, which `
   projects of `.forgejo/release-patch.json` (header of `.forgejo/workflows/release.yml`), among them the build root,
   for the aggregate SBOM it carries. A fix for a patch release merges into `main` first, then a pull request
   cherry-picks it into `maintenance/x.y`. A patch cannot carry a change to a parent or grouping pom, nor a change that
-  breaks the binary or source compatibility of a published project: those wait for the next `x.y.0`.
+  breaks the binary or source compatibility of a published project: those wait for the next `x.y.0`. A green release
+  run is not a receipt: its `release-evidence-<version>` artifact is (`bundle.json`, `publication.json`; README,
+  "Release evidence").
 
 ## Pull request titles
 

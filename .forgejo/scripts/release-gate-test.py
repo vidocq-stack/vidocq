@@ -4,9 +4,13 @@
     python3 -I .forgejo/scripts/release-gate-test.py
 """
 import importlib.util
+import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True  # no __pycache__ next to the scripts
 
@@ -35,6 +39,38 @@ def decide(answers, changed, ancestors=(PARENT, BASE)):
 
 
 class ReleaseGateTest(unittest.TestCase):
+
+    def test_lookup_outage_refuses_release_but_leaves_a_receipt_for_the_dry_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "gate.json"
+            with patch.dict(os.environ, RELEASE_GATE_RECEIPT=str(path)), patch.object(gate, "git", return_value=[]), \
+                    patch.object(gate, "fetch", side_effect=TimeoutError("no response")):
+                self.assertEqual(1, gate.main(["release-gate.py", RELEASED]))
+            self.assertEqual({"input_commit": RELEASED, "passed": False, "runs": {}}, json.loads(path.read_text()))
+
+    def test_receipt_keeps_the_successful_runs_and_nothing_from_the_event_payload(self):
+        result = runs(RELEASED, ("nightly.yml", "failure"), *GREEN)
+        for index, run in enumerate(result["workflow_runs"], 101):
+            run.update(index_in_repo=index, event_payload="not part of a receipt")
+        self.assertEqual({
+            "input_commit": RELEASED, "passed": True,
+            "runs": {"nightly.yml": {"commit": RELEASED, "number": 102},
+                     "tck-nightly.yml": {"commit": RELEASED, "number": 103}}},
+            gate.receipt(RELEASED, True, {RELEASED: result}))
+
+    def test_receipt_distinguishes_the_green_base_and_the_tooling_push(self):
+        answers = {RELEASED: runs(RELEASED, ("ci.yml", "success")), PARENT: runs(PARENT),
+                   BASE: runs(BASE, *GREEN)}
+        for answer in answers.values():
+            for index, run in enumerate(answer["workflow_runs"], 1):
+                run["index_in_repo"] = index
+        passed, _ = decide(answers, [CLI])
+        actual = gate.receipt(RELEASED, passed, answers)
+        self.assertEqual(BASE, actual["runs"]["nightly.yml"]["commit"])
+        self.assertEqual(BASE, actual["runs"]["tck-nightly.yml"]["commit"])
+        self.assertEqual(RELEASED, actual["runs"]["ci.yml"]["commit"])
+        self.assertEqual({"input_commit": RELEASED, "passed": False, "runs": {}},
+                         gate.receipt(RELEASED, False, answers))
 
     def test_green_runs_on_the_released_commit_pass(self):
         ok, lines = decide({RELEASED: runs(RELEASED, *GREEN)}, changed=["anything"])

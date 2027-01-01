@@ -18,8 +18,10 @@ project that depends on them: it must be green too. A change anywhere else needs
     release-gate.py <commit sha>        reads <server>/api/v1/repos/<repository>/actions/runs, with GITHUB_SERVER_URL,
                                         GITHUB_REPOSITORY and, when set, GATE_TOKEN
     release-gate.py <sha> <runs.json>   reads the runs from a file (a saved answer of that API), for a local check
+
+When RELEASE_GATE_RECEIPT is set, record the input and the successful run numbers used by this decision there.
 """
-import functools
+import http.client
 import json
 import os
 import subprocess
@@ -45,10 +47,28 @@ def fetch(sha):
         return json.loads(response.read().decode(), strict=False)
 
 
+def matching(sha, answer, workflow):
+    return [r for r in answer.get("workflow_runs") or []
+            if (r.get("commit_sha") or r.get("head_sha")) == sha and r.get("workflow_id") == workflow]
+
+
 def states(sha, answer, workflow):
     """What the runs of workflow on sha ended with."""
-    return [r.get("status") for r in answer.get("workflow_runs") or []
-            if (r.get("commit_sha") or r.get("head_sha")) == sha and r.get("workflow_id") == workflow]
+    return [r.get("status") for r in matching(sha, answer, workflow)]
+
+
+def receipt(sha, passed, answers):
+    """Use the gate's responses, in query order. A later run must not change the recorded decision."""
+    runs = {}
+    if passed:
+        base = next(commit for commit, answer in answers.items() if not missing(commit, answer))
+        selected = dict.fromkeys(REQUIRED, base)
+        if base != sha:
+            selected[PUSH_BUILD] = sha
+        for workflow, commit in selected.items():
+            run = next(r for r in matching(commit, answers[commit], workflow) if r.get("status") == "success")
+            runs[workflow] = {"commit": commit, "number": run.get("index_in_repo")}
+    return {"input_commit": sha, "passed": passed, "runs": runs}
 
 
 def missing(sha, answer):
@@ -103,11 +123,29 @@ def main(argv):
     if len(argv) > 2:
         with open(argv[2], encoding="utf-8") as file:
             saved = json.load(file, strict=False)
-        runs_of = lambda _: saved  # noqa: E731 - the saved answer holds the runs of every commit
+        lookup = lambda _: saved  # noqa: E731 - the saved answer holds the runs of every commit
     else:
-        runs_of = functools.lru_cache(maxsize=None)(fetch)
+        lookup = fetch
+    answers = {}
+
+    def runs_of(commit):
+        if commit not in answers:
+            answers[commit] = lookup(commit)
+        return answers[commit]
+
     ancestors = git("rev-list", "--first-parent", "--max-count=%d" % (ANCESTORS + 1), sha)[1:]
-    ok, lines = decide(sha, runs_of, ancestors, lambda base, head: git("diff", "--name-only", base, head))
+    try:
+        ok, lines = decide(sha, runs_of, ancestors, lambda base, head: git("diff", "--name-only", base, head))
+    except (OSError, http.client.HTTPException, json.JSONDecodeError) as error:
+        # A real release still stops. A dry run retains its checkout identity even if the forge was offline.
+        ok, lines = False, [f"could not establish the release gate: {type(error).__name__}"]
+    if os.environ.get("RELEASE_GATE_RECEIPT"):
+        try:
+            with open(os.environ["RELEASE_GATE_RECEIPT"], "w", encoding="utf-8") as file:
+                json.dump(receipt(sha, ok, answers), file)
+        except OSError:
+            # Evidence is checked separately, not an additional pre-publication gate.
+            print("::warning::could not write the release gate receipt")
     for line in lines:
         print(line)
     return 0 if ok else 1

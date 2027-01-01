@@ -109,6 +109,54 @@ hand. Since Vidocq/vidocq#1480, these are `vidocq-runtime/vidocq-runtime-extensi
 and `vidocq-runtime-extensions-jakartaee-web/`, merged into `vidocq-runtime-extensions-jakartaee/`. The tests that read
 the extensions from the disk skip such a folder (BUG-20261231-140), but an IDE may still import it.
 
+## Release evidence
+
+For a **full release from `main`**, download `release-evidence-<version>` from the **Release** run on Codefloe.
+Keep `bundle.json` and, when present, `publication.json` with the release records before the Actions artifact
+expires. Preserve the original bytes of `bundle.json`: this is the reference for later comparisons, not a file to
+regenerate from a registry. These checks do not apply to selective `maintenance/x.y` patches.
+
+The receipt records the checkout the gate tested, the successful Nightly and TCK runs (and the push build when
+the tooling exception applies), and the separate version commit and tag. The verifier reads the reactor at the tag,
+not the next development version of `main`. It checks the expected POMs, JARs and attachments, including CRaC and
+excluding the incubator, against their detached signatures. `vidocq-runtime-bom` manages application dependencies;
+the aggregate CycloneDX SBOM and the API inventory are separate signed attachments of `io.vidocq:vidocq-build`.
+
+| Mode | Evidence |
+|---|---|
+| Dry run | The signed files of the isolated `clean install`. `verify` produces no Central ZIP. The files of the reactor projects that the release does not deploy are left out, including the integration tests that Forgejo's `CI=true` adds; any other file fails the check. The tag is local only, registry checks do not apply, and a failed gate remains visible. No registry write, including the upload probe. |
+| Real release | The actual Central bundle left by `release-maven`. This is a check **after** the existing publication action, not a new approval before upload. `bundle-verified` leaves both registries `pending`. |
+| After publication | `publication.json` records `publication-verified` only after Maven Central and Codefloe match every file and signature. With `auto_publish=auto` the workflow runs the comparison. In manual mode run the command below after publishing on Central. |
+
+The workflow attempts to retain evidence even if the release action fails after deployment. A receipt does not
+override the job result or attest to a maintainer's approval. A `failed` receipt can contain the gate and tag
+already established; neither a failed receipt nor a dry run can serve as the reference for a publication check.
+
+### Repeat the comparison without releasing
+
+Use a trusted checkout with the release tag and its parent available, the original **real** `bundle.json`, Python 3.9+,
+`gpg` and `gpgv`. From the monorepo root, set `version` to the release version without `v` and `evidence` to the
+directory containing the downloaded receipt:
+
+```bash
+curl -fsS https://keys.openpgp.org/vks/v1/by-fingerprint/EA4EB7E25B1013EB3366FEE30795A127F7FC67F1 \
+  -o "$evidence/release-public.asc"
+gpg --batch --dearmor --output "$evidence/release-public.gpg" "$evidence/release-public.asc"
+python3 -I -B .forgejo/scripts/release-evidence.py published --version "$version" \
+  --receipt "$evidence/bundle.json" --keyring "$evidence/release-public.gpg" \
+  --output "$evidence/publication-$version.json"
+```
+
+The command uses public GETs only. It verifies the Maven signing subkey pinned by the CLI, not the Git bot's key.
+Update that pin and the exported public key together with the CLI when the release key rotates. Under `files`, each
+repository-relative path has a SHA-256 digest, the digest of its `.asc` and the verified signer. The registry base
+URLs in `registries` locate both files. Maven metadata and registry-generated checksum files are not compared.
+
+Require exit status zero and `publication-verified`. `bundle_receipt_sha256` identifies the exact `bundle.json`
+used. Keep the resulting JSON alongside it. An unreachable registry or a missing or mismatched file is not a pass.
+If a registry is still propagating, repeat just the Python command later with the **same** `bundle.json`; do not
+publish again. The check neither signs nor uploads anything and does not need a release token.
+
 ## Documentation
 
 The documentation site is [vidocq.dev](https://vidocq.dev); each component's pages live in its `docs/en` folder.

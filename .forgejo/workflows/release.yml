@@ -18,7 +18,8 @@
 # The Nightly build's verdict is its build and tests, its dependency gate (OSV) and the Trivy scan of its images; it
 # reports the SonarQube quality gate of main without failing on it (2027-01-01): every pull request passed a blocking
 # analysis.
-# A dry run (the default) builds, signs and bundles, and pushes and uploads nothing; the gate only warns there.
+# A dry run (the default) signs locally without pushing or publishing. Only the evidence JSON goes to Actions.
+# A full release records the signed files after release-maven returns, not a new approval before the Central upload.
 #
 # A patch release (x.y.Z, Z > 0) runs from the branch maintenance/x.y instead, and publishes only what changed since
 # the previous release of the line: .forgejo/scripts/patch-plan.py lists those modules (with their -codegen and -dev
@@ -50,7 +51,7 @@ on:
         type: string
         required: false
       dry_run:
-        description: "'true': build, sign and bundle only, no push, no upload, the branch untouched"
+        description: "'true': build and sign locally, no push or registry upload, the branch untouched"
         type: choice
         required: true
         default: 'true'
@@ -122,6 +123,7 @@ jobs:
           GATE_TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
         run: |
           set -uo pipefail
+          if [ "$GITHUB_REF_NAME" = main ]; then export RELEASE_GATE_RECEIPT="$RUNNER_TEMP/release-gate.json"; fi
           if python3 -I .forgejo/scripts/release-gate.py "$(git rev-parse HEAD)"; then
             exit 0
           elif [ "$DRY_RUN" = "true" ]; then
@@ -131,21 +133,13 @@ jobs:
           fi
 
       - name: The Codefloe package registry accepts the bot's uploads
+        if: inputs.dry_run != 'true'
         env:
-          DRY_RUN: ${{ inputs.dry_run }}
           CODEFLOE_URL: ${{ github.server_url }}
           CODEFLOE_OWNER: Vidocq
           CODEFLOE_USER: vidocq-ci-bot
           CODEFLOE_TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
-        run: |
-          set -uo pipefail
-          if python3 -I -B .forgejo/scripts/publish-codefloe-maven.py probe --stamp "${{ github.run_number }}"; then
-            exit 0
-          elif [ "$DRY_RUN" = "true" ]; then
-            echo "::warning::a real release would stop here: the bot cannot write to the Codefloe package registry"
-          else
-            exit 1
-          fi
+        run: python3 -I -B .forgejo/scripts/publish-codefloe-maven.py probe --stamp "${{ github.run_number }}"
 
       - name: Install Azul Zulu CRaC
         run: |
@@ -166,8 +160,18 @@ jobs:
           ./mvnw -B -ntp -DskipTests -pl "$(printf '%s\n' "${folders[@]}" | paste -sd, -)" package
           python3 -I -B .forgejo/scripts/patch-compat.py "${folders[@]}"
 
+      # A dry run stops before deploy. Its clean install attaches the signatures in Maven repository layout.
+      - name: Isolate the signed dry-run installation
+        if: github.ref == 'refs/heads/main' && inputs.dry_run == 'true'
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d "$RUNNER_TEMP/release-m2.XXXXXXXX")
+          echo "MAVEN_ARGS=$MAVEN_ARGS -Dmaven.repo.local=$stage" >> "$GITHUB_ENV"
+          echo "RELEASE_STAGE=$stage" >> "$GITHUB_ENV"
+
       # Vidocq/ci#129 merged (fast-forward): the build root in a patch release.
       - uses: https://codefloe.com/Vidocq/ci/release-maven@c5dab1d15fd45e1d84dcde1fc21f442fb4964d2f
+        id: assemble
         with:
           java-setup: 'false'
           maven-version: '3.10.0'
@@ -195,22 +199,50 @@ jobs:
       # A file the registry already holds is skipped, so this step can be run again; if the job is gone, the files
       # of the release are on Central.
       - name: Publish to the Codefloe package registry
+        if: inputs.dry_run != 'true'
         env:
-          DRY_RUN: ${{ inputs.dry_run }}
           RELEASE_VERSION: ${{ inputs.release_version }}
           CODEFLOE_URL: ${{ github.server_url }}
           CODEFLOE_OWNER: Vidocq
           CODEFLOE_USER: vidocq-ci-bot
           CODEFLOE_TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
+        run: python3 -I -B .forgejo/scripts/publish-codefloe-maven.py publish --root . --version "$RELEASE_VERSION"
+
+      # The shared action can fail after tagging (for example, waiting for Central). Keep the evidence
+      # even then. Neither verification nor uploading a receipt clears an earlier failure.
+      - name: Verify the signed files of the full release
+        id: evidence
+        if: always() && github.ref == 'refs/heads/main' && (steps.assemble.outcome == 'success' || steps.assemble.outcome == 'failure')
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          if [ "$DRY_RUN" != "true" ]; then
-            python3 -I -B .forgejo/scripts/publish-codefloe-maven.py publish --root . --version "$RELEASE_VERSION"
-          # A dry run stops at verify: central-publishing makes its bundle in the deploy phase only, so the script says
-          # plainly that there is none. It still fails on a bundle that holds a file of another version.
-          elif ! python3 -I -B .forgejo/scripts/publish-codefloe-maven.py publish --root . --version "$RELEASE_VERSION" --dry-run; then
-            echo "::warning::a real release would stop here: the bundle holds a file of another version"
-          fi
+          gpg --no-options --batch --export EA4EB7E25B1013EB3366FEE30795A127F7FC67F1 > "$RUNNER_TEMP/release-public.gpg"
+          source=()
+          if [ "$DRY_RUN" = "true" ]; then source=(--staged "${RELEASE_STAGE:?}"); fi
+          python3 -I -B .forgejo/scripts/release-evidence.py bundle --version "$RELEASE_VERSION" \
+            --run "$GITHUB_RUN_NUMBER" --gate "$RUNNER_TEMP/release-gate.json" \
+            --keyring "$RUNNER_TEMP/release-public.gpg" "${source[@]}" \
+            --output "$RUNNER_TEMP/release-evidence/bundle.json"
+
+      # In manual mode the maintainer runs this same read-only check after clicking Publish on Central.
+      - name: Compare both registries with the verified bundle
+        if: github.ref == 'refs/heads/main' && inputs.dry_run != 'true' && inputs.auto_publish == 'auto'
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          python3 -I -B .forgejo/scripts/release-evidence.py published --version "$RELEASE_VERSION" \
+            --receipt "$RUNNER_TEMP/release-evidence/bundle.json" --keyring "$RUNNER_TEMP/release-public.gpg" \
+            --output "$RUNNER_TEMP/release-evidence/publication.json"
+
+      - name: Keep the verification receipts, not the release files or logs
+        if: always() && (steps.evidence.outcome == 'success' || steps.evidence.outcome == 'failure')
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3 on Forgejo
+        with:
+          name: release-evidence-${{ inputs.release_version }}
+          path: ${{ runner.temp }}/release-evidence/*.json
+          if-no-files-found: error
 
       - name: Notify Slack, release success
         if: success() && inputs.dry_run != 'true'
