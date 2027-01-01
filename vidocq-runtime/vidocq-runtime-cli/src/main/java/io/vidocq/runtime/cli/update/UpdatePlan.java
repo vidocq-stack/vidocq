@@ -19,7 +19,6 @@
  */
 package io.vidocq.runtime.cli.update;
 
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.function.Function;
@@ -190,25 +189,12 @@ public final class UpdatePlan {
                 .max(Comparator.comparing(v -> v, UpdatePlan::compare)));
     }
 
-    /** Compares the numeric {@code major.minor.patch} parts; a qualifier is ignored. */
+    /**
+     * Compares two versions as Maven does ({@link VersionOrder}): {@code 1.0.0-RC1 < 1.0.0-RC2 < 1.0.0}, a SNAPSHOT
+     * before its release (BUG-20270101-56).
+     */
     static int compare(String a, String b) {
-        int[] x = numbers(a);
-        int[] y = numbers(b);
-        for (int i = 0; i < Math.max(x.length, y.length); i++) {
-            int c = Integer.compare(i < x.length ? x[i] : 0, i < y.length ? y[i] : 0);
-            if (c != 0) {
-                return c;
-            }
-        }
-        return 0;
-    }
-
-    private static int[] numbers(String version) {
-        String base = version.split("-", 2)[0];
-        return Arrays.stream(base.split("\\."))
-                .mapToInt(part -> part.chars().allMatch(Character::isDigit) && !part.isEmpty()
-                        ? Integer.parseInt(part) : 0)
-                .toArray();
+        return VersionOrder.compare(a, b);
     }
 
     private static Optional<String> first(Pattern pattern, String xml) {

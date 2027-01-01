@@ -57,6 +57,19 @@ class PomUpgradeTargetTest {
         assertEquals(Optional.of("0.9.0"), resolve("0.9.0", UpdatePlan.Channel.INSTALLED));
     }
 
+    /**
+     * BUG-20270101-56: a pom on {@code 1.0.0-RC1} said "already is on Vidocq 1.0.0-RC1" with {@code 1.0.0} released.
+     */
+    @Test
+    void aReleaseCandidatePomMovesToTheReleaseOrTheNextCandidate() {
+        remote.put(CENTRAL + "/maven-metadata.xml", "<metadata><versioning><release>1.0.0</release></versioning></metadata>");
+        assertEquals(Optional.of("1.0.0"), resolve("1.0.0-RC1", UpdatePlan.Channel.INSTALLED));
+
+        remote.put(CENTRAL + "/maven-metadata.xml", "<metadata><versioning><release>1.0.0-RC2</release></versioning></metadata>");
+        assertEquals(Optional.of("1.0.0-RC2"), resolve("1.0.0-RC1", UpdatePlan.Channel.INSTALLED));
+        assertEquals(Optional.of("1.0.0"), resolve("1.0.0", UpdatePlan.Channel.INSTALLED));
+    }
+
     @Test
     void aSnapshotPomFollowsTheHighestSnapshotLine() {
         assertEquals(Optional.of("0.6.0-SNAPSHOT"), resolve("0.5.0-SNAPSHOT", UpdatePlan.Channel.INSTALLED));

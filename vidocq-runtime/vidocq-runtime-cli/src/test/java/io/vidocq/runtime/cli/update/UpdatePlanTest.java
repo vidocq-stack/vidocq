@@ -87,6 +87,42 @@ class UpdatePlanTest {
         assertInstanceOf(UpdatePlan.UpToDate.class, plan("0.9.0", null));
     }
 
+    /**
+     * BUG-20270101-56: the qualifier was dropped, so {@code 1.0.0-RC1}, {@code 1.0.0} and {@code 1.0.0-RC2} compared
+     * equal. The order is Maven's: a pre-release before its release, a SNAPSHOT before what it builds, the numbers
+     * of a qualifier compared as numbers.
+     */
+    @Test
+    void versionsAreOrderedAsMavenOrdersThem() {
+        List<String> ascending = List.of("0.9.0", "1.0.0-alpha1", "1.0.0-beta2", "1.0.0-M3", "1.0.0-RC1-SNAPSHOT",
+                "1.0.0-RC1", "1.0.0-RC2", "1.0.0-RC10", "1.0.0-SNAPSHOT", "1.0.0", "1.0.1-SNAPSHOT", "1.0.1",
+                "1.10.0");
+        for (int i = 0; i < ascending.size(); i++) {
+            for (int j = 0; j < ascending.size(); j++) {
+                String a = ascending.get(i);
+                String b = ascending.get(j);
+                assertEquals(Integer.signum(Integer.compare(i, j)), Integer.signum(UpdatePlan.compare(a, b)),
+                        a + " against " + b);
+            }
+        }
+        assertEquals(0, UpdatePlan.compare("1.0", "1.0.0"));
+        assertEquals(0, UpdatePlan.compare("1.0.0-rc1", "1.0.0-RC1"));
+        assertEquals(0, UpdatePlan.compare("1.0.0-CR1", "1.0.0-RC1"));
+        assertTrue(UpdatePlan.compare("1.0.0-acme", "1.0.0") > 0, "an unknown qualifier follows the release");
+    }
+
+    /** BUG-20270101-56: {@code vidocq update} on the release candidate moves to the release, and to the next one. */
+    @Test
+    void aReleaseCandidateMovesToTheReleaseOrTheNextCandidate() {
+        release("1.0.0");
+        assertEquals("1.0.0", assertInstanceOf(UpdatePlan.Update.class, plan("1.0.0-RC1", null)).version());
+
+        release("1.0.0-RC2");
+        assertEquals("1.0.0-RC2", assertInstanceOf(UpdatePlan.Update.class, plan("1.0.0-RC1", null)).version());
+        assertInstanceOf(UpdatePlan.UpToDate.class, plan("1.0.0", null));
+        assertInstanceOf(UpdatePlan.UpToDate.class, plan("1.0.0-RC2", null));
+    }
+
     @Test
     void snapshotIsUpToDateWhenItsInstalledBuildIsTheLatest() {
         snapshots(List.of("0.3.0-SNAPSHOT", "0.4.0-SNAPSHOT"), "0.4.0-SNAPSHOT", "0.4.0-20261006.103352-63");
