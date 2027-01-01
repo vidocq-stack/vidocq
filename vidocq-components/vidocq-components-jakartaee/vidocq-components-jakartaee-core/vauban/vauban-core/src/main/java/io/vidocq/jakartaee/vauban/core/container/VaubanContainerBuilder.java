@@ -650,7 +650,23 @@ public final class VaubanContainerBuilder {
         // ConfigSources via TCCL.getResources during BCE validation). The
         // default getResources only consults the parent and findResources, so
         // both findResource and findResources must aggregate every loader.
-        return new CompositeClassLoader(java.util.List.copyOf(layerLoaderFirst(loaders)));
+        var composed = withoutAncestorsOfTheFirst(layerLoaderFirst(loaders));
+        return composed.size() == 1 ? composed.getFirst() : new CompositeClassLoader(composed);
+    }
+
+    /**
+     * {@code loaders} without those the first one delegates to: the composite's parent already reaches them, for
+     * classes and resources, and listing one again would bring back what a loader between them hides. A Vidocq test
+     * layer hides the test JVM's copy of the outputs it merged, and its runtime's beans come from the test JVM's
+     * loader: each {@code META-INF} file of the application was listed twice (BUG-20270101-40).
+     */
+    private static List<ClassLoader> withoutAncestorsOfTheFirst(java.util.SequencedSet<ClassLoader> loaders) {
+        var first = loaders.getFirst();
+        var ancestors = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<ClassLoader, Boolean>());
+        for (var ancestor = first.getParent(); ancestor != null; ancestor = ancestor.getParent()) {
+            ancestors.add(ancestor);
+        }
+        return loaders.stream().filter(loader -> loader == first || !ancestors.contains(loader)).toList();
     }
 
     /**

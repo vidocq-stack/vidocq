@@ -526,7 +526,8 @@ class ContainerBuilderExtensionPhasesTest {
                 .addBeanClass(Plain.class)
                 .addBeanClass(layerOnly)
                 .build()) {
-            assertSame(layer, container.classLoader().getParent());
+            // Plain's loader is the layer's parent, which the layer reaches: no composite (BUG-20270101-40)
+            assertSame(layer, container.classLoader());
             assertEquals("plain", container.select(Plain.class).id());
         }
     }
