@@ -64,6 +64,14 @@ public final class JdkHttpAdapter {
      */
     public HttpHandler asHandler() {
         return jdkExchange -> {
+            // A target of two leading slashes is a network-path reference to java.net.URI: its first segment is an
+            // authority, and the path that remains lost it. It is no request target a server accepts (RFC 9112 §3.2).
+            java.net.URI target = jdkExchange.getRequestURI();
+            if (target.getRawAuthority() != null && target.getScheme() == null) {
+                jdkExchange.sendResponseHeaders(400, -1);
+                jdkExchange.close();
+                return;
+            }
             if (PathPrefix.below(contextPath, jdkExchange.getRequestURI().getRawPath()) == null) {
                 jdkExchange.sendResponseHeaders(404, -1);
                 jdkExchange.close();

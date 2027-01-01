@@ -2466,3 +2466,13 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: no check of the characters of the host, no encoding of the user info.
 - **Fix**: `host` refuses `/ ? # @ \`, spaces and control characters with an `IllegalArgumentException`;
   `userInfo` percent-encodes what the user info component does not allow, an existing `%XX` and a template kept.
+## BUG-20270101-165 — JDK transport: a request target that starts with two slashes lost its first segment
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-jdk-request-target)
+- **Severity**: low (a path that a component in front did not see reaching a resource)
+- **Symptom**: `GET //admin/users` reached `java.net.URI` as a network-path reference: `admin` became an authority and
+  the path Cassini routed was `/users`.
+- **Minimal repro**: `JdkHttpRequestTargetTest.aTargetWithTwoLeadingSlashesIsRefused`.
+- **Cause**: the adapter trusted the path of the parsed URI.
+- **Fix**: the adapter refuses with `400` a target that has an authority and no scheme.
