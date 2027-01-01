@@ -225,39 +225,51 @@ public final class RequestContext implements AlterableContext {
         var scopeState = STATE.isBound() ? STATE.get() : null;
         var frame = new Frame(currentFrame.get(), scopeState, captured.state);
         currentFrame.set(frame);
-        var bindThread = Thread.currentThread();
-        return new Binding() {
-            private boolean closed = false;
+        return new FrameBinding(frame);
+    }
 
-            @Override
-            public void close() {
-                if (closed) {
-                    throw new IllegalStateException("The binding is already closed");
+    /** The binding of one frame: {@code close()} is checked first, and changes nothing when it is refused. */
+    private final class FrameBinding implements Binding {
+        private final Frame frame;
+        private final Thread bindThread = Thread.currentThread();
+        private boolean closed;
+
+        private FrameBinding(Frame frame) {
+            this.frame = frame;
+        }
+
+        @Override
+        public void close() {
+            checkClosable();
+            closed = true;
+            try {
+                if (frame.owned && frame.boundState != null) {
+                    endState(frame.boundState);
                 }
-                if (!Thread.currentThread().equals(bindThread)) {
-                    throw new IllegalStateException("The binding is closed on another thread than the one that bound it");
-                }
-                if (currentFrame.get() != frame) {
-                    throw new IllegalStateException("The binding is not the innermost one");
-                }
-                var scopeState = STATE.isBound() ? STATE.get() : null;
-                if (frame.scopeState != scopeState) {
-                    throw new IllegalStateException("The binding is closed inside a different scope");
-                }
-                closed = true;
-                try {
-                    if (frame.owned && frame.boundState != null) {
-                        endState(frame.boundState);
-                    }
-                } finally {
-                    if (frame.previous != null) {
-                        currentFrame.set(frame.previous);
-                    } else {
-                        currentFrame.remove();
-                    }
+            } finally {
+                if (frame.previous != null) {
+                    currentFrame.set(frame.previous);
+                } else {
+                    currentFrame.remove();
                 }
             }
-        };
+        }
+
+        private void checkClosable() {
+            if (closed) {
+                throw new IllegalStateException("The binding is already closed");
+            }
+            if (!Thread.currentThread().equals(bindThread)) {
+                throw new IllegalStateException("The binding is closed on another thread than the one that bound it");
+            }
+            if (currentFrame.get() != frame) {
+                throw new IllegalStateException("The binding is not the innermost one");
+            }
+            var scopeState = STATE.isBound() ? STATE.get() : null;
+            if (frame.scopeState != scopeState) {
+                throw new IllegalStateException("The binding is closed inside a different scope");
+            }
+        }
     }
 
     @Override
