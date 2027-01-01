@@ -169,12 +169,12 @@ class ManagedTriggerTest {
                 return null;
             }, trigger);
             assertTrue(twoRuns.await(TIMEOUT_SECONDS, TimeUnit.SECONDS), "less than two runs");
-            // Wait for the second getNextRunTime call.
+            // Wait for the third getNextRunTime call, the one that ends the series.
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
-            while (trigger.lastExecutions.size() < 2 && System.nanoTime() < deadline) {
+            while (trigger.lastExecutions.size() < 3 && System.nanoTime() < deadline) {
                 Thread.sleep(10);
             }
-            assertEquals(2, trigger.lastExecutions.size(), "expected two getNextRunTime calls");
+            assertEquals(3, trigger.lastExecutions.size(), "expected one getNextRunTime call more than runs");
             LastExecution first = trigger.lastExecutions.get(0);
             assertNull(first, "the first call should have a null LastExecution");
             LastExecution second = trigger.lastExecutions.get(1);
