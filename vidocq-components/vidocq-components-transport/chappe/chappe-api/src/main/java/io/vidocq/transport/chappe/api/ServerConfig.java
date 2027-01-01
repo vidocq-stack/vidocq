@@ -35,9 +35,10 @@ import javax.net.ssl.SSLContext;
  *     no race; on a wildcard host (such as the default {@code 0.0.0.0}) a free loopback port is
  *     probed first and a rare lost race is repaired by retrying the bind
  * @param backlog TCP backlog size (default: {@code 1024})
- * @param readTimeout bound on each blocking read of a request body (default: 30s). Over HTTP/1.1
- *     it bounds each socket read of the body's data: when no
- *     byte arrives for that long, the read throws {@link java.net.SocketTimeoutException} and the
+ * @param readTimeout bound on the blocking reads of a request body (default: 30s). Over HTTP/1.1
+ *     it bounds the socket reads of the body's data as a whole as far as they make no progress: they
+ *     may wait that long in all while the body brings fewer than 1 KiB, each 1 KiB received giving them
+ *     the whole timeout again; past it, the read throws {@link java.net.SocketTimeoutException} and the
  *     connection is closed; over TLS a read waits for a whole TLS record (up to 16 KiB), so each
  *     record must arrive within it. Over HTTP/2 it bounds the waits for the stream's DATA as a whole:
  *     the body reader may wait that long in all while the body brings it fewer than 1 KiB, each 1 KiB
@@ -48,7 +49,7 @@ import javax.net.ssl.SSLContext;
  *     mode, is exempt, so a client or bidi streaming call may pause, bounded by {@code
  *     streamIdleTimeout} instead; a gRPC-Web call in text mode,
  *     whose whole body is read at once, is not. A gRPC content-type on a request to any other
- *     handler exempts nothing. Over HTTP/1.1 it bounds each read, not the whole body. Over HTTP/2 it also bounds
+ *     handler exempts nothing. Over HTTP/2 it also bounds
  *     a frame once begun, and a header block (HEADERS then CONTINUATION) from its first frame: past
  *     it the whole connection is closed, gRPC calls included.
  *     Over HTTP/1.1, plaintext and TLS, it also bounds the request head (request line and headers) as a

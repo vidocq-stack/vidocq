@@ -62,6 +62,9 @@ public final class HttpConnection {
 
     private static final int BUFFER_SIZE = 16 * 1024; // 16 KB
 
+    /** The bytes a request body must bring, within {@code readTimeout}, for its next wait to get the whole of it. */
+    private static final int MIN_BODY_PROGRESS_BYTES = 1_024;
+
     private final ReadableByteChannel readChannel;
     /** The one thread that bounds this connection's waits: the next request, a body read, a response write. */
     private final ConnectionWatchdog watchdog;
@@ -69,6 +72,11 @@ public final class HttpConnection {
     private final long idleTimeoutNanos;
     /** {@link #readChannel} bounded by {@code readTimeout}: request bodies are read from it (CHAPPE-022). */
     private final ReadableByteChannel bodyChannel;
+    /**
+     * {@link #bodyChannel} itself when {@code readTimeout} bounds a request body by the progress it makes, {@code
+     * null} when there is no such timeout: restarted for each request that has a body (BUG-20270101-101).
+     */
+    private final TimedReadChannel bodyProgress;
     /**
      * {@link #readChannel} bounded as a whole by {@code readTimeout}, from the first byte of each request head
      * (BUG-20261203-24); {@code null} when {@code readTimeout} disables the bound.
@@ -170,7 +178,9 @@ public final class HttpConnection {
         this.config = config;
         this.watchdog = new ConnectionWatchdog(closeable);
         this.idleTimeoutNanos = ConnectionWatchdog.nanos(config.idleTimeout());
-        this.bodyChannel = TimedReadChannel.of(readChannel, watchdog, config.readTimeout());
+        this.bodyProgress = TimedReadChannel.makingProgress(
+                readChannel, watchdog, config.readTimeout(), "Request body", MIN_BODY_PROGRESS_BYTES);
+        this.bodyChannel = bodyProgress != null ? bodyProgress : readChannel;
         this.headChannel = TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Request head");
         this.framingChannel =
                 TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Chunked request body framing");
@@ -1056,10 +1066,16 @@ public final class HttpConnection {
                         StatusCode.PAYLOAD_TOO_LARGE,
                         "Content-Length " + cl + " exceeds max " + config.maxRequestSize());
             }
+            restartBodyProgress();
             return HttpBodyReader.fixedLength(readBuffer, bodyChannel, cl);
         }
 
         return null;
+    }
+
+    /** A request body starts: its reads get the whole {@code readTimeout} to bring {@link #MIN_BODY_PROGRESS_BYTES}. */
+    private void restartBodyProgress() {
+        if (bodyProgress != null) bodyProgress.restart();
     }
 
     /**
@@ -1088,6 +1104,7 @@ public final class HttpConnection {
             // or frame the body another way, so it is refused too (BUG-20261205-104).
             throw new BadBodyException(StatusCode.NOT_IMPLEMENTED, "unsupported transfer coding: " + codings.get(0));
         }
+        restartBodyProgress();
         return HttpBodyReader.chunked(
                 readBuffer,
                 bodyChannel,

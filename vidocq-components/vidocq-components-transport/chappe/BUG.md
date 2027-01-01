@@ -105,6 +105,26 @@ cause hypothesis, and status.
 - **Not fixed**: a stream given a little window at a time still keeps its file open between two writes, up to the 16 of
   its connection; a budget per client address and per server, or a body that reopens its file at its position after a
   wait, would close that. The number of permits is a choice of this fix.
+## BUG-20270101-101 — HTTP/1.1: a request body was bounded per read only, so a byte just under `readTimeout` held the connection for ever
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-http1-body-progress)
+- **Module**: `chappe-http` (`TimedReadChannel`, `HttpConnection`)
+- **Symptom**: the socket reads of an HTTP/1.1 request body each got the whole `readTimeout` (30 s by default) again, so
+  a client that sent one byte of a `Content-Length` or chunked body just under the timeout, again and again, held its
+  connection and the handler reading the body for as long as it liked, up to the 1,000 connections of its address. The
+  request head, each chunk framing element and the body of an HTTP/2 stream were bounded as a whole.
+- **Minimal repro**: `TimedReadChannelProgressTest.aBodyThatTricklesAByteWithinEachReadTimeoutIsCutOnceTheTimeoutIsSpent`,
+  `RequestBodyReadTimeoutTest.aBodyDrippedAByteAtATimeIsCutAtTheReadTimeoutInAll`,
+  `Http1BodyWaitBoundsTest.aFixedLengthUploadDrippedAByteAtATimeIsCut`.
+- **Cause**: the body channel was a `TimedReadChannel` in `EACH_READ` mode: each read was armed with the whole timeout.
+- **Fix**: a body channel in a new `MAKING_PROGRESS` mode, restarted for each request body: the reads may wait
+  `readTimeout` in all while the body brings fewer than 1 KiB, and each 1 KiB received gives them the whole timeout
+  again, as for an HTTP/2 stream (BUG-20261210-83). Each read is armed with what is left of the wait.
+- **Behaviour change**: a body sent in pieces of less than 1 KiB, slower than 1 KiB per `readTimeout`, is cut; a slow
+  upload that keeps sending 1 KiB within each `readTimeout` is not. `RequestBodyReadTimeoutTest` and
+  `Http1BodyWaitBoundsTest` sent a byte per gap: they send 1 KiB now. Reference, configuration and `ServerConfig`
+  Javadoc updated.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

@@ -559,7 +559,7 @@ These values of the server are fixed in a Vidocq application:
 
 | wait for data of a request body
 | 30 s
-| The connection is closed. A slow upload that keeps sending is not cut.
+| The connection is closed. A slow upload that keeps sending is not cut: each 1 KiB received gives the body's reads the whole timeout again.
 
 | wait for a client that does not read its response
 | 30 s

@@ -101,19 +101,46 @@ class RequestBodyReadTimeoutTest {
         }
     }
 
+    /** 1 KiB every 300 ms: 1.5 s in all, more than the timeout; each 1 KiB gives the reads the whole timeout again. */
     @Test
-    void aSlowUploadWhoseGapsStayUnderTheReadTimeoutIsReadWhole() throws Exception {
+    void aSlowUploadThatKeepsSendingIsReadWhole() throws Exception {
         int port = start(Duration.ofSeconds(1));
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
             socket.setSoTimeout(5_000);
-            send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\n\r\n");
-            for (char c : "hello".toCharArray()) {
-                // 1.5 s in total, more than the timeout; each gap is less
+            send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5120\r\n\r\n");
+            for (int i = 0; i < 5; i++) {
                 Thread.sleep(300); // NOSONAR java:S2925 - the gaps are the scenario
-                send(socket, String.valueOf(c));
+                send(socket, "x".repeat(1_024));
             }
 
-            assertEquals("body:hello", outcome.get(5, TimeUnit.SECONDS));
+            assertEquals("body:" + "x".repeat(5_120), outcome.get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    /** A byte every 300 ms: each gap is under the timeout, together they pass it: the read is cut. */
+    @Test
+    void aBodyDrippedAByteAtATimeIsCutAtTheReadTimeoutInAll() throws Exception {
+        int port = start(Duration.ofSeconds(1));
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
+            socket.setSoTimeout(5_000);
+            send(socket, "POST /read HTTP/1.1\r\nHost: localhost\r\nContent-Length: 20\r\n\r\n");
+            var feeder = Thread.ofVirtual().start(() -> {
+                try {
+                    for (int i = 0; i < 20; i++) {
+                        Thread.sleep(300); // NOSONAR java:S2925 - the gaps are the scenario
+                        send(socket, "x");
+                    }
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                } catch (IOException _) {
+                    // the server closed the connection: what this test expects
+                }
+            });
+            try {
+                assertEquals("SocketTimeoutException", outcome.get(5, TimeUnit.SECONDS));
+            } finally {
+                feeder.interrupt();
+            }
         }
     }
 

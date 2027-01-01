@@ -243,22 +243,60 @@ class Http1BodyWaitBoundsTest {
 
     // --- Slow uploads the handler reads are not cut ------------------------------------------------
 
-    /** Chunks sent one every 100 ms, past the read timeout in all, each line whole: the handler reads them all. */
+    /**
+     * Chunks of 1 KiB sent one every 100 ms, past the read timeout in all, each line whole: the handler reads them all.
+     * Each 1 KiB that arrives gives the body's reads the whole timeout again.
+     */
     @Test
     void aSlowChunkedUploadThatTheHandlerReadsIsServed() throws IOException {
-        assertSlowUploadServed(false, "Transfer-Encoding: chunked\r\n", 12, "1\r\nx\r\n", "0\r\n\r\n");
+        assertSlowUploadServed(false, "Transfer-Encoding: chunked\r\n", 12, KIB_CHUNK, "0\r\n\r\n", 1_024);
     }
 
     @Test
     void aSlowTlsChunkedUploadThatTheHandlerReadsIsServed() throws IOException {
-        assertSlowUploadServed(true, "Transfer-Encoding: chunked\r\n", 12, "1\r\nx\r\n", "0\r\n\r\n");
+        assertSlowUploadServed(true, "Transfer-Encoding: chunked\r\n", 12, KIB_CHUNK, "0\r\n\r\n", 1_024);
     }
 
-    /** A body dripped one byte every 100 ms, past the read timeout in all: the handler reads it all. */
+    /** A body dripped 1 KiB every 100 ms, past the read timeout in all: the handler reads it all. */
     @Test
     void aSlowFixedLengthUploadThatTheHandlerReadsIsServed() throws IOException {
-        assertSlowUploadServed(false, "Content-Length: 12\r\n", 12, "x", "");
+        assertSlowUploadServed(false, "Content-Length: 12288\r\n", 12, "x".repeat(1_024), "", 1_024);
     }
+
+    /** The same body dripped a byte at a time: each wait is short, but together they pass the timeout: it is cut. */
+    @Test
+    void aFixedLengthUploadDrippedAByteAtATimeIsCut() throws Exception {
+        int port = start(Http1BodyWaitBoundsTest::echoLength, false);
+        try (var socket = open(port, false)) {
+            OutputStream out = socket.getOutputStream();
+            long start = System.nanoTime();
+            send(out, "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 64\r\n\r\n");
+            var feeder = new AtomicBoolean();
+            var thread = Thread.ofVirtual().start(() -> {
+                try {
+                    for (int i = 0; i < 64 && !feeder.get(); i++) {
+                        letTimePass(DRIP);
+                        send(out, "x");
+                    }
+                } catch (IOException _) {
+                    // the server closed the connection: what this test expects
+                }
+            });
+            String response;
+            try {
+                response = readOneResponse(socket.getInputStream());
+            } catch (IOException _) {
+                response = ""; // the connection was closed without a response
+            }
+            feeder.set(true);
+            thread.join();
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+            assertTrue(elapsedMs < 4_000, "cut at the read timeout, not served after 64 drips: " + elapsedMs + " ms");
+            assertFalse(response.endsWith("\r\n\r\n64"), response);
+        }
+    }
+
+    private static final String KIB_CHUNK = "400\r\n" + "x".repeat(1_024) + "\r\n";
 
     /** A chunk whose size line arrives in parts within the bound, and trailers after the last chunk, are read. */
     @Test
@@ -342,8 +380,8 @@ class Http1BodyWaitBoundsTest {
      * count} times {@code piece}, one every 100 ms, then {@code end}. The whole upload takes longer than the read
      * timeout, and is served.
      */
-    private void assertSlowUploadServed(boolean tls, String framing, int count, String piece, String end)
-            throws IOException {
+    private void assertSlowUploadServed(
+            boolean tls, String framing, int count, String piece, String end, int bytesPerPiece) throws IOException {
         int port = start(Http1BodyWaitBoundsTest::echoLength, tls);
         try (var socket = open(port, tls)) {
             OutputStream out = socket.getOutputStream();
@@ -358,7 +396,7 @@ class Http1BodyWaitBoundsTest {
             long elapsedMs = (System.nanoTime() - start) / 1_000_000;
             assertTrue(elapsedMs > READ_TIMEOUT.toMillis(), "the upload outlasts the read timeout");
             assertTrue(response.startsWith("HTTP/1.1 200"), response);
-            assertTrue(response.endsWith("\r\n\r\n" + count), response);
+            assertTrue(response.endsWith("\r\n\r\n" + count * bytesPerPiece), response);
         }
     }
 

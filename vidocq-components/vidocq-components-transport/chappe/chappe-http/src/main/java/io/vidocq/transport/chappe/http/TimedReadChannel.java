@@ -26,8 +26,9 @@ import java.nio.channels.ReadableByteChannel;
 import java.time.Duration;
 
 /**
- * The channel HTTP/1.1 request bodies are read from: each blocking read is bounded by {@code
- * readTimeout} (CHAPPE-022). At the deadline the connection is closed, which wakes the read; the
+ * The channels that bound the reads of a request, or of a WebSocket message, by {@code readTimeout}. By default each
+ * blocking read is bounded by it (CHAPPE-022); an HTTP/1.1 request body uses a {@linkplain #makingProgress progress}
+ * channel instead, described below. At the deadline the connection is closed, which wakes the read; the
  * read then throws {@link SocketTimeoutException}. It bounds each read, not the whole body: an upload
  * is not cut as long as each read makes progress within the timeout. Over plaintext a read returns
  * as soon as one byte arrives; over TLS it returns only once a whole TLS record (up to 16 KiB) is
@@ -48,6 +49,11 @@ import java.time.Duration;
  * which brings the handler no data (BUG-20261204-05). Once the time is spent, a read throws without
  * closing the connection; a read still blocked at the deadline is woken by the watchdog's close.
  *
+ * <p>A {@linkplain #makingProgress progress} channel bounds the reads of a request body together, as far as they
+ * make no progress: the wait of its reads adds up until {@code minProgressBytes} bytes arrived, then starts afresh.
+ * A body sent a byte at a time, each byte just within the timeout, is cut, a slow upload that keeps sending is not
+ * (BUG-20270101-101).
+ *
  * <p>A {@linkplain #startingWithin starting-within} channel stops starting reads once the timeout from
  * {@link #restart()} has passed, and bounds each read by the timeout on its own: all of them end within
  * twice the timeout. It bounds the drain of a body the handler left unread (BUG-20261204-05): a client that
@@ -67,7 +73,9 @@ final class TimedReadChannel implements ReadableByteChannel {
         /** All the reads since {@link #restart()} together. */
         TOTAL,
         /** Each read on its own, and no read starts once the timeout since {@link #restart()} has passed. */
-        STARTING_WITHIN
+        STARTING_WITHIN,
+        /** The waits of the reads together, until {@link #minProgressBytes} bytes arrived; then from zero again. */
+        MAKING_PROGRESS
     }
 
     private final ReadableByteChannel delegate;
@@ -78,11 +86,24 @@ final class TimedReadChannel implements ReadableByteChannel {
     private final String subject;
 
     private final Mode mode;
+    /** The bytes that start a new wait budget, in {@link Mode#MAKING_PROGRESS}. */
+    private final int minProgressBytes;
+
+    /** In {@link Mode#MAKING_PROGRESS}: what the reads waited, and the bytes they brought, since the last progress. */
+    private long stalledNanos;
+
+    private long bytesSinceProgress;
     /** The deadline set by {@link #restart()} ({@link System#nanoTime()}), unused in {@link Mode#EACH_READ}. */
     private long deadlineNanos;
 
     private TimedReadChannel(
-            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject, Mode mode) {
+            ReadableByteChannel delegate,
+            ConnectionWatchdog watchdog,
+            Duration timeout,
+            String subject,
+            Mode mode,
+            int minProgressBytes) {
+        this.minProgressBytes = minProgressBytes;
         this.delegate = delegate;
         this.watchdog = watchdog;
         this.timeoutNanos = ConnectionWatchdog.nanos(timeout);
@@ -108,7 +129,7 @@ final class TimedReadChannel implements ReadableByteChannel {
     static ReadableByteChannel of(
             ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         if (disabled(timeout)) return delegate;
-        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.EACH_READ);
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.EACH_READ, 0);
     }
 
     /**
@@ -121,7 +142,7 @@ final class TimedReadChannel implements ReadableByteChannel {
     static TimedReadChannel total(
             ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         if (disabled(timeout)) return null;
-        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.TOTAL);
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.TOTAL, 0);
     }
 
     /**
@@ -136,7 +157,25 @@ final class TimedReadChannel implements ReadableByteChannel {
     static TimedReadChannel startingWithin(
             ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         if (disabled(timeout)) return null;
-        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.STARTING_WITHIN);
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.STARTING_WITHIN, 0);
+    }
+
+    /**
+     * {@code delegate} whose reads wait {@code timeout} in all while they bring fewer than {@code minProgressBytes}
+     * bytes, or {@code null} when {@code timeout} is {@code null}, zero or negative (no bound). Each read is armed
+     * with what is left of the wait; once it is spent, a read throws {@link SocketTimeoutException} and the
+     * connection is closed, as for a read past its timeout. {@link #restart()} starts the body's budget.
+     *
+     * @param subject what is read, named by the timeout ({@code "Request body"})
+     */
+    static TimedReadChannel makingProgress(
+            ReadableByteChannel delegate,
+            ConnectionWatchdog watchdog,
+            Duration timeout,
+            String subject,
+            int minProgressBytes) {
+        if (disabled(timeout)) return null;
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.MAKING_PROGRESS, minProgressBytes);
     }
 
     private static boolean disabled(Duration timeout) {
@@ -146,6 +185,8 @@ final class TimedReadChannel implements ReadableByteChannel {
     /** Starts the deadline of a {@link #total total} or {@link #startingWithin starting-within} channel now; returns this channel. */
     TimedReadChannel restart() {
         deadlineNanos = System.nanoTime() + timeoutNanos;
+        stalledNanos = 0;
+        bytesSinceProgress = 0;
         return this;
     }
 
@@ -155,7 +196,7 @@ final class TimedReadChannel implements ReadableByteChannel {
         if (!dst.hasRemaining()) return delegate.read(dst);
 
         int ready = readIfReady(dst);
-        if (ready != 0) return ready;
+        if (ready != 0) return progressed(ready);
 
         long bound = bound();
         if (bound <= 0) throw timedOut(null); // a total or starting-within channel whose time is spent
@@ -163,6 +204,7 @@ final class TimedReadChannel implements ReadableByteChannel {
         if (deadline == null) throw timedOut(null);
         int n;
         boolean returned = false;
+        long started = System.nanoTime();
         try {
             n = delegate.read(dst);
             returned = true;
@@ -174,6 +216,19 @@ final class TimedReadChannel implements ReadableByteChannel {
             if (!returned) watchdog.disarmRead(deadline);
         }
         if (!watchdog.disarmRead(deadline)) throw timedOut(null);
+        if (mode == Mode.MAKING_PROGRESS) stalledNanos += System.nanoTime() - started;
+        return progressed(n);
+    }
+
+    /** Counts {@code n} bytes read towards the progress that starts a new wait budget; returns {@code n}. */
+    private int progressed(int n) {
+        if (mode == Mode.MAKING_PROGRESS && n > 0) {
+            bytesSinceProgress += n;
+            if (bytesSinceProgress >= minProgressBytes) {
+                bytesSinceProgress = 0;
+                stalledNanos = 0;
+            }
+        }
         return n;
     }
 
@@ -183,6 +238,7 @@ final class TimedReadChannel implements ReadableByteChannel {
             case EACH_READ -> timeoutNanos;
             case TOTAL -> deadlineNanos - System.nanoTime();
             case STARTING_WITHIN -> deadlineNanos - System.nanoTime() > 0 ? timeoutNanos : 0;
+            case MAKING_PROGRESS -> timeoutNanos - stalledNanos;
         };
     }
 
