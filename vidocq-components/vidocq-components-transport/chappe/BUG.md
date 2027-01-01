@@ -168,6 +168,43 @@ cause hypothesis, and status.
 - **Behaviour change**: `aSenderParkedOnTheConnectionWindowFollowsALowerInitialWindow` asserted the old behaviour (a
   sender went on with 500 bytes of connection window after the peer lowered its initial window to 1,000): it now
   asserts that 1 KiB is still needed.
+## BUG-20270101-105 — gRPC-Web over HTTP/1.1: a failed body read escaped the producer thread and the call ended as an empty 200
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-grpc-web-http1-call)
+- **Module**: `chappe-grpc` (`GrpcRoute.runGrpcWebBuffered`)
+- **Symptom**: the body of a gRPC-Web request over HTTP/1.1 is read in the constructor of `GrpcWebBufferedCall`, on the
+  virtual thread of `OutputStreamBody`. An `IOException` there (a `Content-Length` body cut short, bad chunk framing, a
+  chunked body past `maxRequestSize`, a read timeout) was rethrown as `UncheckedIOException` outside the guarded block,
+  reached the thread's uncaught-exception handler (a stack trace on `System.err` by default), and the response, already
+  started, ended cleanly and empty.
+- **Minimal repro**: `GrpcWebHttp1CallTest.aBodyCutShortEndsTheCallWithoutAnUncaughtException`.
+- **Cause**: the constructor ran before the `try` that sends handler failures to the rationed log.
+- **Fix**: a failed body read is logged at `DEBUG`, without the request's bytes, and the producer ends without
+  rethrowing: the connection closes after a failed body read anyway.
+- **Not done**: making `OutputStreamBody`'s producer catch any `RuntimeException` and fail the pipe, so that a response
+  is cut short rather than ended cleanly: a piped stream cannot be failed from its writer end.
+
+## BUG-20270101-104 — gRPC-Web over HTTP/1.1: a call had no deadline watchdog and no cancel signal
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-grpc-web-http1-call), for the deadline; OPEN for the client that leaves and the idle call
+- **Module**: `chappe-grpc` (`GrpcRoute.runGrpcWebBuffered`, `GrpcWebBufferedCall`)
+- **Symptom**: a gRPC-Web request over HTTP/1.1 reached the handler on the thread that produces the response body with
+  none of the bounds of the HTTP/2 path: `grpc-timeout` only fed `deadline()`, `isCancelled()` was `false`, and the
+  connection thread blocked on the pipe and never read the socket. A handler that waits without sending (a watch or
+  subscribe style server-streaming handler, or a loop on `isCancelled()` or `deadline()`) held its call, and the
+  connection, for as long as it liked, against `GrpcCall`'s Javadoc.
+- **Minimal repro**: `GrpcWebHttp1CallTest.aHandlerThatWaitsWithoutSendingIsCancelledAtTheDeadlineOfTheCall`.
+- **Cause**: `GrpcWebBufferedCall` was a single-threaded object with no watchdog.
+- **Fix**: a watchdog virtual thread, started when the request has a `grpc-timeout`, ends the call at it: the call is
+  cancelled (`isCancelled()` is `true`), completes `DEADLINE_EXCEEDED` unless the handler completed it, and its response
+  body is closed, so the client has its status at the deadline and not when the handler returns. `send`, `complete`,
+  `addTrailer` and `isCompleted` are synchronized for it.
+- **Not fixed**: a call with no `grpc-timeout` is still unbounded, and `isCancelled()` does not say that the client
+  left: the disconnect probe of the HTTP/1.1 connection is armed for the handler's run, not for the body producer
+  thread the call runs on, and an idle timeout for a streamed HTTP/1.1 response needs the transport. Left to the
+  maintainer.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

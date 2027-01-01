@@ -78,6 +78,8 @@ final class GrpcWebBufferedCall implements GrpcCall {
     private final Headers.Builder responseTrailersBuilder = Headers.builder();
     private boolean completed;
     private boolean initialEmissionDone;
+    /** The call's deadline passed: {@link #isCancelled()}; set by the watchdog, another thread than the handler's. */
+    private volatile boolean cancelled;
 
     GrpcWebBufferedCall(Request request, OutputStream out, GrpcWebDispatch.Mode mode) throws IOException {
         this.request = request;
@@ -195,14 +197,14 @@ final class GrpcWebBufferedCall implements GrpcCall {
     }
 
     @Override
-    public void send(byte[] message) throws IOException {
+    public synchronized void send(byte[] message) throws IOException {
         if (completed) throw new IllegalStateException("call already completed");
         byte[] framed = encodeMessageFrame(message);
         writeChunk(framed);
     }
 
     @Override
-    public void complete(int grpcStatus, String message) throws IOException {
+    public synchronized void complete(int grpcStatus, String message) throws IOException {
         if (completed) return;
         completed = true;
 
@@ -241,7 +243,7 @@ final class GrpcWebBufferedCall implements GrpcCall {
     }
 
     @Override
-    public void addTrailer(String name, String value) {
+    public synchronized void addTrailer(String name, String value) {
         if (completed) {
             throw new IllegalStateException("call already completed");
         }
@@ -251,7 +253,23 @@ final class GrpcWebBufferedCall implements GrpcCall {
 
     @Override
     public boolean isCancelled() {
-        return false; // Buffered H1: no server-side cancellation signal
+        return cancelled;
+    }
+
+    /**
+     * The deadline of the call passed (BUG-20270101-104): the call is cancelled, ends with {@code DEADLINE_EXCEEDED}
+     * unless the handler completed it, and its response body ends, so that a handler that waits without sending no
+     * longer holds the response open. Called by the watchdog of the call, from its own thread.
+     */
+    synchronized void expire() {
+        cancelled = true;
+        if (completed) return;
+        completeQuietly(GrpcStatus.DEADLINE_EXCEEDED, "deadline exceeded");
+        try {
+            out.close();
+        } catch (IOException _) {
+            // lost connection: the response is over anyway
+        }
     }
 
     @Override
@@ -275,7 +293,7 @@ final class GrpcWebBufferedCall implements GrpcCall {
                 "response encoding not supported in HTTP/1.1 gRPC-Web fallback (use HTTP/2 endpoint)");
     }
 
-    boolean isCompleted() {
+    synchronized boolean isCompleted() {
         return completed;
     }
 

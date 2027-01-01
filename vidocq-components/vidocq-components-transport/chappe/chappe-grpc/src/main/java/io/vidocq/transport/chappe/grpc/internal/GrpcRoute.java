@@ -21,9 +21,12 @@ package io.vidocq.transport.chappe.grpc.internal;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import io.vidocq.transport.chappe.api.Body;
 import io.vidocq.transport.chappe.api.Handler;
@@ -106,8 +109,15 @@ public record GrpcRoute(GrpcHandler handler, boolean grpc, boolean grpcWeb) impl
         try {
             call = new GrpcWebBufferedCall(request, out, mode);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            // The body could not be read (cut short, badly framed, past its limit, too slow): the connection closes
+            // after a failed body read, and the response, already started, just ends. Logged as any failed body read
+            // is, without the request's bytes (BUG-20270101-105).
+            LOG.log(System.Logger.Level.DEBUG, "gRPC-Web request body not read: {0}", e.toString());
+            return;
         }
+        // The call is cancelled and ends DEADLINE_EXCEEDED at its grpc-timeout, as over HTTP/2 (BUG-20270101-104).
+        var handlerDone = new CountDownLatch(1);
+        Thread watchdog = startWatchdog(call, handlerDone);
         try {
             handler.handle(call);
             if (!call.isCompleted()) {
@@ -123,6 +133,32 @@ public record GrpcRoute(GrpcHandler handler, boolean grpc, boolean grpcWeb) impl
                     // lost connection
                 }
             }
+        } finally {
+            handlerDone.countDown();
+            awaitWatchdog(watchdog);
+        }
+    }
+
+    /** The thread that expires {@code call} at its deadline, unless {@code handlerDone} is counted down first. */
+    private static Thread startWatchdog(GrpcWebBufferedCall call, CountDownLatch handlerDone) {
+        Optional<Duration> left = call.deadline();
+        if (left.isEmpty()) return null;
+        return Thread.ofVirtual().name("chappe-grpcweb-http1-deadline").start(() -> {
+            try {
+                if (!handlerDone.await(left.get().toNanos(), TimeUnit.NANOSECONDS)) call.expire();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    /** Waits for the watchdog to end, as it may be writing the status: the response body closes after it. */
+    private static void awaitWatchdog(Thread watchdog) {
+        if (watchdog == null) return;
+        try {
+            watchdog.join();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
         }
     }
 
