@@ -62,6 +62,21 @@ Track reproducible bugs with:
 - **Cause**: the explicit-content path never read the entity's `@Schema` and ignored `hidden` of the content's schema.
 - **Fix**: a hidden entity is not inferred into declared content, and a hidden `@Content` schema publishes no schema and
   infers none.
+### BUG-20270101-262 — Transient and @JsonbTransient members were published as schema properties
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/grimm-transient-fields)
+- **Severity**: low
+- **Module**: grimm-core
+- **Symptom**: `collectProperties` published every declared field except static, synthetic and hidden ones, and every
+  public getter. A `transient` field, and a property marked `@JsonbTransient`, which the JSON binding never writes, were
+  described in the document with the schema of their type, so a class reachable only through such a member became a
+  component.
+- **Minimal repro**: `TransientMembersTest` (two tests).
+- **Cause**: neither the `transient` modifier nor `@JsonbTransient` was looked at.
+- **Fix**: a `transient` field is skipped, and the property of a member marked `@JsonbTransient` (matched by name, as
+  the Bean Validation constraints are) is skipped at the field and the getter, in the whole hierarchy. Not done: keeping
+  only the fields that are public or have a public accessor; a private field without accessor is still described.
 
 ## BUG-20260715-01 — grimm-tck references stale vidocq-runtime groupIds
 

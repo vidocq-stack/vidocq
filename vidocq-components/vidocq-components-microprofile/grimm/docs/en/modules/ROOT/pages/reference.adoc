@@ -125,6 +125,10 @@ Apart from `io.vidocq.microprofile.grimm.internal.reader`, the `io.vidocq.microp
 | Explicit reuse catalogue.
 | ✅
 
+| `transient` fields, `@JsonbTransient`
+| [.tag-new]#NEW# A `transient` field is not a property of the schema of its class, and neither is a property marked `@JsonbTransient` (from `jakarta.json.bind.annotation`, found by name: Grimm depends on no JSON-B API) on its field or its getter, in the class or a superclass, as the JSON binding does not write them. The other fields and public getters are still described, a private field included.
+| ✅
+
 | `@Schema(hidden = true)` / `@Operation(hidden = true)`
 | Hides a type, property, or operation from the document — MP OpenAPI has no standalone `@Hidden` annotation; hiding is expressed through the `hidden` attribute.
 | ✅

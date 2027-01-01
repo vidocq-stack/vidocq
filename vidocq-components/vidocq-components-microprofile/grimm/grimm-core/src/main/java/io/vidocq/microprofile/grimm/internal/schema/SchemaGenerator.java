@@ -367,6 +367,8 @@ public final class SchemaGenerator {
         // A property is hidden as a whole, whichever declaration of it carries the annotation: the getter, the field
         // or an override in a subclass.
         Set<String> hidden = hiddenProperties(clazz);
+        // A property the JSON binding does not write is not described either: @JsonbTransient on its field or getter.
+        hidden.addAll(jsonbTransientProperties(clazz));
         // Walk class hierarchy (skip Object).
         for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field f : c.getDeclaredFields()) {
@@ -412,13 +414,38 @@ public final class SchemaGenerator {
         }
     }
 
+    /** The names of the properties that carry {@code @JsonbTransient} on a field or a getter of the class or its superclasses. */
+    private static Set<String> jsonbTransientProperties(Class<?> clazz) {
+        Set<String> names = new HashSet<>();
+        for (Class<?> c = clazz; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (isJsonbTransient(f.getAnnotations())) names.add(f.getName());
+            }
+            for (Method m : c.getDeclaredMethods()) {
+                if (isGetter(m) && isJsonbTransient(m.getAnnotations())) names.add(propertyNameOf(m));
+            }
+        }
+        return names;
+    }
+
+    /** The annotation of the JSON-B API that keeps a property out of the JSON form. */
+    private static final Set<String> JSONB_TRANSIENT = Set.of("jakarta.json.bind.annotation.JsonbTransient");
+
+    /** Matched by name, as the Bean Validation constraints are: Grimm depends on no JSON-B API. */
+    private static boolean isJsonbTransient(java.lang.annotation.Annotation[] annotations) {
+        for (java.lang.annotation.Annotation a : annotations) {
+            if (JSONB_TRANSIENT.contains(a.annotationType().getName())) return true;
+        }
+        return false;
+    }
+
     private void addFieldProperty(Field f, Set<String> hidden, Map<String, Schema> properties,
                                   List<String> required) {
         int mods = f.getModifiers();
         var fieldAnn = f.getAnnotation(org.eclipse.microprofile.openapi.annotations.media.Schema.class);
         String name = f.getName();
-        if (Modifier.isStatic(mods) || f.isSynthetic() || isHidden(fieldAnn) || hidden.contains(name)
-                || properties.containsKey(name)) {
+        if (Modifier.isStatic(mods) || Modifier.isTransient(mods) || f.isSynthetic() || isHidden(fieldAnn)
+                || hidden.contains(name) || properties.containsKey(name)) {
             return;
         }
         Schema propSchema = generate(f.getGenericType(), fieldAnn);
@@ -433,7 +460,8 @@ public final class SchemaGenerator {
                                    List<String> required) {
         String derivedPropertyName = propertyNameOf(m);
         var ann = m.getAnnotation(org.eclipse.microprofile.openapi.annotations.media.Schema.class);
-        if (derivedPropertyName == null || isHidden(ann) || isHidden(backingFieldSchema(c, derivedPropertyName))) {
+        if (derivedPropertyName == null || isHidden(ann) || hidden.contains(derivedPropertyName)
+                || isHidden(backingFieldSchema(c, derivedPropertyName))) {
             return;
         }
         String prop = (ann != null && !ann.name().isEmpty()) ? ann.name() : derivedPropertyName;
