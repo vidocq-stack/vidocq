@@ -161,6 +161,42 @@ class ManagedTaskListenerTest {
     }
 
     @Test
+    void cancelOfATaskThatReturnsAtOnceStillGivesAbortedThenDone() throws Exception {
+        ManagedExecutorService executor = executor();
+        try {
+            // The task returns as soon as it sees the cancellation, so its thread ends
+            // while cancel() is still running: taskAborted must not be lost.
+            for (int i = 0; i < 200; i++) {
+                RecordingListener listener = new RecordingListener();
+                CountDownLatch running = new CountDownLatch(1);
+                AtomicReference<Future<?>> self = new AtomicReference<>();
+                CountDownLatch published = new CountDownLatch(1);
+                self.set(executor.submit(new TestTask(() -> {
+                    running.countDown();
+                    try {
+                        published.await();
+                    } catch (InterruptedException _) {
+                        return;
+                    }
+                    while (!self.get().isCancelled()) {
+                        Thread.onSpinWait();
+                    }
+                }, listener)));
+                published.countDown();
+                assertTrue(running.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
+
+                assertTrue(self.get().cancel(true));
+
+                assertTrue(listener.awaitDone(), "taskDone was not called");
+                assertEquals(List.of("submitted", "starting", "aborted:CancellationException",
+                        "done:CancellationException"), listener.events, "iteration " + i);
+            }
+        } finally {
+            Huygens.shutdown(executor);
+        }
+    }
+
+    @Test
     void throwingTaskGivesDoneWithTheCause() throws Exception {
         ManagedExecutorService executor = executor();
         try {

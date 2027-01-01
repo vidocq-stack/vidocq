@@ -83,6 +83,7 @@ public sealed class HuygensFutureTask<V> extends FutureTask<V> implements Huygen
 
     @Override
     @SuppressWarnings("java:S1181") // The future must complete exceptionally even when the context cannot be applied because of an Error.
+    // A cancelled task fires no event from its own thread: cancel() fires taskAborted then taskDone.
     public void run() {
         if (isDone()) {
             // Cancelled before it started: cancel() already fired the events.
@@ -95,7 +96,7 @@ public sealed class HuygensFutureTask<V> extends FutureTask<V> implements Huygen
             try {
                 super.run();
             } finally {
-                if (listener != null && doneFired.compareAndSet(false, true)) {
+                if (listener != null && !isCancelled() && doneFired.compareAndSet(false, true)) {
                     Throwable error = failure();
                     fire(() -> listener.taskDone(this, executor.get(), task, error));
                 }
@@ -111,7 +112,7 @@ public sealed class HuygensFutureTask<V> extends FutureTask<V> implements Huygen
             // The context could not be applied (a snapshot begin() threw): the task
             // never ran. Complete the future exceptionally so that get() does not hang.
             setException(t);
-            if (listener != null && doneFired.compareAndSet(false, true)) {
+            if (listener != null && !isCancelled() && doneFired.compareAndSet(false, true)) {
                 Throwable error = failure();
                 fire(() -> listener.taskDone(this, executor.get(), task, error));
             }

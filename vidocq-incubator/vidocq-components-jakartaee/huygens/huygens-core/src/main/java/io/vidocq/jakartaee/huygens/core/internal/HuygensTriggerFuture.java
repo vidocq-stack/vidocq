@@ -196,8 +196,7 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
         // The run never happened: runStart and runEnd are the later of now and the
         // scheduled instant, so a trigger that dereferences getRunEnd (CronTrigger)
         // does not fail and the series advances.
-        Date now = new Date();
-        Date runTime = now.before(due) ? due : now;
+        Date runTime = endOf(due, new Date());
         lastResult = null;
         lastExecution = new HuygensLastExecution(task, null, due, runTime, runTime);
         completeCurrent(outcome);
@@ -225,7 +224,7 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
         } catch (Throwable t) {
             error = t;
         }
-        Date runEnd = new Date();
+        Date runEnd = endOf(scheduled, new Date());
         if (runEnd.before(runStart)) {
             runEnd = runStart;
         }
@@ -250,6 +249,15 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
         computeNext();
     }
 
+    /**
+     * The end of a run or of a skip: strictly after the scheduled instant. The timer may
+     * fire a few ms before the wall clock reaches it, and {@code CronTrigger} answers an
+     * end that falls on that very second with the same instant, which would run twice.
+     */
+    static Date endOf(Date scheduled, Date now) {
+        return now.after(scheduled) ? now : new Date(scheduled.getTime() + 1);
+    }
+
     /** Runs the task: a Runnable returns null, a Callable returns its result. */
     private Object executeTask() throws Exception {
         if (task instanceof Runnable runnable) {
@@ -269,8 +277,7 @@ public final class HuygensTriggerFuture<V> extends HuygensRecurringFuture<V> {
         // failure for get(), and let the trigger advance like after a run that threw.
         RunOutcome<V> outcome = new RunOutcome<>(null, failure, false);
         Date scheduled = scheduledInstant;
-        Date now = new Date();
-        Date runTime = now.before(scheduled) ? scheduled : now;
+        Date runTime = endOf(scheduled, new Date());
         lastResult = null;
         lastExecution = new HuygensLastExecution(task, null, scheduled, runTime, runTime);
         notifying = Thread.currentThread();

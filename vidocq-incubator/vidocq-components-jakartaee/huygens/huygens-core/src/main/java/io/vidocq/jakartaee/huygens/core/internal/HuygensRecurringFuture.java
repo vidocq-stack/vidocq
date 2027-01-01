@@ -150,7 +150,8 @@ public abstract sealed class HuygensRecurringFuture<V> extends HuygensScheduledF
     }
 
     protected final void fireDone(Throwable error) {
-        if (listener != null && runDoneFired.compareAndSet(false, true)) {
+        // A cancelled run leaves both events to cancel().
+        if (listener != null && !isCancelled() && runDoneFired.compareAndSet(false, true)) {
             fire(() -> listener.taskDone(this, owner(), task, error));
         }
     }
