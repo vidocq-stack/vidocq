@@ -5,6 +5,24 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20270101-40 — The build's composite loader lists again the resources of a loader its parent reaches
+
+- **Date**: 2027-01-01 (found while fixing Noether's BUG-20261223-01)
+- **Status**: FIXED (`fix/vauban-composite-loader-ancestors`)
+- **Module**: `vauban-core` (`VaubanContainerBuilder.buildCompositeClassLoader`)
+- **Symptom**: a deployment whose bean classes come from a loader and from one of that loader's ancestors gets, as its
+  build-time context class loader, a composite that lists the resources of the ancestor a second time, past a loader
+  between them that hides some. Under Vidocq's `@VidocqTest`, the layer loader hides the test JVM's copy of the
+  outputs it merged, and the runtime's own beans come from the test JVM's loader: every `META-INF` file of the
+  application was seen twice, and Noether refused an application's `persistence.xml` as declaring its unit twice.
+- **Repro**: `CompositeLoaderResourceTest.anAncestorOfTheFirstLoaderDoesNotListWhatIsHidden`: a bean of a child-first
+  loader whose parent hides a resource of its own parent, a bean of that grandparent; red before the fix with the
+  hidden copy listed after the child's.
+- **Cause**: the composite delegates to every loader of a bean class, and `findResources` asks each of them, the
+  ancestors of its parent included. What the parent's chain already hid came back from the ancestor.
+- **Fix**: the composite leaves out the loaders its first loader delegates to: the parent reaches them for classes and
+  resources. When no other loader is left, the first loader is the build's loader, with no composite.
+
 ## BUG-20261230-75 — A class-level `@Resource` that links to a name a provider answers stops the start
 
 - **Date**: 2026-12-30

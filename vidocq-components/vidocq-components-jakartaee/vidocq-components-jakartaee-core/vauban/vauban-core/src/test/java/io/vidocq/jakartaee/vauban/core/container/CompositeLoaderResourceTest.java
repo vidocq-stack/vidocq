@@ -32,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -164,6 +165,63 @@ class CompositeLoaderResourceTest {
                                 + TcclProbeBce.seenPlural);
                 assertNotNull(TcclProbeBce.seenSingle,
                         "getResource(singular) must surface the foreign loader's resource");
+            }
+        }
+    }
+
+    /** The bean class of the layer-like loader. */
+    @Dependent
+    public static class LayerBean {
+    }
+
+    /** A loader that hides {@link #PROBE_RESOURCE} of its parent, as a test layer hides the outputs it copied. */
+    static final class HidingLoader extends ClassLoader {
+
+        HidingLoader(ClassLoader parent) {
+            super("hiding", parent);
+        }
+
+        @Override
+        public URL getResource(String name) {
+            return PROBE_RESOURCE.equals(name) ? null : super.getResource(name);
+        }
+
+        @Override
+        public java.util.Enumeration<URL> getResources(String name) throws IOException {
+            return PROBE_RESOURCE.equals(name) ? java.util.Collections.emptyEnumeration() : super.getResources(name);
+        }
+    }
+
+    /**
+     * A bean class of a loader the first one already delegates to adds nothing the first does not reach, and its
+     * loader must not come back around what a loader between them hides. Vidocq's {@code @VidocqTest} has that shape:
+     * its layer loader hides the test JVM's copy of the outputs it merged, and the runtime's own beans come from the
+     * test JVM's loader, which the composite listed again: every {@code META-INF} file of the application was seen
+     * twice, and Noether refused its {@code persistence.xml} as declaring its unit twice (BUG-20270101-40).
+     */
+    @Test
+    @DisplayName("a loader the first loader delegates to does not list again what a loader between them hides")
+    void anAncestorOfTheFirstLoaderDoesNotListWhatIsHidden() throws Exception {
+        Path outer = Files.createTempDirectory("vauban-composite-outer-");
+        Files.writeString(outer.resolve(PROBE_RESOURCE), "probe=outer\n");
+        Path inner = Files.createTempDirectory("vauban-composite-inner-");
+        Files.writeString(inner.resolve(PROBE_RESOURCE), "probe=inner\n");
+
+        try (var jvm = new ForeignLoader(ForeignBean.class.getName(), outer.toUri().toURL(),
+                getClass().getClassLoader());
+                var layer = new ForeignLoader(LayerBean.class.getName(), inner.toUri().toURL(),
+                        new HidingLoader(jvm))) {
+            TcclProbeBce.seenPlural = null;
+            try (var _ = VaubanContainer.builder()
+                    .addBeanClass(layer.loadClass(LayerBean.class.getName()))
+                    .addBeanClass(jvm.loadClass(ForeignBean.class.getName()))
+                    .addBeanClass(TcclProbeBce.class)
+                    .build()) {
+
+                assertNotNull(TcclProbeBce.seenPlural, "the @Validation probe must have run");
+                assertEquals(1, TcclProbeBce.seenPlural.size(), "got: " + TcclProbeBce.seenPlural);
+                assertTrue(TcclProbeBce.seenPlural.getFirst().toString().contains("vauban-composite-inner-"),
+                        "got: " + TcclProbeBce.seenPlural);
             }
         }
     }
