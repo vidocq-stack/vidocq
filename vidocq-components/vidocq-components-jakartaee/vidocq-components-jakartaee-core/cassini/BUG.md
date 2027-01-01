@@ -2393,3 +2393,17 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: a `Feature` is configured for the method, and what it registers is bound to it; its failure fails the
   configuration as any other feature failure does. A component of any other kind is logged as a warning naming it and
   the method, not dropped in silence.
+## BUG-20270101-159 — The class of the instance that serves a root resource was not read for its annotations
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-root-instance-class)
+- **Severity**: medium (a security annotation or name binding on a subclass instance ignored)
+- **Symptom**: an `Application.getSingletons()` instance of a subclass, served under the `@Path` of its superclass,
+  was routed by the superclass's routes alone: a security annotation on a method the subclass overrides, and its name
+  bindings, were ignored. The same holds for an instance of another class for the same path.
+- **Minimal repro**: `RootInstanceClassBindingTest`.
+- **Cause**: routes were scanned on the class that carries `@Path`, and the instance's class was consulted for located
+  objects only (BUG-20261205-100).
+- **Fix**: when the stack is built, the routes of a resource class whose singleton is of a subclass are read on that
+  subclass (`ResourceMethod.onInstanceOf`), the dynamic features run on them, and the instance is served under its own
+  class too. An instance that a bean provider or a resource factory hands out at run time is not covered.

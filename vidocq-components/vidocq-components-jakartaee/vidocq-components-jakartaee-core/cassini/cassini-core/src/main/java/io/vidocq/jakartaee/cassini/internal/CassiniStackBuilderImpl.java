@@ -102,7 +102,8 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         }
         registerProviders(providers, resourceClasses, listed, resourceSingletons, sharedClassProviders);
 
-        var routes = RouteRegistry.discover(pathClasses.toArray(Class<?>[]::new));
+        var routes = onSingletonClasses(RouteRegistry.discover(pathClasses.toArray(Class<?>[]::new)),
+                resourceSingletons);
         RuntimeGeneration.stackBuilt(pathClasses);
         // §6.5.5: run DynamicFeatures on each resource method — they register
         // their per-method filters/interceptors (e.g. RolesAllowedDynamicFeature →
@@ -125,6 +126,30 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         RequestStatistics counters = statistics ? new RequestStatistics() : null;
         var adapter = new DefaultCassiniHttpAdapter(router, invoker, counters);
         return new CassiniStackImpl(adapter, router.routes(), counters);
+    }
+
+    /**
+     * §3.6, §6.5.2, §6.5.5: the routes of a resource class that the {@code Application} serves with an instance of a
+     * subclass, as that subclass knows them. The annotations that secure a method or bind filters to it may be on the
+     * subclass's override, and the request runs on the instance. The routes were read on the class that carries
+     * {@code @Path} alone. The instance is also served under its own class, which the routes now name.
+     */
+    private static List<ResourceMethod> onSingletonClasses(List<ResourceMethod> routes, Map<Class<?>, Object> singletons) {
+        if (singletons.isEmpty()) return routes;
+        Map<Class<?>, Object> byOwnClass = new LinkedHashMap<>();
+        List<ResourceMethod> out = new ArrayList<>(routes.size());
+        for (ResourceMethod route : routes) {
+            Object instance = route.locatorChain() == null || route.locatorChain().isEmpty()
+                    ? singletons.get(route.beanClass()) : null;
+            if (instance == null || instance.getClass() == route.beanClass()) {
+                out.add(route);
+                continue;
+            }
+            out.add(route.onInstanceOf(instance.getClass()));
+            byOwnClass.put(instance.getClass(), instance);
+        }
+        byOwnClass.forEach(singletons::putIfAbsent);
+        return out;
     }
 
     /**
