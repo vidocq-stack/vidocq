@@ -94,7 +94,11 @@ public final class GrpcCallImpl implements GrpcCall {
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = unsupportedEncoding(clientEncoding);
         this.inflation = inflation(connection, request.remoteAddress());
-        this.frameReader = frameReader(clientEncoding, inflation);
+        this.frameReader = frameReader(
+                clientEncoding,
+                inflation,
+                new GrpcReceiveGuard(
+                        inflation.budget(), stream, connection.config().readTimeout()));
         this.bodyStream = stream.createBody().asInputStream();
     }
 
@@ -120,9 +124,12 @@ public final class GrpcCallImpl implements GrpcCall {
      * The reader of a call's messages, for the client's {@code grpc-encoding}: {@code inflation} for gzip, no
      * decompressor otherwise. The size limit holds for a message on the wire and once inflated.
      */
-    static GrpcFrameReader frameReader(String clientEncoding, GrpcInflation inflation) {
+    static GrpcFrameReader frameReader(
+            String clientEncoding, GrpcInflation inflation, GrpcFrameReader.PayloadGuard guard) {
         return new GrpcFrameReader(
-                GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE, "gzip".equalsIgnoreCase(clientEncoding) ? inflation : null);
+                GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE,
+                "gzip".equalsIgnoreCase(clientEncoding) ? inflation : null,
+                guard);
     }
 
     @Override

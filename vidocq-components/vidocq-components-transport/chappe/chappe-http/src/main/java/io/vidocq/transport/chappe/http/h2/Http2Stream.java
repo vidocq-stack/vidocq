@@ -452,6 +452,26 @@ public final class Http2Stream {
     }
 
     /**
+     * Bounds the reads of the body that wait for the DATA of one gRPC message whose prefix arrived, or lifts the bound
+     * ({@code null}): they may wait {@code timeout} in all while the message brings fewer than 1 KiB,
+     * as a plain request body's reads do (BUG-20270101-103). A call between two messages waits
+     * under {@linkplain #streamIdleTimeout(Duration) the idle bound} alone. Called by the reader of the body.
+     */
+    public void boundMessageRead(Duration timeout) {
+        readStallNanos = 0;
+        readSinceProgress = 0;
+        messageReadBound = timeout != null;
+        this.bodyReadTimeout = timeout;
+    }
+
+    /** Whether the body reads are bounded by {@link #boundMessageRead}, not by the body read timeout of a plain request. */
+    boolean isMessageReadBound() {
+        return messageReadBound;
+    }
+
+    private volatile boolean messageReadBound;
+
+    /**
      * Takes {@code delta} bytes off the send window, unchecked. Chappe's senders no longer call it: they
      * {@link #reserveSendWindow reserve} the window before they write, so that concurrent senders never
      * spend the same bytes (BUG-20261204-06). Kept for compatibility.

@@ -66,6 +66,8 @@ public final class GrpcWebCallImpl implements GrpcCall {
     private final boolean requestEncodingUnsupported;
     private final boolean requestBodyTooLarge;
     private final long bodyLimit;
+    /** Why the text body was refused for the budgets, {@code null} when it was not (BUG-20270101-103). */
+    private final String budgetRefusal;
 
     private final Headers.Builder responseHeadersBuilder = Headers.builder();
     private final Headers.Builder responseTrailersBuilder = Headers.builder();
@@ -103,7 +105,15 @@ public final class GrpcWebCallImpl implements GrpcCall {
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = GrpcCallImpl.unsupportedEncoding(clientEncoding);
         this.inflation = GrpcCallImpl.inflation(connection, request.remoteAddress());
-        this.frameReader = GrpcCallImpl.frameReader(clientEncoding, inflation);
+        // A binary body is read message by message, each charged and bound while it arrives; a text body is read whole
+        // below, charged as it is read.
+        this.frameReader = GrpcCallImpl.frameReader(
+                clientEncoding,
+                inflation,
+                mode == GrpcWebDispatch.Mode.TEXT
+                        ? null
+                        : new GrpcReceiveGuard(
+                                inflation.budget(), stream, connection.config().readTimeout()));
 
         // TEXT mode body: read all then Base64-decode. V1 assumes a single
         // unary call (or short client-streaming). Chunk-by-chunk streaming is
@@ -114,21 +124,50 @@ public final class GrpcWebCallImpl implements GrpcCall {
         if (mode == GrpcWebDispatch.Mode.TEXT) {
             byte[] raw;
             long tooLargeLimit = -1;
+            String refusal = null;
             try {
-                raw = stream.createBody().asInputStream().readAllBytes();
+                raw = readCharged(stream.createBody().asInputStream(), inflation);
             } catch (RequestBodyTooLargeException e) {
                 raw = new byte[0];
                 tooLargeLimit = e.limit();
+            } catch (GrpcMessageTooLargeException e) {
+                raw = new byte[0];
+                refusal = e.getMessage();
             }
             this.requestBodyTooLarge = tooLargeLimit >= 0;
             this.bodyLimit = tooLargeLimit;
+            this.budgetRefusal = refusal;
+            if (refusal != null || tooLargeLimit >= 0)
+                inflation.end(); // the handler never runs: what was read goes back
             this.bodyStream = decodedText(raw);
         } else {
             this.requestBodyTooLarge = false;
             this.bodyLimit = -1;
+            this.budgetRefusal = null;
             this.bodyStream = stream.createBody().asInputStream();
         }
     }
+
+    /**
+     * Reads the whole body of a text-mode call, charging each chunk to the budgets of the connection and of the
+     * server, which {@code inflation} gives back when the call ends: the bodies of many concurrent calls no longer add
+     * up past them (BUG-20270101-103).
+     *
+     * @throws GrpcMessageTooLargeException if the body does not fit in what is left of them
+     */
+    private static byte[] readCharged(InputStream body, GrpcInflation inflation) throws IOException {
+        var out = new java.io.ByteArrayOutputStream();
+        byte[] chunk = new byte[CHARGE_CHUNK];
+        int read;
+        while ((read = body.read(chunk)) != -1) {
+            inflation.chargeBody(read);
+            out.write(chunk, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    /** The bytes of a text body read, and charged, at a time. */
+    private static final int CHARGE_CHUNK = 16 * 1024;
 
     /**
      * The messages of a text-mode body, decoded from base64. A body that is not base64 used to throw {@link
@@ -306,6 +345,10 @@ public final class GrpcWebCallImpl implements GrpcCall {
      * UNIMPLEMENTED) and deadline ({@code grpc-timeout}) through a watchdog virtual thread.
      */
     public static void run(GrpcWebCallImpl call, io.vidocq.transport.chappe.grpc.GrpcHandler handler) {
+        if (call.budgetRefusal != null) {
+            GrpcCallRunner.completeQuietly(call, GrpcStatus.RESOURCE_EXHAUSTED, call.budgetRefusal);
+            return;
+        }
         if (call.requestBodyTooLarge) {
             GrpcCallRunner.completeQuietly(
                     call,
@@ -317,6 +360,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
             String clientEnc = call.request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
             GrpcCallRunner.completeQuietly(
                     call, GrpcStatus.UNIMPLEMENTED, GrpcCallRunner.unsupportedEncodingMessage(clientEnc));
+            call.inflation.end(); // the handler never runs: what the text body was charged goes back
             return;
         }
         GrpcCallRunner.run(

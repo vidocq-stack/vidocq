@@ -60,8 +60,21 @@ public final class GrpcFrameReader {
         byte[] decompress(byte[] compressed) throws IOException;
     }
 
+    /**
+     * What a reader does around the read of the payload of a message whose prefix it read: the bytes it is about to
+     * hold are charged to the budgets of the connection and the server, and the wait for them has a progress bound
+     * (BUG-20270101-103). {@link #begin} refuses a message that does not fit with a {@link
+     * GrpcMessageTooLargeException}; {@link #end} is called once the payload is read or its read failed.
+     */
+    interface PayloadGuard {
+        void begin(long length) throws IOException;
+
+        void end(long length);
+    }
+
     private final int maxMessageSize;
     private final Decompressor decompressor;
+    private final PayloadGuard guard;
     /**
      * The failure of an earlier read: a message refused for its size or for the inflate budget of its connection, a
      * prefix that is not one, a truncated frame, a failure of the stream. Once set, the stream cannot be read past it,
@@ -84,8 +97,16 @@ public final class GrpcFrameReader {
      *                     compressed message causes a {@link GrpcFrameException}.
      */
     public GrpcFrameReader(int maxMessageSize, Decompressor decompressor) {
+        this(maxMessageSize, decompressor, null);
+    }
+
+    /**
+     * @param guard what runs around the read of each payload; {@code null} for none
+     */
+    GrpcFrameReader(int maxMessageSize, Decompressor decompressor, PayloadGuard guard) {
         this.maxMessageSize = maxMessageSize;
         this.decompressor = decompressor;
+        this.guard = guard;
     }
 
     /**
@@ -138,6 +159,16 @@ public final class GrpcFrameReader {
         };
     }
 
+    private byte[] readPayload(InputStream in, long len) throws IOException {
+        if (guard == null || len == 0) return in.readNBytes((int) len);
+        guard.begin(len);
+        try {
+            return in.readNBytes((int) len);
+        } finally {
+            guard.end(len);
+        }
+    }
+
     private byte[] readFrame(InputStream in) throws IOException {
         int b0 = in.read();
         if (b0 == -1)
@@ -162,7 +193,7 @@ public final class GrpcFrameReader {
             throw new GrpcMessageTooLargeException(maxMessageSize);
         }
 
-        byte[] payload = in.readNBytes((int) len);
+        byte[] payload = readPayload(in, len);
         if (payload.length != len) {
             throw new EOFException("Truncated gRPC payload: got " + payload.length + " / " + len);
         }

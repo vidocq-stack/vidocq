@@ -144,9 +144,12 @@ final class Http2BodyInputStream extends InputStream {
     private SocketTimeoutException readTimedOut() {
         Duration timeout = stream.bodyReadTimeout();
         if (timeout != null) {
-            return new SocketTimeoutException("HTTP/2 request body read on stream " + stream.streamId()
+            var slow = new SocketTimeoutException("HTTP/2 request body read on stream " + stream.streamId()
                     + " received fewer than " + Http2Stream.MIN_PROGRESS_BYTES + " bytes in "
                     + timeout.toMillis() + " ms of waiting");
+            // A gRPC message that stopped arriving ends its call as an idle one does: UNAVAILABLE (BUG-20270101-103).
+            if (stream.isMessageReadBound()) stream.markIdleTimedOut(slow);
+            return slow;
         }
         Duration idle = stream.streamIdleTimeout();
         var failure = new SocketTimeoutException("HTTP/2 stream " + stream.streamId() + " moved no DATA either way for "

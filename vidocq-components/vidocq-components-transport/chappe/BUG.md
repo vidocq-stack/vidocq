@@ -290,6 +290,33 @@ cause hypothesis, and status.
 - **Fix**: both run behind the filters of the root builder, in the order they were added. The `400` to a path that does not
   resolve within the root keeps answering before any filter runs: it is documented and tested (BUG-20261219-43), and the
   request it refuses is not a request a filter could route.
+## BUG-20270101-103 — gRPC: a message being received, and a gRPC-Web text body, were bounded by no shared budget, and a partly received message by no progress deadline
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-grpc-message-bounds), stacked on fix/chappe-grpc-inflate-budget (BUG-20270101-100)
+- **Module**: `chappe-grpc` (`GrpcFrameReader`, `GrpcReceiveGuard`, `GrpcWebCallImpl`, `GrpcInflateBudget`), `chappe-http`
+  (`Http2Stream.boundMessageRead`)
+- **Symptom**: (1) the payload of a message (up to 4 MiB) was copied onto the heap as it arrived, and credited back to
+  the flow-control windows as it was read, so the windows did not bound it, and the inflate budgets counted gzip
+  messages only: the 100 streams of a connection held up to 400 MiB, the connections of an address and of the server
+  more. (2) The read of the payload of a message had no deadline but `streamIdleTimeout` (5 minutes), restarted by each
+  DATA frame of one byte, where a plain request body must bring 1 KiB per `readTimeout`. (3) A gRPC-Web text call over
+  HTTP/2 read its whole body (up to `maxRequestSize`, 10 MiB) into an array in the constructor of the call, 100
+  streams at a time, with no shared bound.
+- **Minimal repro**: `GrpcMessageBoundsTest` (`aMessageThatDoesNotFitInWhatIsLeftEndsTheCallWithResourceExhausted`,
+  `aMessageWhoseBytesStopArrivingEndsTheCallAfterTheReadTimeout`, `aTextBodyPastWhatIsLeftEndsTheCallBeforeTheHandlerRuns`).
+- **Cause**: `GrpcFrameReader.readFrame` read the payload with `readNBytes` under no guard, and the text body was read
+  with `readAllBytes`.
+- **Fix**: a payload guard around the read of each payload (`GrpcReceiveGuard`): the declared length is charged to the
+  inflate budget of the connection and, for the share of the client address, of the server (`reserveReceived`), a
+  message that does not fit ends its call with `RESOURCE_EXHAUSTED`; and the reads of the payload are bounded by
+  `readTimeout` as a whole while they bring fewer than 1 KiB (`Http2Stream.boundMessageRead`), ending the call
+  `UNAVAILABLE` as an idle stream does. The wait between two messages keeps `streamIdleTimeout` alone. The text body is
+  read in chunks charged to the same budgets, held until the call ends, refused before the handler runs.
+- **Behaviour change**: a call that has more than the connection's 32 MiB (or the address's 64 MiB, the server's 256
+  MiB) of messages being received at once, or a text body of which the same is true, gets `RESOURCE_EXHAUSTED`; the
+  budgets are documented in the reference and configuration pages.
+
 ## BUG-20270101-100 — gRPC: one client address could use up the server's gzip inflate budget, and small messages were granted past it
 
 - **Date**: 2027-01-01

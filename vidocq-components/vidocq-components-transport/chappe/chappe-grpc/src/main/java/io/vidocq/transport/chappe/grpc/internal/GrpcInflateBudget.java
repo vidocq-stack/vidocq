@@ -214,6 +214,35 @@ public final class GrpcInflateBudget {
         }
     }
 
+    /**
+     * Charges {@code bytes} of a message, or of a request body, being received to the budget of the connection and to
+     * the server's, for the share of the client address: the caller {@linkplain #release releases} them once they are
+     * received, and the call no longer holds them.
+     *
+     * @throws GrpcMessageTooLargeException if what is left of the connection's, the address's or the server's budget
+     *     holds less
+     */
+    void reserveReceived(long bytes) throws GrpcMessageTooLargeException {
+        if (bytes <= 0) return;
+        while (true) {
+            long current = held.get();
+            if (limit - current < bytes) {
+                throw new GrpcMessageTooLargeException(
+                        "gRPC messages being received pass what is left of their connection's inflate budget");
+            }
+            if (held.compareAndSet(current, current + bytes)) break;
+        }
+        long granted = server.reserve(peer, bytes);
+        if (granted < bytes) {
+            server.give(peer, granted);
+            held.addAndGet(-bytes);
+            throw new GrpcMessageTooLargeException(
+                    server.peerShareIsTheLimit(peer)
+                            ? "gRPC messages being received pass what is left of the share of their client address in the server's inflate budget"
+                            : "gRPC messages being received pass what is left of the server's inflate budget");
+        }
+    }
+
     /** Gives back {@code bytes} an {@link #inflate} charged. */
     void release(long bytes) {
         if (bytes > 0) {

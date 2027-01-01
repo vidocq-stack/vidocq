@@ -34,6 +34,9 @@ final class GrpcInflation implements GrpcFrameReader.Decompressor {
     private final GrpcInflateBudget budget;
     private final int maxMessageSize;
     private final AtomicLong charged = new AtomicLong();
+    /** The bytes of a request body read whole, charged until the call ends (gRPC-Web text mode). */
+    private final AtomicLong bodyCharged = new AtomicLong();
+
     private volatile boolean ended;
 
     GrpcInflation(GrpcInflateBudget budget, int maxMessageSize) {
@@ -50,6 +53,21 @@ final class GrpcInflation implements GrpcFrameReader.Decompressor {
         return message;
     }
 
+    /** The budget of the connection the call draws on. */
+    GrpcInflateBudget budget() {
+        return budget;
+    }
+
+    /**
+     * Charges {@code bytes} of the request body to the budgets, until the call {@linkplain #end ends}.
+     *
+     * @throws GrpcMessageTooLargeException if they do not fit
+     */
+    void chargeBody(long bytes) throws GrpcMessageTooLargeException {
+        budget.reserveReceived(bytes);
+        bodyCharged.addAndGet(bytes);
+    }
+
     /** The handler asks for its next message: the one before is no longer charged. */
     void releaseHeld() {
         budget.release(charged.getAndSet(0));
@@ -59,5 +77,6 @@ final class GrpcInflation implements GrpcFrameReader.Decompressor {
     void end() {
         ended = true;
         releaseHeld();
+        budget.release(bodyCharged.getAndSet(0));
     }
 }
