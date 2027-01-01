@@ -85,9 +85,13 @@ public final class PathNormalization {
      * The path the router picks a route and a mount on, from a path {@link #normalize} resolved: the path parameters of
      * each segment removed ({@code /admin;x/a} is {@code /admin/a}, a segment of parameters alone folded), and the
      * percent-encoded unreserved characters decoded ({@code ALPHA DIGIT - . _ ~}, RFC 3986 §6.2.2.2:
-     * {@code /%61dmin} is {@code /admin}). A Servlet container behind a mount reads the path that way, so it never
-     * resolves another resource than the one the router chose. Any other escape is kept, and so is a {@code %} that
-     * starts no escape. The same instance when {@code path} holds neither a {@code ;} nor a {@code %}.
+     * {@code /%61dmin} is {@code /admin}), and so are those of the sub-delimiters a path holds and of {@code :} and
+     * {@code @} ({@code ! $ & ' ( ) * + , = : @}: {@code /admin%40x} is {@code /admin@x}, as a Servlet container
+     * reads it), but for {@code ;}, which a later decoding would take for a path parameter. A Servlet container
+     * behind a mount reads the path that way, so it never resolves another resource than the one the router chose.
+     * Any other escape is kept, its hexadecimal digits in upper case ({@code %c3%a9} is {@code %C3%A9}, RFC 3986
+     * §6.2.2.1), so that one spelling of it is compared whatever the case it was sent in (BUG-20270101-112). The same
+     * instance when {@code path} holds neither a {@code ;} nor a {@code %}.
      *
      * <p>The key is a fixed point: read again, it is the same key, and a capture decoded from it is decoded once.
      * {@code null} when it would not be, the path to be refused: a {@code %} that starts no escape followed, in the
@@ -105,7 +109,7 @@ public final class PathNormalization {
             int stop = parameters < 0 || parameters > slash ? slash : parameters;
             if (stop > start) {
                 key.append('/');
-                if (!appendDecodingUnreserved(key, path, start, stop)) return null;
+                if (!appendNormalizingEscapes(key, path, start, stop)) return null;
             }
             trailingSlash = slash == end && stop == start;
             start = slash + 1;
@@ -115,16 +119,17 @@ public final class PathNormalization {
     }
 
     /**
-     * Appends {@code path[start, stop)}, its escapes of an unreserved character decoded; {@code false} when a {@code %}
-     * that starts no escape is followed in {@code key} by two hex digits, which would read as a new escape.
+     * Appends {@code path[start, stop)}, its escapes of an unreserved character or of a sub-delimiter (but {@code ;})
+     * decoded, the others with their digits in upper case; {@code false} when a {@code %} that starts no escape is
+     * followed in {@code key} by two hex digits, which would read as a new escape.
      */
-    private static boolean appendDecodingUnreserved(StringBuilder key, String path, int start, int stop) {
+    private static boolean appendNormalizingEscapes(StringBuilder key, String path, int start, int stop) {
         // Where the last % that starts no escape went in the key, or -1.
         int lonePercent = -1;
         int i = start;
         while (i < stop) {
             if (path.charAt(i) == '%' && !isEscape(path, i, stop)) lonePercent = key.length();
-            i = appendDecodingOne(key, path, i, stop);
+            i = appendNormalizingOne(key, path, i, stop);
             // Two characters after a lone %, the key shows whether they made an escape of it.
             if (lonePercent >= 0 && key.length() - lonePercent == ESCAPE) {
                 if (isEscape(key, lonePercent, key.length())) return false;
@@ -135,17 +140,24 @@ public final class PathNormalization {
     }
 
     /**
-     * Appends the character at {@code i}, or the unreserved character the escape at {@code i} encodes; returns the
-     * index after what it read.
+     * Appends the character at {@code i}, or the escape at {@code i}: decoded when it is that of an unreserved
+     * character or of a sub-delimiter (but {@code ;}), else with its digits in upper case; returns the index after
+     * what it read.
      */
-    private static int appendDecodingOne(StringBuilder key, String path, int i, int stop) {
+    private static int appendNormalizingOne(StringBuilder key, String path, int i, int stop) {
         char c = path.charAt(i);
-        int decoded = c == '%' && i + 2 < stop ? unreserved(path, i) : -1;
-        if (decoded < 0) {
+        if (c != '%' || !isEscape(path, i, stop)) {
             key.append(c);
             return i + 1;
         }
-        key.append((char) decoded);
+        int value = hex(path.charAt(i + 1)) * 16 + hex(path.charAt(i + 2));
+        if (decodesInAKey(value)) {
+            key.append((char) value);
+        } else {
+            key.append('%')
+                    .append(Character.toUpperCase(path.charAt(i + 1)))
+                    .append(Character.toUpperCase(path.charAt(i + 2)));
+        }
         return i + ESCAPE;
     }
 
@@ -154,13 +166,14 @@ public final class PathNormalization {
         return i + 2 < stop && hex(text.charAt(i + 1)) >= 0 && hex(text.charAt(i + 2)) >= 0;
     }
 
-    /** The unreserved character the escape at {@code i} encodes, or -1 when it encodes another, or is none. */
-    private static int unreserved(String path, int i) {
-        int high = hex(path.charAt(i + 1));
-        int low = hex(path.charAt(i + 2));
-        if (high < 0 || low < 0) return -1;
-        int c = high * 16 + low;
-        return isAsciiLetterOrDigit(c) || c == '-' || c == '.' || c == '_' || c == '~' ? c : -1;
+    /** Whether the escape of {@code c} is decoded in a routing key: unreserved, or a sub-delimiter, {@code :}, {@code @}. */
+    private static boolean decodesInAKey(int c) {
+        return isAsciiLetterOrDigit(c)
+                || c == '-'
+                || c == '.'
+                || c == '_'
+                || c == '~'
+                || "!$&'()*+,=:@".indexOf(c) >= 0; // no ';': a later decoding would take it for a path parameter
     }
 
     private static boolean isAsciiLetterOrDigit(int c) {

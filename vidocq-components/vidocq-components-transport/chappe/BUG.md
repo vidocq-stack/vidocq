@@ -254,6 +254,27 @@ cause hypothesis, and status.
   changed: trusting no forwarding header without a CIDR list breaks a documented behaviour and every deployment behind
   a private-network reverse proxy. A setting for `chappe serve` is left to the maintainer.
 
+## BUG-20270101-112 — Router: the routing key kept the escapes of sub-delimiters and the case of the others, which a Servlet container does not
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-routing-key-sub-delims)
+- **Module**: `chappe-api` (`PathNormalization.routingKey`)
+- **Symptom**: the routing key decoded the escapes of `ALPHA DIGIT - . _ ~` only and kept every other escape as it was
+  sent, in the case it was sent. A mount or group prefix that holds a sub-delimiter (`/admin@x`) or a percent-encoded
+  non-ASCII character (`/caf%C3%A9`) therefore had spellings the router did not match (`/admin%40x`,
+  `/caf%c3%a9`), while Foy decodes every escape but `%2F`, `%5C`, `%00` and controls and maps both spellings to the
+  same servlet: a filter on the group did not run for them.
+- **Minimal repro**: `PathNormalizationTest.theRoutingKeyReadsThePathAsAServletContainerDoes` (`/admin%40x`,
+  `/caf%c3%a9`).
+- **Cause**: the key was decoded for the unreserved characters only (RFC 3986 §6.2.2.2), and not normalized for the
+  case of hexadecimal digits (§6.2.2.1).
+- **Fix**: the escapes of `! $ & ' ( ) * + , = : @` are decoded too (not `%3B`, which a later decoding would take
+  for a path parameter), and the digits of every escape the key keeps are in upper case. `%2F`, `%5C`, `%00` and the
+  controls stay escapes.
+- **Behaviour change**: `/caf%c3%a9` now matches a route `/caf%C3%A9` (the reference page said it did not), a route
+  registered with lower-case digits matches no request, and handlers see the decoded sub-delimiters in `path()`.
+  Reference page updated.
+
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 
 - **Date**: 2027-01-01

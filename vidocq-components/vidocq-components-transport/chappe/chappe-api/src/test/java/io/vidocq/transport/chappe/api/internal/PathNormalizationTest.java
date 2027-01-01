@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -133,7 +134,12 @@ class PathNormalizationTest {
         "/a/;jsessionid=1, /a/",
         "/;x, /",
         "/a;x/b;y/, /a/b/",
-        "/a%2Fb/%20/%zz/%4/%e9, /a%2Fb/%20/%zz/%4/%e9",
+        "/a%2Fb/%20/%zz/%4/%e9, /a%2Fb/%20/%zz/%4/%E9",
+        "/a%2fb, /a%2Fb",
+        "/admin%40x, /admin@x",
+        "/a%3bb, /a%3Bb",
+        "/caf%c3%a9, /caf%C3%A9",
+        "/caf%C3%A9, /caf%C3%A9",
         "/a%2, /a%2",
         "/x%6, /x%6"
     })
@@ -156,6 +162,13 @@ class PathNormalizationTest {
     @CsvSource({"/%%zz, /%%zz", "/%%32/x, /%2/x", "/a%%2532e, /a%%2532e", "/%%32x, /%2x"})
     void aPercentThatStartsNoEscapeStaysOneWhenWhatFollowsItIsNoEscape(String path, String key) {
         assertEquals(key, PathNormalization.routingKey(path));
+    }
+
+    /** Every sub-delimiter but the semicolon, and the colon and the at sign, is decoded, in either case. */
+    @Test
+    void theEscapesOfTheSubDelimitersAreDecodedButTheSemicolon() {
+        assertEquals("/a:b,+=&!$'()*@", PathNormalization.routingKey("/a%3Ab%2C%2b%3d%26%21%24%27%28%29%2A%40"));
+        assertEquals("/a%3B", PathNormalization.routingKey("/a%3b"));
     }
 
     @ParameterizedTest
