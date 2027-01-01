@@ -62,7 +62,8 @@ import java.util.function.Function;
  * vidocq.http.mount.<name>.path = /api          # default: / via the reader
  * # Optional per-mount resource scoping (CSV of package prefixes). When set, the
  * # discovered @Path beans are filtered so a mount exposes only a subset; every
- * # @Provider applies to every mount, whatever its package:
+ * # @Provider applies to every mount, whatever its package. What the deployment's Application lists is scoped the
+ * # same way: a resource it lists outside the packages of the mount is not served:
  * vidocq.http.mount.<name>.include-packages = io.vidocq.runtime.extensions.microprofile.knock
  * vidocq.http.mount.<name>.exclude-packages = io.vidocq.runtime.extensions.microprofile.knock
  * # Lets e.g. MicroProfile Health mount at /health while the app REST stays at /api.
@@ -116,6 +117,11 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
 
         List<String> include = cfg.properties("include-packages", String.class);
         List<String> exclude = cfg.properties("exclude-packages", String.class);
+        // The Application of the @ApplicationPath, as the automatic mount reads it: the stack serves what it lists,
+        // its providers, features and properties. Built from the beans alone, a declarative mount ran no filter the
+        // Application listed and served the beans it left out (vidocq-security-scans#349, F302).
+        Application application = ApplicationPaths.mountedApplication(Thread.currentThread().getContextClassLoader(),
+                container.getBeanManager());
         BeanProvider beanProvider = base;
         if (!include.isEmpty() || !exclude.isEmpty()) {
             var scoped = new PackageScopedBeanProvider(cfg.name(), base, container::indexedAnnotationNames, include,
@@ -123,25 +129,25 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             outsideProvidersWarning(cfg.name(), scoped.providersOutside())
                     .ifPresent(warning -> LOG.log(System.Logger.Level.WARNING, warning));
             beanProvider = scoped;
+            // What the Application lists is served by the stack whatever the bean provider says: the package scope
+            // applies to it too.
+            if (application != null) application = new PackageScopedApplication(application, scoped::servesListed);
         }
 
         RestMode mode = RestMode.of(cfg.vidocqConfig().getValue(RestMode.PROPERTY, String.class, ""),
                 Thread.currentThread().getContextClassLoader());
         boolean outsideServletSecurity = cfg.property(OUTSIDE_SERVLET_SECURITY, Boolean.class, false);
         if (mode == RestMode.SERVLET) {
-            List<String> resources = applicationResources(beanProvider.getResourceClasses(),
-                    container::indexedAnnotationNames);
+            // Every class the stack serves: the bean provider's, and those the Application lists.
+            Set<Class<?>> served = new LinkedHashSet<>(beanProvider.getResourceClasses());
+            if (application != null) addListed(served, application);
+            List<String> resources = applicationResources(served, container::indexedAnnotationNames);
             servletModeWarning(cfg.name(), outsideServletSecurity, resources)
                     .ifPresent(warning -> LOG.log(System.Logger.Level.WARNING, warning));
         }
         ignoredOptInNotice(cfg.name(), mode, outsideServletSecurity)
                 .ifPresent(notice -> LOG.log(System.Logger.Level.WARNING, notice));
 
-        // The Application of the @ApplicationPath, as the automatic mount reads it: the stack serves what it lists,
-        // its providers, features and properties. Built from the beans alone, a declarative mount ran no filter the
-        // Application listed and served the beans it left out (vidocq-security-scans#349, F302).
-        Application application = ApplicationPaths.mountedApplication(Thread.currentThread().getContextClassLoader(),
-                container.getBeanManager());
         CassiniStack.Builder builder = CassiniStack.builder().beanProvider(beanProvider);
         if (application != null) builder.application(application);
         CassiniStack stack = builder.build();
@@ -152,6 +158,13 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         ChappeHttpAdapter adapter = CassiniExtension.adapter(stack, CassiniExtension.container(cfg.extensionContext()));
         // Shares its prefix (vidocq#802): a path no resource matches goes to the next mount of the prefix.
         return ChainableHandler.of(adapter, adapter::serves);
+    }
+
+    /** Adds to {@code classes} the classes and the singletons' classes {@code application} lists. */
+    @SuppressWarnings({"deprecation", "java:S1874"}) // getSingletons, deprecated, is still how an Application lists
+    private static void addListed(Set<Class<?>> classes, Application application) {
+        classes.addAll(application.getClasses());
+        application.getSingletons().forEach(singleton -> classes.add(singleton.getClass()));
     }
 
     @Override
@@ -378,6 +391,17 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
                     + " as a resource or a provider, so the mount cannot tell whether it serves it (include-packages="
                     + include + ", exclude-packages=" + exclude + "). Make its class file readable by the index, or"
                     + " remove include-packages and exclude-packages from the mount."));
+        }
+
+        /**
+         * Whether the mount serves a class the {@code Application} lists: a resource, when its package is one the mount
+         * serves; any other class, a provider or a feature, always, as on every mount. A class the index does not know
+         * stops the start, as {@link #known} says: reading its annotations at run time would be reflection, and taking
+         * it for a resource would leave out of the mount a provider the application meant for every request.
+         */
+        boolean servesListed(Class<?> c) {
+            boolean resource = known(c).contains(PATH);
+            return !resource || served(c.getPackageName());
         }
 
         /** Whether the mount serves the resources of {@code pkg}. */

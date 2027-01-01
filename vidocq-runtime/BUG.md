@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20270101-271 — A package-scoped restful mount served every resource the Application lists
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/runtime-scoped-mount-application)
+- **Severity**: medium
+- **Module**: vidocq-runtime-cassini-rest-extension
+- **Symptom**: a declarative `type=restful` mount scoped with `include-packages` or `exclude-packages` (meant for the
+  operations endpoints, Health, Metrics, OpenAPI) filtered only the resources its bean provider discovered. The stack it
+  was given the deployment's `Application` for also serves every class and singleton that `Application` lists, so the
+  mount answered the resources of the application outside its packages. The guard of the servlet mode, which stops a
+  mount that would serve resources of the application outside the security of Foy, read the same filtered bean list and
+  let such a mount through.
+- **Minimal repro**: `ScopedMountApplicationTest` (`vidocq-runtime-cassini-rest-extension`): `/declared/listed` answered 200
+  on a mount whose `include-packages` is another package.
+- **Cause**: the package scope was a decorator of the bean provider only; the `Application` was handed to the stack as it
+  was, and the guard counted the bean provider's classes.
+- **Fix**: the `Application` of a scoped mount is a `PackageScopedApplication`: the classes and singletons it lists keep
+  the providers and features and only the resources whose package the mount serves (a class the index does not know is
+  read by its own `@Path`). The servlet-mode guard counts those classes as well as the bean provider's. The guard has no
+  test of its own for a listing `Application`.
+- **Unindexed classes**: a class the `Application` lists that the deployment's index does not know stops the start with the message of the bean provider's check (no reading of its annotations at run time, which the architecture rules refuse, and no guess: taken for a resource, a provider such as a request filter would be left out of the mount).
+
 ## BUG-20270101-51 — Each `mvn test` of an application with Telemetry ends with three OTLP export warnings
 
 - **Date**: 2027-01-01
