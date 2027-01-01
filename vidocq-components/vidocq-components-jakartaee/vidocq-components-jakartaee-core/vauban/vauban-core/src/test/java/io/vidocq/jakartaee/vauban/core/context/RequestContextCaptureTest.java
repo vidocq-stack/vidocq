@@ -30,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 import io.vidocq.jakartaee.vauban.core.container.VaubanContainer;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.BeforeDestroyed;
 import jakarta.enterprise.context.ContextNotActiveException;
 import jakarta.enterprise.context.RequestScoped;
 import java.lang.annotation.Annotation;
@@ -477,6 +478,90 @@ class RequestContextCaptureTest {
             thread.join();
             assertInstanceOf(ContextNotActiveException.class, exception.get(),
                     "get() failed after the request ended while waiting for the lock");
+        } finally {
+            requestContext.deactivate();
+        }
+    }
+
+    @Test
+    @DisplayName("close() restores the previous frame even when endState throws")
+    void closingRestoresThePreviousFrameWhenEndStateThrows() {
+        var requestContext = container.requestContext();
+        var bean = container.select(RequestBean.class);
+        requestContext.activate();
+        try {
+            assertEquals(1, bean.id());
+
+            var binding = requestContext.bind(RequestContext.Captured.NONE);
+            requestContext.activate();
+            assertEquals(2, bean.id(), "the frame owns a new request");
+
+            requestContext.lifecycleEvents(qualifier -> {
+                if (qualifier instanceof BeforeDestroyed) {
+                    throw new RuntimeException("boom");
+                }
+            });
+
+            assertThrows(RuntimeException.class, binding::close, "the endState exception propagates");
+
+            requestContext.lifecycleEvents(null);
+            assertTrue(requestContext.isActive(), "the previous frame is restored");
+            assertEquals(1, bean.id(), "the previous request is visible again");
+        } finally {
+            requestContext.deactivate();
+        }
+    }
+
+    @Test
+    @DisplayName("deactivate() with a throwing observer does not revive the ended state")
+    void deactivateWithThrowingObserverDoesNotReviveTheEndedState() {
+        var requestContext = container.requestContext();
+        var bean = container.select(RequestBean.class);
+        requestContext.activate();
+        try {
+            var captured = requestContext.capture();
+            assertEquals(1, bean.id());
+
+            requestContext.lifecycleEvents(qualifier -> {
+                if (qualifier instanceof BeforeDestroyed) {
+                    throw new RuntimeException("boom");
+                }
+            });
+
+            assertThrows(RuntimeException.class, requestContext::deactivate);
+
+            requestContext.lifecycleEvents(null);
+            requestContext.activate();
+            assertEquals(2, bean.id(), "a new request has a new instance");
+
+            try (var binding = requestContext.bind(captured)) {
+                assertThrows(ContextNotActiveException.class, bean::id,
+                        "the earlier capture still sees the ended request");
+            }
+        } finally {
+            requestContext.deactivate();
+        }
+    }
+
+    @Test
+    @DisplayName("close() inside a runInScope opened within the binding is rejected")
+    void closingInsideAScopeOpenedWithinTheBindingIsRejected() {
+        var requestContext = container.requestContext();
+        var bean = container.select(RequestBean.class);
+        requestContext.activate();
+        try {
+            var captured = requestContext.capture();
+            var binding = requestContext.bind(captured);
+            assertEquals(1, bean.id());
+
+            requestContext.runInScope(() -> {
+                assertEquals(2, bean.id(), "the scope request takes over");
+                assertThrows(IllegalStateException.class, binding::close,
+                        "close() inside a runInScope opened within the binding is rejected");
+            });
+
+            assertEquals(1, bean.id(), "the binding is still in place");
+            binding.close();
         } finally {
             requestContext.deactivate();
         }

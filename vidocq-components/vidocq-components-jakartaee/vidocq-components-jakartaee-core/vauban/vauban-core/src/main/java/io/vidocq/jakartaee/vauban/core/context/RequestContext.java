@@ -240,14 +240,21 @@ public final class RequestContext implements AlterableContext {
                 if (currentFrame.get() != frame) {
                     throw new IllegalStateException("The binding is not the innermost one");
                 }
-                closed = true;
-                if (frame.owned && frame.boundState != null) {
-                    endState(frame.boundState);
+                var scopeState = STATE.isBound() ? STATE.get() : null;
+                if (frame.scopeState != scopeState) {
+                    throw new IllegalStateException("The binding is closed inside a different scope");
                 }
-                if (frame.previous != null) {
-                    currentFrame.set(frame.previous);
-                } else {
-                    currentFrame.remove();
+                closed = true;
+                try {
+                    if (frame.owned && frame.boundState != null) {
+                        endState(frame.boundState);
+                    }
+                } finally {
+                    if (frame.previous != null) {
+                        currentFrame.set(frame.previous);
+                    } else {
+                        currentFrame.remove();
+                    }
                 }
             }
         };
@@ -313,9 +320,18 @@ public final class RequestContext implements AlterableContext {
     /** Destroys the instances of a request, then those their destruction created, round after round. */
     private static void destroyAll(RequestContextState state) {
         for (int round = 0; round < DESTRUCTION_ROUNDS; round++) {
-            var contextuals = instancesOf(state);
-            if (contextuals.isEmpty()) {
-                return;
+            state.lock.lock();
+            List<Contextual<?>> contextuals;
+            try {
+                if (state.instances.isEmpty()) {
+                    // No instance left: close the door under the same lock, so a bound thread
+                    // cannot create one before endState marks the state inactive.
+                    state.active = false;
+                    return;
+                }
+                contextuals = new ArrayList<>(state.instances.keySet());
+            } finally {
+                state.lock.unlock();
             }
             for (var contextual : contextuals) {
                 destroy(state, contextual);
@@ -360,21 +376,24 @@ public final class RequestContext implements AlterableContext {
         if (state == null) {
             return;
         }
-        endState(state);
-        if (!frameWins && !STATE.isBound()) {
-            threadState.remove();
+        try {
+            endState(state);
+        } finally {
+            if (!frameWins && !STATE.isBound()) {
+                threadState.remove();
+            }
         }
     }
 
     /** Ends a request: fires the events, destroys the instances, marks the state inactive. */
     private void endState(RequestContextState state) {
+        boolean wasActive = state.active;
         try {
-            if (state.active) {
+            if (wasActive) {
                 fire(BeforeDestroyed.Literal.REQUEST);
             }
             destroyAll(state);
         } finally {
-            boolean wasActive = state.active;
             state.lock.lock();
             try {
                 state.instances.clear();
