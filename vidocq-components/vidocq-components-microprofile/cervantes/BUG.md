@@ -85,6 +85,29 @@ log, grow without limit.
 
 At most 64 keys are kept and said; the next weak key writes one line saying that no more of them are listed, and
 nothing after it. A key still warned about is accepted as before.
+## BUG-20270101-210 — A bearer token on a request target that is no URI gives a 500 instead of a 401
+
+- **Opening date**: 2027-01-01
+- **Status**: FIXED (fix/cervantes-audit-path)
+### Symptom
+
+On Cassini over Chappe, a request whose target Chappe accepts but `java.net.URI` rejects (`/a|b`), with a bearer token,
+answered 500 with an error stack trace in the log, instead of 401 (refused token) or the resource (accepted token).
+
+### Minimal repro
+
+`SecurityAuditTest.aRequestTargetThatIsNoUriDoesNotDecideTheOutcome`: the request context throws
+`IllegalArgumentException` from `getUriInfo()`.
+
+### Cause
+
+`SecurityAudit.path` read the request URI for the audit line and caught `UnsupportedOperationException` and
+`IllegalStateException` only; the `IllegalArgumentException` left the pre-matching filter before `abortWith(401)`.
+
+### Fix
+
+`SecurityAudit.path` catches any `RuntimeException` and writes `-`: the audit line never decides the outcome of a
+request. The Cassini side (a pre-matching filter that reads the URI of such a target answers 400) is not changed here.
 
 ## BUG-20261224-53 — A weak RSA verification key is accepted silently
 

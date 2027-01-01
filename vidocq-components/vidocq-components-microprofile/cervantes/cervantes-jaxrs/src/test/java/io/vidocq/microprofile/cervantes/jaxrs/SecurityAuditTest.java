@@ -116,6 +116,45 @@ class SecurityAuditTest {
         assertEquals("-", SecurityAudit.value(null));
     }
 
+    /** A request target that is no URI makes the runtime fail to build the request URI: the line says {@code -}. */
+    @Test
+    void aRequestTargetThatIsNoUriDoesNotDecideTheOutcome() {
+        JwtValidator refusing = raw -> {
+            throw new JwtValidationException("invalid signature");
+        };
+        FakeRequestContext refused = new FakeRequestContext().authorization("Bearer " + TOKEN)
+                .uriFails(new IllegalArgumentException("Illegal character in path at index 5: /a|b"));
+        FakeRequestContext accepted = new FakeRequestContext().authorization("Bearer " + TOKEN)
+                .uriFails(new IllegalArgumentException("Illegal character in path at index 5: /a|b"));
+
+        List<LogRecord> log = new ArrayList<>();
+        Logger logger = Logger.getLogger(SecurityAudit.LOGGER_NAME);
+        Handler handler = new Handler() {
+            @Override public void publish(LogRecord logRecord) { log.add(logRecord); }
+            @Override public void flush() { /* kept in memory */ }
+            @Override public void close() { /* nothing to release */ }
+        };
+        boolean parents = logger.getUseParentHandlers();
+        logger.setUseParentHandlers(false);
+        logger.addHandler(handler);
+        try {
+            new JwtAuthenticationFilter(refusing, new JsonWebTokenContext()).filter(refused);
+            new JwtAuthenticationFilter(raw -> CassiniTestDoubles.token("alice", Set.of()), new JsonWebTokenContext())
+                    .filter(accepted);
+        } finally {
+            logger.removeHandler(handler);
+            logger.setUseParentHandlers(parents);
+        }
+
+        assertEquals(401, refused.abortedStatus());
+        assertFalse(accepted.isAborted());
+        assertEquals(2, log.size());
+        assertEquals("event=token outcome=failure mechanism=MP-JWT user=- remote=- uri=- reason=signature",
+                log.get(0).getMessage());
+        assertEquals("event=token outcome=success mechanism=MP-JWT user=alice remote=- uri=- reason=-",
+                log.get(1).getMessage());
+    }
+
     /** What the filter writes on the audit log for a request to {@code /api/orders} per {@code Authorization}. */
     private static List<LogRecord> audit(JwtValidator validator, String... authorizations) {
         JwtAuthenticationFilter filter = new JwtAuthenticationFilter(validator, new JsonWebTokenContext());

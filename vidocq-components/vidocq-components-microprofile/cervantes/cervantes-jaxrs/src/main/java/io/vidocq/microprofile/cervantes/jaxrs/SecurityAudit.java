@@ -83,13 +83,15 @@ final class SecurityAudit {
 
     /**
      * The raw path of the request, or {@code null} when the runtime gives none: a line of the log never decides the
-     * outcome of a request, so a context that cannot answer (a test double, a partial implementation) writes {@code -}.
+     * outcome of a request, so a context that cannot answer (a test double, a partial implementation, a target the runtime
+     * accepted but that is no URI) writes {@code -}.
      */
     private static String path(ContainerRequestContext request) {
         try {
             UriInfo uri = request.getUriInfo();
             return uri == null || uri.getRequestUri() == null ? null : uri.getRequestUri().getRawPath();
-        } catch (UnsupportedOperationException | IllegalStateException _) {
+        } catch (RuntimeException _) {
+            // A target that is no URI (IllegalArgumentException), or a context that cannot answer.
             return null;
         }
     }

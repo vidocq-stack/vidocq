@@ -86,6 +86,7 @@ final class CassiniTestDoubles {
         private SecurityContext securityContext;
         private Response abortedWith;
         private URI requestUri;
+        private RuntimeException uriFailure;
 
         FakeRequestContext authorization(String value) {
             if (value != null) headers.putSingle("Authorization", value);
@@ -96,6 +97,9 @@ final class CassiniTestDoubles {
 
         /** The request URI {@link #getUriInfo()} answers; without one, it answers {@code null}. */
         FakeRequestContext uri(String uri) { this.requestUri = URI.create(uri); return this; }
+
+        /** {@link #getUriInfo()} throws {@code failure}, as a runtime does for a target that is no URI. */
+        FakeRequestContext uriFails(RuntimeException failure) { this.uriFailure = failure; return this; }
 
         boolean isAborted() { return abortedWith != null; }
         int abortedStatus() { return abortedWith == null ? -1 : abortedWith.getStatus(); }
@@ -116,6 +120,7 @@ final class CassiniTestDoubles {
         @Override public void setProperty(String name, Object object) { throw new UnsupportedOperationException(); }
         @Override public void removeProperty(String name) { throw new UnsupportedOperationException(); }
         @Override public UriInfo getUriInfo() {
+            if (uriFailure != null) throw uriFailure;
             if (requestUri == null) return null;
             return (UriInfo) java.lang.reflect.Proxy.newProxyInstance(UriInfo.class.getClassLoader(),
                     new Class<?>[] {UriInfo.class}, (proxy, method, args) -> {
