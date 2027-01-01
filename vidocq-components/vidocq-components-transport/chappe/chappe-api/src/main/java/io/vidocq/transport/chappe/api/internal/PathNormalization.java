@@ -86,8 +86,12 @@ public final class PathNormalization {
      * each segment removed ({@code /admin;x/a} is {@code /admin/a}, a segment of parameters alone folded), and the
      * percent-encoded unreserved characters decoded ({@code ALPHA DIGIT - . _ ~}, RFC 3986 §6.2.2.2:
      * {@code /%61dmin} is {@code /admin}). A Servlet container behind a mount reads the path that way, so it never
-     * resolves another resource than the one the router chose. Any other escape is kept. The same instance when
-     * {@code path} holds neither a {@code ;} nor a {@code %}.
+     * resolves another resource than the one the router chose. Any other escape is kept, and so is a {@code %} that
+     * starts no escape. The same instance when {@code path} holds neither a {@code ;} nor a {@code %}.
+     *
+     * <p>The key is a fixed point: read again, it is the same key, and a capture decoded from it is decoded once.
+     * {@code null} when it would not be, the path to be refused: a {@code %} that starts no escape followed, in the
+     * key, by two hex digits decoded from escapes ({@code %%32e} would be {@code %2e}, an escape the path never held).
      */
     public static String routingKey(String path) {
         if (path.indexOf(';') < 0 && path.indexOf('%') < 0) return path;
@@ -101,7 +105,7 @@ public final class PathNormalization {
             int stop = parameters < 0 || parameters > slash ? slash : parameters;
             if (stop > start) {
                 key.append('/');
-                appendDecodingUnreserved(key, path, start, stop);
+                if (!appendDecodingUnreserved(key, path, start, stop)) return null;
             }
             trailingSlash = slash == end && stop == start;
             start = slash + 1;
@@ -110,20 +114,44 @@ public final class PathNormalization {
         return key.toString();
     }
 
-    /** Appends {@code path[start, stop)}, its escapes of an unreserved character decoded. */
-    private static void appendDecodingUnreserved(StringBuilder key, String path, int start, int stop) {
+    /**
+     * Appends {@code path[start, stop)}, its escapes of an unreserved character decoded; {@code false} when a {@code %}
+     * that starts no escape is followed in {@code key} by two hex digits, which would read as a new escape.
+     */
+    private static boolean appendDecodingUnreserved(StringBuilder key, String path, int start, int stop) {
+        // Where the last % that starts no escape went in the key, or -1.
+        int lonePercent = -1;
         int i = start;
         while (i < stop) {
-            char c = path.charAt(i);
-            int decoded = c == '%' && i + 2 < stop ? unreserved(path, i) : -1;
-            if (decoded < 0) {
-                key.append(c);
-                i++;
-            } else {
-                key.append((char) decoded);
-                i += ESCAPE;
+            if (path.charAt(i) == '%' && !isEscape(path, i, stop)) lonePercent = key.length();
+            i = appendDecodingOne(key, path, i, stop);
+            // Two characters after a lone %, the key shows whether they made an escape of it.
+            if (lonePercent >= 0 && key.length() - lonePercent == ESCAPE) {
+                if (isEscape(key, lonePercent, key.length())) return false;
+                lonePercent = -1;
             }
         }
+        return true;
+    }
+
+    /**
+     * Appends the character at {@code i}, or the unreserved character the escape at {@code i} encodes; returns the
+     * index after what it read.
+     */
+    private static int appendDecodingOne(StringBuilder key, String path, int i, int stop) {
+        char c = path.charAt(i);
+        int decoded = c == '%' && i + 2 < stop ? unreserved(path, i) : -1;
+        if (decoded < 0) {
+            key.append(c);
+            return i + 1;
+        }
+        key.append((char) decoded);
+        return i + ESCAPE;
+    }
+
+    /** Whether {@code text[i]} starts a well-formed escape, a {@code %} and two hex digits before {@code stop}. */
+    private static boolean isEscape(CharSequence text, int i, int stop) {
+        return i + 2 < stop && hex(text.charAt(i + 1)) >= 0 && hex(text.charAt(i + 2)) >= 0;
     }
 
     /** The unreserved character the escape at {@code i} encodes, or -1 when it encodes another, or is none. */

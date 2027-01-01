@@ -120,6 +120,25 @@ class RouterMalformedEscapeTest {
         assertEquals("POST", response.headers().firstOrNull("Allow"));
     }
 
+    /**
+     * A {@code %} that starts no escape, followed by escapes of hex digits: the routing key would read {@code %2e},
+     * and the capture decoded from it {@code ..}. Refused with 400 before any filter or handler.
+     */
+    @Test
+    void aPathWhoseRoutingKeyWouldHoldANewEscapeIs400() throws Exception {
+        var filtered = new AtomicInteger();
+        var router = Router.builder()
+                .filter(next -> request -> {
+                    filtered.incrementAndGet();
+                    return next.handle(request);
+                })
+                .get("/files/{name}/{rest}", req -> Response.ok(req.pathParams().toString()))
+                .build();
+        assertEquals(400, router.handle(get("/files/%%32e%%32e/x")).status().code());
+        assertEquals(400, router.handle(get("/files/%%32%66/x")).status().code());
+        assertEquals(0, filtered.get(), "no filter runs");
+    }
+
     @Test
     void wellFormedCapturesAreDecoded() throws Exception {
         var response = Router.builder()

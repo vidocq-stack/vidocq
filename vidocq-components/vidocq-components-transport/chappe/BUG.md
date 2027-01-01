@@ -26,6 +26,24 @@ cause hypothesis, and status.
   suspicious ones. No single reading holds for every container, so none is guessed. The case
   `/a/;x/../b -> /a/b` of `PathNormalizationTest`, which recorded the old reading, is now refused; `/a/b;x/../c`
   still resolves to `/a/c`, as it does in a container.
+## BUG-20270101-62 — the routing key could hold an escape the request path did not, built from a lone `%`
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/chappe-routing-key-escapes)
+- **Module**: `chappe-api` (`PathNormalization.routingKey`, `DefaultRouterBuilder.CompiledRouter.handle`)
+- **Symptom**: `routingKey` keeps a `%` that starts no escape and decodes the escapes of unreserved characters
+  after it, so `/%%32e%%32e/x` became the key `/%2e%2e/x`: an escape of a dot that `normalize` refuses in a path,
+  but that it had not seen there. A `{param}` capture decoded from that key was `..`, and a handler that decodes the
+  key again reads another path than the router did.
+- **Minimal repro**: `PathNormalizationTest.aRoutingKeyThatWouldHoldAnEscapeThePathDidNotIsRefused`,
+  `RouterMalformedEscapeTest.aPathWhoseRoutingKeyWouldHoldANewEscapeIs400`: the route `/files/{name}/{rest}`
+  answered 200 with `name` = `..` for `/files/%%32e%%32e/x` before the fix.
+- **Cause**: the key was not a fixed point: decoding `%32` next to a lone `%` made a new escape (`%2e`, or `%2F`,
+  `%41` ...), which the checks of `normalize` had run before and the decode of a capture read as a second decoding.
+- **Fix**: `routingKey` returns `null` when a `%` that starts no escape is followed in the key by two hex digits,
+  and the router answers 400 before any filter. A lone `%` followed by anything else is kept as it came, so the
+  routes, mounts, 404 and 405 of BUG-20261216-13 still see `/legacy%zz` and `/%zz`. The key is now the same when
+  read again, and a capture is decoded once.
 
 ## BUG-20270101-20 — the 1.0.0-RC1 release build could not resolve `chappe-test-support` for `chappe-grpc`
 

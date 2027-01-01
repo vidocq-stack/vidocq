@@ -359,7 +359,8 @@ final class DefaultRouterBuilder implements Router.Builder {
          * path, in {@code path()}, {@code pathInfo()} and {@code uri()}; only the handler of a mount that keeps its
          * prefix gets the path as it came, for a container that resolves it the way its own specification says. A
          * path that does not resolve within the root, or spells a dot segment another way, is refused with 400 before
-         * any filter runs (BUG-20261219-43).
+         * any filter runs (BUG-20261219-43), and so is a path whose routing key would hold an escape the path did not
+         * (BUG-20270101-62).
          */
         @Override
         public Response handle(Request raw) throws Exception {
@@ -371,6 +372,12 @@ final class DefaultRouterBuilder implements Router.Builder {
                         .build();
             }
             String key = PathNormalization.routingKey(normalized);
+            if (key == null) {
+                return Response.builder()
+                        .status(StatusCode.BAD_REQUEST)
+                        .body("The request path holds an ambiguous percent sign")
+                        .build();
+            }
             Request request = key.equals(raw.path()) ? raw : withNormalizedPath(raw, key);
             String path = withoutTrailingSlash(key);
             HttpMethod method = request.method();

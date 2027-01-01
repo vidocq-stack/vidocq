@@ -141,6 +141,23 @@ class PathNormalizationTest {
         assertEquals(key, PathNormalization.routingKey(path));
     }
 
+    /**
+     * A {@code %} that starts no escape is kept in the routing key as it came; when the characters that follow it in
+     * the key are two hex digits, one of them or both decoded from an escape, the key would be read as an escape the
+     * path never held ({@code %%32e} is {@code %2e}). The key is then no fixed point, and the path is refused.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"/%%32e%%32e/x", "/a/%%32%65", "/%2%65", "/a%%32F/b", "/%%34%31", "/x;p/%%32e"})
+    void aRoutingKeyThatWouldHoldAnEscapeThePathDidNotIsRefused(String path) {
+        assertNull(PathNormalization.routingKey(path));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"/%%zz, /%%zz", "/%%32/x, /%2/x", "/a%%2532e, /a%%2532e", "/%%32x, /%2x"})
+    void aPercentThatStartsNoEscapeStaysOneWhenWhatFollowsItIsNoEscape(String path, String key) {
+        assertEquals(key, PathNormalization.routingKey(path));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"/", "/a/b/", "/a.b/c-d_e~f"})
     void aPathWithoutParametersOrEscapesIsItsOwnRoutingKey(String path) {
