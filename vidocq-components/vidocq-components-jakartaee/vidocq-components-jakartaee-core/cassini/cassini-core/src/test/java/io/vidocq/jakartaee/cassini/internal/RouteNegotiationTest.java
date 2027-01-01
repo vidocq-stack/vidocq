@@ -81,4 +81,41 @@ class RouteNegotiationTest {
                 producing("exact", "text/plain"));
         assertEquals("exact", picked(candidates, InMemoryExchange.get("/things").header("Accept", "*/*")));
     }
+
+    private static MatchResult at(String path, String methodName, String produces) throws Exception {
+        var m = Handlers.class.getDeclaredMethod(methodName);
+        return new MatchResult(new ResourceMethod(Handlers.class, m, "GET", UriTemplate.compile(path),
+                Set.of(produces), Set.of()), Map.of());
+    }
+
+    /**
+     * §3.7.2 step 2: the template decides first, the media types only among the methods of the most specific one. A
+     * client that weights its {@code Accept} entries reached the less specific method, which the application reserved
+     * for other paths.
+     */
+    @Test
+    void the_most_specific_template_wins_whatever_the_weights_of_accept() throws Exception {
+        List<MatchResult> candidates = List.of(at("/things/{id}", "anyType", "application/json"),
+                at("/things/list", "exact", "text/plain"));
+
+        assertEquals("exact", picked(candidates,
+                InMemoryExchange.get("/things/list").header("Accept", "application/json;q=5, text/plain;q=0.1")));
+        assertEquals("exact", picked(candidates,
+                InMemoryExchange.get("/things/list").header("Accept", "application/json;q=1e9")));
+    }
+
+    @Test
+    void a_template_that_no_media_type_fits_is_still_the_one_that_answers() throws Exception {
+        List<MatchResult> candidates = List.of(at("/things/{id}", "anyType", "application/json"),
+                at("/things/list", "exact", "text/plain"));
+
+        assertEquals("exact", picked(candidates, InMemoryExchange.get("/things/list").header("Accept", "application/json")));
+    }
+
+    @Test
+    void the_weights_of_accept_and_source_stay_between_zero_and_one() {
+        assertEquals(1.0, MediaTypes.quality(MediaTypes.parse("text/plain;q=5")));
+        assertEquals(0.0, MediaTypes.quality(MediaTypes.parse("text/plain;q=-3")));
+        assertEquals(1.0, MediaTypes.quality(MediaTypes.parse("text/plain;q=NaN")));
+    }
 }

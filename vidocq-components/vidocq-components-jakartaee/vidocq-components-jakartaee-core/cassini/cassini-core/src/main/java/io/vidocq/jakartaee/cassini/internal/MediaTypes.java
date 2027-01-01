@@ -179,9 +179,7 @@ public final class MediaTypes {
     }
 
     private static double sourceQuality(MediaType mt) {
-        String qs = mt.getParameters().get("qs");
-        if (qs == null) return 1.0;
-        try { return Double.parseDouble(qs); } catch (NumberFormatException _) { return 1.0; }
+        return weight(mt.getParameters().get("qs"));
     }
 
     /** Request Content-Type vs @Consumes method. */
@@ -191,10 +189,20 @@ public final class MediaTypes {
         return false;
     }
 
+    /** The {@code q} weight of {@code mt}, within 0 and 1 (RFC 9110 §12.4.2); 1 when absent or no number. */
     public static double quality(MediaType mt) {
-        String q = mt.getParameters().get("q");
-        if (q == null) return 1.0;
-        try { return Double.parseDouble(q); } catch (NumberFormatException _) { return 1.0; }
+        return weight(mt.getParameters().get("q"));
+    }
+
+    /** A weight within 0 and 1: a value past them is clamped, one that is no number (NaN included) is 1. */
+    static double weight(String value) {
+        if (value == null) return 1.0;
+        try {
+            double v = Double.parseDouble(value);
+            return Double.isNaN(v) ? 1.0 : Math.clamp(v, 0.0, 1.0);
+        } catch (NumberFormatException _) {
+            return 1.0;
+        }
     }
 
     private static int specificity(MediaType mt) {

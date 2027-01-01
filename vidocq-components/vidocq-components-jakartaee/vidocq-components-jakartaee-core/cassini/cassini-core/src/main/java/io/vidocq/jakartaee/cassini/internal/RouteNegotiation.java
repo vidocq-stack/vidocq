@@ -49,9 +49,7 @@ final class RouteNegotiation {
     private static double sourceQuality(java.util.List<MediaType> produces) {
         double best = 0;
         for (MediaType p : produces) {
-            String qs = p.getParameters().get("qs");
-            double v = 1.0;
-            if (qs != null) try { v = Double.parseDouble(qs); } catch (Exception _) { /* a malformed qs keeps the default 1.0 */ }
+            double v = MediaTypes.weight(p.getParameters().get("qs"));
             if (v > best) best = v;
         }
         return best;
@@ -73,11 +71,35 @@ final class RouteNegotiation {
         }
         MatchResult best = null;
         double bestScore = -1;
-        for (MatchResult c : candidates) {
+        // §3.7.2 step 2: the template decides first; the media types only among the methods of the most specific one.
+        // A media type fits or not, and a request that fits none of them is refused (415, 406) with no other template
+        // to fall back on, whatever the weights an Accept header gives.
+        for (MatchResult c : mostSpecificTemplate(candidates)) {
             double score = candidateScore(c, request, ct, accepts);
             if (score > bestScore) { best = c; bestScore = score; }
         }
-        return best != null ? best : candidates.get(0);
+        return best != null ? best : mostSpecificTemplate(candidates).get(0);
+    }
+
+    /** The candidates whose route is, by §3.7.2 step 2, the most specific: literal characters of the class path,
+     *  then of the template, then captures, then fewer default captures. Their order is kept. */
+    private static List<MatchResult> mostSpecificTemplate(List<MatchResult> candidates) {
+        long top = Long.MIN_VALUE;
+        for (MatchResult c : candidates) top = Math.max(top, templateRank(c));
+        List<MatchResult> out = new java.util.ArrayList<>(candidates.size());
+        for (MatchResult c : candidates) {
+            if (templateRank(c) == top) out.add(c);
+        }
+        return out;
+    }
+
+    /** The rank of the template of {@code c}: each criterion dominates the next one. */
+    private static long templateRank(MatchResult c) {
+        var template = c.method().template();
+        long rank = c.method().classPathLiterals();
+        rank = rank * 1_000_000L + Math.min(template.literalChars(), 999_999);
+        rank = rank * 10_000L + Math.min(template.totalCaptures(), 9_999);
+        return rank * 10_000L + (9_999 - Math.min(template.defaultCaptures(), 9_999));
     }
 
     /** The §3.7.2 rank of a candidate, or -1 when its @Consumes rejects the request body
@@ -113,6 +135,7 @@ final class RouteNegotiation {
         int tplLits = c.method().template().literalChars();
         int totalCaps = c.method().template().totalCaptures();
         int defaultCaps = c.method().template().defaultCaptures();
+        // The template terms are equal among the candidates that remain: only the media types rank them.
         return classLits * 1e8
                 + tplLits * 1e6
                 + totalCaps * 1e3

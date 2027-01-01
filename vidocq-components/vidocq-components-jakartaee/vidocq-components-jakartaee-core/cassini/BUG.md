@@ -2351,3 +2351,19 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   status alone, and an `ExceptionMapper` of the exception is asked as for a response with no entity. The response
   Cassini built is sent as before. The exception keeps its response for the application that catches it.
 
+## BUG-20270101-155 — A client's Accept or Content-Type could pick a less specific route than the URI template did
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-template-before-media-type)
+- **Severity**: medium (a method reserved for other paths reached through the weights of an `Accept` header)
+- **Symptom**: among the methods that match one path and verb, `RouteNegotiation` added the URI template terms and the
+  media type terms into one score. The weight of an `Accept` entry is not bounded (`q=1e9`, `q=5`) and one point of
+  `q` weighed as much as one literal character of the template, so a client could make the less specific method win,
+  for instance `/things/{id}` over `/things/list`.
+- **Minimal repro**: `RouteNegotiationTest.the_most_specific_template_wins_whatever_the_weights_of_accept`.
+- **Cause**: Jakarta REST 4.0 §3.7.2 step 2 picks the template first and negotiates the media types only among the
+  methods of that template; the score mixed both.
+- **Fix**: `pickBestMatch` keeps the candidates of the most specific template (class literals, template literals,
+  captures, fewer default captures) and only ranks those by `@Consumes` and `@Produces`; a request that fits none of
+  them gets `415` or `406` with no other template to fall back on. `MediaTypes.quality` and the `qs` weight are
+  clamped to 0..1, and NaN is read as 1 (RFC 9110 §12.4.2).
