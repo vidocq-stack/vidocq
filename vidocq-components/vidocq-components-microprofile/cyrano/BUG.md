@@ -204,6 +204,30 @@ The buffer is 16 events: at most 16 times the maximum event size, 16 MiB of char
 weighed in bytes (a budget by size would need the mapped objects sized); the maximum event size keeps its default.
 The configuration page says so. Throughput of a fast subscriber is not changed; a burst is absorbed by the
 connection, which the stream reads again as soon as the subscriber takes events.
+## BUG-20270101-218 — Cancelling an event-stream subscription releases the exchange only when the server sends again
+
+- **Opened**: 2027-01-01
+- **Status**: FIXED (fix/cyrano-sse-cancel-releases-exchange)
+### Symptom
+
+A subscriber of a `Publisher` client method that cancelled while the server was quiet left the HTTP exchange open: the
+upstream subscription was cancelled inside `onNext` only, which runs when a buffer arrives.
+
+### Minimal repro
+
+`CyranoSseQuietServerCancelTest.cancellingWhileTheServerIsQuietClosesTheConnection`, red before the fix (the server
+did not see the connection close).
+
+### Cause
+
+`subscribe` handed the subscriber to the `SubmissionPublisher` and kept no hook on its cancellation.
+
+### Fix
+
+Each subscriber is wrapped so that its `cancel()` is counted; the last one cancels the body subscription at once (or,
+when the response has not come yet, the response is not read) and closes the stream. Not done: cancelling the open
+streams when the client is closed (`HttpClient.shutdown()` lets exchanges in progress go on); an idle timeout for
+event streams. Both change what a client that is closed while its stream is read does, and are left to the maintainer.
 
 ## BUG-20261213-14 — a response body is read into memory without any size limit
 

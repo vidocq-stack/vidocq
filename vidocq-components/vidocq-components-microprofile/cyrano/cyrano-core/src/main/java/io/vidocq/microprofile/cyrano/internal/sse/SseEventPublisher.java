@@ -38,6 +38,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
 import java.util.concurrent.SubmissionPublisher;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -136,10 +138,54 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
 
     @Override
     public void subscribe(Flow.Subscriber<? super T> subscriber) {
-        delegate.subscribe(subscriber);
+        subscribers.incrementAndGet();
+        delegate.subscribe(new Tracked<>(subscriber));
         if (started.compareAndSet(false, true)) {
             connect();
         }
+    }
+
+    /** The subscribers that have not cancelled: the last to go releases the HTTP exchange, whatever the server sends. */
+    private final AtomicInteger subscribers = new AtomicInteger();
+    /** Set when the last subscriber cancelled: the exchange is not read any more. */
+    private volatile boolean released;
+    /** The subscription to the response body, once it is open. */
+    private final AtomicReference<Flow.Subscription> upstream = new AtomicReference<>();
+
+    /** A subscriber whose cancellation is noticed at once, not when the next buffer of the body arrives. */
+    private final class Tracked<E> implements Flow.Subscriber<E> {
+        private final Flow.Subscriber<? super E> downstream;
+
+        Tracked(Flow.Subscriber<? super E> downstream) {
+            this.downstream = downstream;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            downstream.onSubscribe(new Flow.Subscription() {
+                private final AtomicBoolean cancelled = new AtomicBoolean();
+
+                @Override public void request(long n) { subscription.request(n); }
+
+                @Override
+                public void cancel() {
+                    subscription.cancel();
+                    if (cancelled.compareAndSet(false, true)) subscriberCancelled();
+                }
+            });
+        }
+
+        private void subscriberCancelled() {
+            if (subscribers.decrementAndGet() != 0) return;
+            released = true;
+            Flow.Subscription body = upstream.get();
+            if (body != null) body.cancel();
+            delegate.close();
+        }
+
+        @Override public void onNext(E item) { downstream.onNext(item); }
+        @Override public void onError(Throwable throwable) { downstream.onError(throwable); }
+        @Override public void onComplete() { downstream.onComplete(); }
     }
 
     // The future whenComplete returns is dropped on purpose: the callback handles every outcome of the connection.
@@ -169,6 +215,11 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
     }
 
     private void open(HttpResponse<Flow.Publisher<List<ByteBuffer>>> response) {
+        if (released) {
+            // Every subscriber cancelled before the response came: it is not read.
+            response.body().subscribe(new CancellingSubscriber());
+            return;
+        }
         int status = statusAfterResponseHook(response);
         if (status >= 400) {
             //Release the connection, then fail the stream (spec §8 default
@@ -226,6 +277,11 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
         @Override
         public void onSubscribe(Flow.Subscription subscription) {
             this.subscription = subscription;
+            upstream.set(subscription);
+            if (released) {
+                subscription.cancel();
+                return;
+            }
             subscription.request(1);
         }
 
