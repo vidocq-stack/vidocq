@@ -2407,3 +2407,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: when the stack is built, the routes of a resource class whose singleton is of a subclass are read on that
   subclass (`ResourceMethod.onInstanceOf`), the dynamic features run on them, and the instance is served under its own
   class too. An instance that a bean provider or a resource factory hands out at run time is not covered.
+## BUG-20270101-160 — An SSE sink outlived service() of the servlet without an asynchronous cycle
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-servlet-sse-async)
+- **Severity**: medium (later writes could reach the response of another request)
+- **Symptom**: `cassini-servlet` returned from `service()` once the dispatch ended, while a broadcaster or an
+  application thread kept writing to the sink of a Server-Sent Events response. A container recycles the request and
+  the response of a call that started no asynchronous cycle, so a later write went to an object that may serve another
+  client.
+- **Minimal repro**: `ServletHttpExchangeTest.aStreamKeepsTheRequestOpenUntilTheSinkIsClosed`.
+- **Cause**: `ServletHttpExchange.openForStreaming` never called `startAsync()`.
+- **Fix**: the request goes asynchronous (no timeout of its own) when the stream opens and completes when the sink
+  closes or a write fails; a container without asynchronous support holds the `service()` call until the sink is over.

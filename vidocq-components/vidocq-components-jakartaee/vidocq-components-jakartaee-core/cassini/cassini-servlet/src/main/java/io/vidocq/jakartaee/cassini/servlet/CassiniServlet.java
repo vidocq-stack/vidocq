@@ -88,5 +88,11 @@ public final class CassiniServlet extends HttpServlet {
             throw new ServletException("The REST dispatch failed", e.getCause() == null ? e : e.getCause());
         }
         exchange.commit();
+        try {
+            exchange.awaitStreamEnd();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ServletException("The request was interrupted", e);
+        }
     }
 }

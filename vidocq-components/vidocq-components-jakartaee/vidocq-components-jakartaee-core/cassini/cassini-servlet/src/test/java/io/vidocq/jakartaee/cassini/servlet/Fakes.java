@@ -56,6 +56,13 @@ final class Fakes {
         byte[] body = new byte[0];
         final Map<String, List<String>> headers = new LinkedHashMap<>();
         final Map<String, Object> attributes = new LinkedHashMap<>();
+        /** Whether the servlet may start an asynchronous cycle, and what it did of it. */
+        boolean asyncSupported = true;
+        boolean asyncStarted;
+        boolean asyncCompleted;
+        /** A cycle was started already, or the container ended it: what the call then finds. */
+        boolean asyncAlreadyStarted;
+        boolean asyncEnded;
 
         Req header(String name, String value) {
             headers.computeIfAbsent(name, k -> new ArrayList<>()).add(value);
@@ -80,6 +87,23 @@ final class Fakes {
                         headers.entrySet().stream().filter(e -> e.getKey().equalsIgnoreCase((String) a[0]))
                                 .flatMap(e -> e.getValue().stream()).toList());
                 case "getInputStream" -> new TestInput(body);
+                case "isAsyncSupported" -> asyncSupported;
+                case "startAsync" -> {
+                    if (!asyncSupported || asyncAlreadyStarted) throw new IllegalStateException("Async is not available");
+                    asyncStarted = true;
+                    yield Proxy.newProxyInstance(Fakes.class.getClassLoader(),
+                            new Class<?>[] {jakarta.servlet.AsyncContext.class}, (q, mm, aa) -> {
+                                switch (mm.getName()) {
+                                    case "complete" -> {
+                                        if (asyncEnded) throw new IllegalStateException("The cycle is over");
+                                        asyncCompleted = true;
+                                    }
+                                    case "setTimeout" -> { /* no time limit is kept */ }
+                                    default -> throw new UnsupportedOperationException(mm.getName());
+                                }
+                                return null;
+                            });
+                }
                 case "setAttribute" -> { attributes.put((String) a[0], a[1]); yield null; }
                 case "getAttribute" -> attributes.get((String) a[0]);
                 case "removeAttribute" -> attributes.remove((String) a[0]);
@@ -97,6 +121,8 @@ final class Fakes {
         int flushes;
         /** The container cannot send the response, as when the client is gone. */
         boolean failFlush;
+        /** The client is gone: a write fails. */
+        boolean failWrite;
         final Map<String, List<String>> headers = new LinkedHashMap<>();
         final ByteArrayOutputStream body = new ByteArrayOutputStream();
 
@@ -188,7 +214,11 @@ final class Fakes {
         private final ByteArrayOutputStream out;
         private final Res res;
         TestOutput(ByteArrayOutputStream out, Res res) { this.out = out; this.res = res; }
-        @Override public void write(int b) { res.committed = true; out.write(b); }
+        @Override public void write(int b) throws IOException {
+            if (res.failWrite) throw new IOException("Broken pipe");
+            res.committed = true;
+            out.write(b);
+        }
         @Override public void flush() throws IOException { res.flushes++; res.committed = true; }
         @Override public boolean isReady() { return true; }
         @Override public void setWriteListener(WriteListener l) { throw new UnsupportedOperationException(); }

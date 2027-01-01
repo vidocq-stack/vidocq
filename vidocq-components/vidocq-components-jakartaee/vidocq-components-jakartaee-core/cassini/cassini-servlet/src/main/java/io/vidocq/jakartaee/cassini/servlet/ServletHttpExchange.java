@@ -213,6 +213,7 @@ public final class ServletHttpExchange implements CassiniHttpExchange {
             OutputStream out = response.getOutputStream();
             response.flushBuffer();
             streaming = true;
+            keepOpen();
             return new Sink(out);
         } catch (IOException _) {
             // The container cannot send the headers, the client gone most likely: a closed sink, so that a send
@@ -221,6 +222,43 @@ public final class ServletHttpExchange implements CassiniHttpExchange {
             streaming = true;
             return CLOSED;
         }
+    }
+
+    /** The asynchronous cycle that keeps the request open while a sink writes, or null. */
+    private final java.util.concurrent.atomic.AtomicReference<jakarta.servlet.AsyncContext> async =
+            new java.util.concurrent.atomic.AtomicReference<>();
+    /** Counted down when the sink is over, for a container that cannot go asynchronous: the call holds until then. */
+    private final java.util.concurrent.CountDownLatch streamEnded = new java.util.concurrent.CountDownLatch(1);
+    private volatile boolean heldByCall;
+
+    /**
+     * The sink outlives {@code service()}: a broadcaster or a thread of the application writes to it later, and the
+     * container recycles the request and the response of a call that did not start an asynchronous cycle, so that a
+     * later write would go to a response that may serve another client. The request goes asynchronous, with no
+     * timeout of its own; a container that cannot do so holds the call until the sink is over ({@link #awaitStreamEnd}).
+     */
+    private void keepOpen() {
+        try {
+            if (request.isAsyncSupported()) {
+                jakarta.servlet.AsyncContext cycle = request.startAsync();
+                cycle.setTimeout(0);
+                async.set(cycle);
+                return;
+            }
+        } catch (IllegalStateException _) {
+            // an asynchronous cycle was started already: the call holds, as without the support
+        }
+        heldByCall = true;
+    }
+
+    /**
+     * Returns once the sink of a stream is over, when the container cannot go asynchronous and the call must hold the
+     * request; at once otherwise.
+     *
+     * @throws InterruptedException when the waiting thread is interrupted
+     */
+    public void awaitStreamEnd() throws InterruptedException {
+        if (heldByCall) streamEnded.await();
     }
 
     /** The sink of a response whose headers could not be sent: closed from the start. */
@@ -260,7 +298,7 @@ public final class ServletHttpExchange implements CassiniHttpExchange {
                 out.write(data);
                 return CompletableFuture.completedFuture(null);
             } catch (IOException e) {
-                return CompletableFuture.failedFuture(e);
+                return failed(e);
             }
         }
 
@@ -271,8 +309,28 @@ public final class ServletHttpExchange implements CassiniHttpExchange {
                 response.flushBuffer();
                 return CompletableFuture.completedFuture(null);
             } catch (IOException e) {
-                return CompletableFuture.failedFuture(e);
+                return failed(e);
             }
+        }
+
+        /** The sink is over: its request ends, or the call that holds it returns. */
+        private void streamOver() {
+            jakarta.servlet.AsyncContext cycle = async.getAndSet(null);
+            if (cycle != null) {
+                try {
+                    cycle.complete();
+                } catch (IllegalStateException _) {
+                    // the container ended the cycle already (timeout, error, client gone)
+                }
+            }
+            streamEnded.countDown();
+        }
+
+        /** A write that fails ends the stream: the client is gone, and nothing will be sent. */
+        private CompletionStage<Void> failed(IOException e) {
+            open = false;
+            streamOver();
+            return CompletableFuture.failedFuture(e);
         }
 
         @Override
@@ -283,6 +341,8 @@ public final class ServletHttpExchange implements CassiniHttpExchange {
                 return CompletableFuture.completedFuture(null);
             } catch (IOException e) {
                 return CompletableFuture.failedFuture(e);
+            } finally {
+                streamOver();
             }
         }
 

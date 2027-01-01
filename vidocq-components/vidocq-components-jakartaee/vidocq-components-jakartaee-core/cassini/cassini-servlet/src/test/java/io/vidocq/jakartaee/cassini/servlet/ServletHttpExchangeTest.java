@@ -161,4 +161,104 @@ class ServletHttpExchangeTest {
         var write = sink.writeChunk("data: 1\n\n".getBytes(StandardCharsets.UTF_8)).toCompletableFuture();
         assertTrue(write.isCompletedExceptionally());
     }
+
+    /**
+     * A sink that a broadcaster or an application thread keeps writing to after {@code service()} returned needs the
+     * request to stay open: the container recycles the request and the response of a servlet call that did not start
+     * an asynchronous cycle, and a later write would go to a response that may serve another client.
+     */
+    @Test
+    void aStreamKeepsTheRequestOpenUntilTheSinkIsClosed() throws Exception {
+        ServletHttpExchange e = exchange();
+
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+
+        assertTrue(req.asyncStarted, "the request must go asynchronous while the sink is open");
+        assertFalse(req.asyncCompleted);
+        sink.close().toCompletableFuture().get();
+        assertTrue(req.asyncCompleted, "closing the sink ends the request");
+    }
+
+    @Test
+    void aStreamThatFailsToWriteEndsTheRequest() {
+        ServletHttpExchange e = exchange();
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+        res.failFlush = true;
+
+        assertTrue(sink.flush().toCompletableFuture().isCompletedExceptionally());
+
+        assertTrue(req.asyncCompleted, "a sink that cannot write is over");
+    }
+
+    @Test
+    void aStreamOfAContainerWithoutAsyncHoldsTheServiceCallUntilTheSinkIsClosed() throws Exception {
+        req.asyncSupported = false;
+        ServletHttpExchange e = exchange();
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+
+        var waiting = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                e.awaitStreamEnd();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertFalse(waiting.isDone(), "the call holds while the sink is open");
+        sink.close().toCompletableFuture().get();
+
+        waiting.get(5, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    @Test
+    void aChunkThatFailsToWriteEndsTheRequest() {
+        ServletHttpExchange e = exchange();
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+        res.failWrite = true;
+
+        var write = sink.writeChunk("data: 1\n\n".getBytes(StandardCharsets.UTF_8)).toCompletableFuture();
+
+        assertTrue(write.isCompletedExceptionally());
+        assertFalse(sink.isOpen());
+        assertTrue(req.asyncCompleted, "a sink that cannot write is over");
+    }
+
+    @Test
+    void aSinkClosedAfterTheContainerEndedTheCycleIsClosedAllTheSame() throws Exception {
+        ServletHttpExchange e = exchange();
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+        req.asyncEnded = true;
+
+        sink.close().toCompletableFuture().get();
+
+        assertFalse(sink.isOpen());
+        assertFalse(req.asyncCompleted, "the container ended the cycle: there is nothing to complete");
+    }
+
+    @Test
+    void aStreamWhoseAsyncCycleStartedAlreadyHoldsTheServiceCall() throws Exception {
+        req.asyncAlreadyStarted = true;
+        ServletHttpExchange e = exchange();
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+
+        var waiting = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                e.awaitStreamEnd();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertFalse(waiting.isDone(), "the call holds while the sink is open");
+        sink.close().toCompletableFuture().get();
+
+        waiting.get(5, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    @Test
+    void aStreamThatKeptTheRequestOpenDoesNotHoldTheServiceCall() {
+        ServletHttpExchange e = exchange();
+        e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), e::awaitStreamEnd,
+                "a stream the request keeps open does not hold the call of the service");
+    }
 }

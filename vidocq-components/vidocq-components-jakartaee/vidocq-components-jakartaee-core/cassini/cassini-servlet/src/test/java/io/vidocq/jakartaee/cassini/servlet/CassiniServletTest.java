@@ -24,16 +24,21 @@ import jakarta.servlet.ServletException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.SecurityContext;
+import jakarta.ws.rs.sse.SseEventSink;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A REST application served by the servlet, in front of fake Servlet objects: the whole Cassini dispatch runs. */
 class CassiniServletTest {
@@ -58,6 +63,16 @@ class CassiniServletTest {
         }
     }
 
+    @Path("events")
+    public static class EventsResource {
+        /** Opens a stream and leaves it open, as a broadcaster that keeps the sink does. */
+        @GET
+        @Produces(MediaType.SERVER_SENT_EVENTS)
+        public void stream(@Context SseEventSink sink) {
+            // the sink stays open: the request lives until it is closed
+        }
+    }
+
     @Path("tenants")
     public static class TenantResource {
         @GET
@@ -70,7 +85,7 @@ class CassiniServletTest {
     public static class App extends Application {
         @Override
         public Set<Class<?>> getClasses() {
-            return Set.of(HelloResource.class, TenantResource.class);
+            return Set.of(HelloResource.class, TenantResource.class, EventsResource.class);
         }
     }
 
@@ -174,5 +189,31 @@ class CassiniServletTest {
         servlet.init(Fakes.config(ctx.proxy(), "app"));
         get(servlet, "/hello");
         assertEquals("from the beans", res.body.toString(StandardCharsets.UTF_8));
+    }
+
+    /** A container that cannot go asynchronous holds the call while the stream is open: an interrupt ends the wait. */
+    @Test
+    void anInterruptEndsTheWaitOfACallThatHoldsAStream() throws Exception {
+        req.asyncSupported = false;
+        CassiniServlet servlet = started(App.class);
+        Throwable[] failure = new Throwable[1];
+        boolean[] interrupted = new boolean[1];
+        Thread call = Thread.ofVirtual().unstarted(() -> {
+            try {
+                get(servlet, "/events");
+            } catch (Exception e) {
+                failure[0] = e;
+                interrupted[0] = Thread.currentThread().isInterrupted();
+            }
+        });
+        call.start();
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+        while (call.getState() != Thread.State.WAITING && System.nanoTime() < deadline) Thread.onSpinWait();
+        call.interrupt();
+        call.join(5000);
+
+        var thrown = assertInstanceOf(ServletException.class, failure[0], String.valueOf(failure[0]));
+        assertEquals("The request was interrupted", thrown.getMessage());
+        assertTrue(interrupted[0], "the interrupt is kept for the caller");
     }
 }
