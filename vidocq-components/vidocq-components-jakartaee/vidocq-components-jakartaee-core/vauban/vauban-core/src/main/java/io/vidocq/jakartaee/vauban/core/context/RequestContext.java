@@ -234,7 +234,7 @@ public final class RequestContext implements AlterableContext {
                 if (closed) {
                     throw new IllegalStateException("The binding is already closed");
                 }
-                if (Thread.currentThread() != bindThread) {
+                if (!Thread.currentThread().equals(bindThread)) {
                     throw new IllegalStateException("The binding is closed on another thread than the one that bound it");
                 }
                 if (currentFrame.get() != frame) {
@@ -290,12 +290,8 @@ public final class RequestContext implements AlterableContext {
         RequestContextState state;
         if (frame != null && frame.scopeState == scopeState) {
             // Inside a frame that wins
-            if (frame.boundState == null || !frame.boundState.active) {
-                state = new RequestContextState();
-                frame.boundState = state;
-                frame.owned = true;
-            } else {
-                // An active captured state: shared, never cleared or re-initialized here
+            state = stateInFrame(frame);
+            if (state == null) {
                 return;
             }
         } else if (scopeState != null) {
@@ -317,11 +313,24 @@ public final class RequestContext implements AlterableContext {
         fire(Initialized.Literal.REQUEST);
     }
 
+    /** Inside a binding frame that wins: prepares the activation the frame owns. Returns the state to
+     * activate, or {@code null} when the captured state is active: it is shared, never cleared or
+     * re-initialized here. */
+    private static RequestContextState stateInFrame(Frame frame) {
+        if (frame.boundState == null || !frame.boundState.active) {
+            var state = new RequestContextState();
+            frame.boundState = state;
+            frame.owned = true;
+            return state;
+        }
+        return null;
+    }
+
     /** Destroys the instances of a request, then those their destruction created, round after round. */
     private static void destroyAll(RequestContextState state) {
         for (int round = 0; round < DESTRUCTION_ROUNDS; round++) {
-            state.lock.lock();
             List<Contextual<?>> contextuals;
+            state.lock.lock();
             try {
                 if (state.instances.isEmpty()) {
                     // No instance left: close the door under the same lock, so a bound thread

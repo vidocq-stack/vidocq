@@ -98,7 +98,7 @@ class RequestContextCaptureTest {
 
             var ids = new int[1];
             var thread = Thread.ofVirtual().unstarted(() -> {
-                try (var binding = requestContext.bind(captured)) {
+                try (var _ = requestContext.bind(captured)) {
                     ids[0] = bean.id();
                 }
             });
@@ -123,7 +123,7 @@ class RequestContextCaptureTest {
             assertEquals(1, bean.id(), "the imperative request has its instance");
 
             requestContext.runInScope(() -> {
-                try (var binding = requestContext.bind(captured)) {
+                try (var _ = requestContext.bind(captured)) {
                     assertEquals(1, bean.id(), "the binding wins: the captured instance is seen");
                 }
                 assertEquals(2, bean.id(), "the scope request is seen again after the binding closes");
@@ -151,7 +151,7 @@ class RequestContextCaptureTest {
         requestContext.activate();
         try {
             assertEquals(2, bean.id(), "a new request has its own instance");
-            try (var binding = requestContext.bind(ended)) {
+            try (var _ = requestContext.bind(ended)) {
                 assertThrows(ContextNotActiveException.class, bean::id, "the ended captured request is seen");
             }
             assertEquals(2, bean.id(), "the previous request is restored");
@@ -175,7 +175,7 @@ class RequestContextCaptureTest {
             requestContext.deactivate();
         }
 
-        try (var binding = requestContext.bind(ended)) {
+        try (var _ = requestContext.bind(ended)) {
             assertThrows(ContextNotActiveException.class, bean::id, "the binding's ended request is seen");
             requestContext.runInScope(() -> {
                 assertEquals(2, bean.id(), "the scope request takes over");
@@ -194,7 +194,7 @@ class RequestContextCaptureTest {
         var captured = requestContext.capture();
         assertSame(RequestContext.Captured.NONE, captured, "capture() when not active gives NONE");
 
-        try (var binding = requestContext.bind(captured)) {
+        try (var _ = requestContext.bind(captured)) {
             assertFalse(requestContext.isActive(), "the context is inactive inside the binding");
             assertThrows(ContextNotActiveException.class, bean::id);
         }
@@ -216,7 +216,7 @@ class RequestContextCaptureTest {
         }
 
         var thread = Thread.ofVirtual().unstarted(() -> {
-            try (var binding = requestContext.bind(ended)) {
+            try (var _ = requestContext.bind(ended)) {
                 assertFalse(requestContext.isActive(), "the ended request stays ended");
                 assertThrows(ContextNotActiveException.class, bean::id);
             }
@@ -236,7 +236,7 @@ class RequestContextCaptureTest {
             var captured = requestContext.capture();
             assertEquals(1, bean.id());
 
-            try (var binding = requestContext.bind(captured)) {
+            try (var _ = requestContext.bind(captured)) {
                 requestContext.deactivate();
                 assertTrue(requestContext.isActive(), "the captured request is still active");
                 assertEquals(1, bean.id(), "the instances are kept");
@@ -264,7 +264,7 @@ class RequestContextCaptureTest {
             requestContext.deactivate();
         }
 
-        try (var binding = requestContext.bind(ended)) {
+        try (var _ = requestContext.bind(ended)) {
             assertThrows(ContextNotActiveException.class, bean::id);
             requestContext.activate();
             assertTrue(requestContext.isActive(), "the frame owns a new active request");
@@ -280,7 +280,7 @@ class RequestContextCaptureTest {
         var requestContext = container.requestContext();
         var bean = container.select(RequestBean.class);
 
-        try (var binding = requestContext.bind(RequestContext.Captured.NONE)) {
+        try (var _ = requestContext.bind(RequestContext.Captured.NONE)) {
             assertFalse(requestContext.isActive());
 
             requestContext.activate();
@@ -374,7 +374,7 @@ class RequestContextCaptureTest {
             assertEquals(1, bean.id(), "the captured request has its instance");
 
             List<Annotation> events = new ArrayList<>();
-            try (var binding = requestContext.bind(captured)) {
+            try (var _ = requestContext.bind(captured)) {
                 requestContext.lifecycleEvents(events::add);
                 requestContext.activate();
                 assertTrue(events.isEmpty(), "activate() on an active captured request fires no event");
@@ -452,7 +452,7 @@ class RequestContextCaptureTest {
             RequestContext.RequestContextState state = captured.state;
             var exception = new AtomicReference<Throwable>();
             var thread = Thread.ofVirtual().unstarted(() -> {
-                try (var binding = requestContext.bind(captured)) {
+                try (var _ = requestContext.bind(captured)) {
                     bean.id();
                 } catch (Throwable t) {
                     exception.set(t);
@@ -467,7 +467,7 @@ class RequestContextCaptureTest {
                     if (System.nanoTime() > deadline) {
                         fail("the get thread never queued on the state lock");
                     }
-                    Thread.yield();
+                    Thread.onSpinWait();
                 }
 
                 state.active = false;
@@ -534,7 +534,7 @@ class RequestContextCaptureTest {
             requestContext.activate();
             assertEquals(2, bean.id(), "a new request has a new instance");
 
-            try (var binding = requestContext.bind(captured)) {
+            try (var _ = requestContext.bind(captured)) {
                 assertThrows(ContextNotActiveException.class, bean::id,
                         "the earlier capture still sees the ended request");
             }
