@@ -23,12 +23,14 @@ import io.vidocq.jakartaee.cassini.internal.runtime.CassiniRuntimeDelegate;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.EntityTag;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
@@ -109,7 +111,7 @@ class ProviderContextsTest {
     @Test
     void theValuesThatDependOnTheRequestAreOneObjectForTheWholeApplication() throws Exception {
         for (Class<?> type : List.of(ResourceInfo.class, HttpHeaders.class, UriInfo.class, Request.class,
-                SecurityContext.class, ResourceContext.class)) {
+                SecurityContext.class, ResourceContext.class, ContainerRequestContext.class)) {
             var exchange = exchange();
             assertSame(ProviderContexts.forProvider(type, match(), exchange),
                     ProviderContexts.forProvider(type, match(), InMemoryExchange.get("/other")), type::getName);
@@ -236,6 +238,73 @@ class ProviderContextsTest {
         });
     }
 
+    @Test
+    void requestContextAnswersForTheCurrentRequest() throws Exception {
+        var match = match();
+        var exchange = exchange();
+        inRequest(match, exchange, () -> {
+            ContainerRequestContext shared = shared(ContainerRequestContext.class);
+            ContainerRequestContext direct = direct(ContainerRequestContext.class, match, exchange);
+            assertEquals("GET", shared.getMethod());
+            assertEquals(direct.getMethod(), shared.getMethod());
+            assertEquals(direct.getHeaders(), shared.getHeaders());
+            assertEquals("a,b", shared.getHeaderString("X-Multi"));
+            assertTrue(shared.containsHeaderString("X-Multi", ",", "b"::equals));
+            assertTrue(shared.containsHeaderString("Accept", "text/plain"::equals));
+            assertEquals(direct.getDate(), shared.getDate());
+            assertEquals(direct.getLanguage(), shared.getLanguage());
+            assertEquals(direct.getLength(), shared.getLength());
+            assertEquals(direct.getMediaType(), shared.getMediaType());
+            assertEquals(direct.getAcceptableMediaTypes(), shared.getAcceptableMediaTypes());
+            assertEquals(direct.getAcceptableLanguages(), shared.getAcceptableLanguages());
+            assertEquals(direct.getCookies(), shared.getCookies());
+            assertEquals(direct.hasEntity(), shared.hasEntity());
+            assertNotNull(shared.getEntityStream());
+            assertEquals(direct.getUriInfo().getPath(), shared.getUriInfo().getPath());
+            assertEquals(direct.getRequest().getMethod(), shared.getRequest().getMethod());
+            assertEquals(direct.getSecurityContext().isSecure(), shared.getSecurityContext().isSecure());
+        });
+    }
+
+    @Test
+    void requestContextPropertiesAreThoseOfTheCurrentRequest() throws Exception {
+        var exchange = exchange();
+        inRequest(match(), exchange, () -> {
+            ContainerRequestContext shared = shared(ContainerRequestContext.class);
+            shared.setProperty("answer", 42);
+            assertEquals(42, shared.getProperty("answer"));
+            assertTrue(shared.getPropertyNames().contains("answer"));
+            shared.removeProperty("answer");
+            assertNull(shared.getProperty("answer"));
+        });
+    }
+
+    @Test
+    void requestContextOfASharedObjectRefusesWhatWouldChangeTheRequest() throws Exception {
+        inRequest(match(), exchange(), () -> {
+            ContainerRequestContext shared = shared(ContainerRequestContext.class);
+            var uri = URI.create("/things/1");
+            var calls = Map.<String, Runnable>of(
+                    "setRequestUri", () -> shared.setRequestUri(uri),
+                    "setMethod", () -> shared.setMethod("POST"),
+                    "setEntityStream", () -> shared.setEntityStream(java.io.InputStream.nullInputStream()),
+                    "setSecurityContext", () -> shared.setSecurityContext(null),
+                    "abortWith", () -> shared.abortWith(Response.ok().build()));
+            calls.forEach((name, call) -> {
+                var failure = assertThrows(UnsupportedOperationException.class, call::run, name);
+                assertTrue(failure.getMessage().startsWith(name), failure.getMessage());
+            });
+            assertThrows(UnsupportedOperationException.class, () -> shared.setRequestUri(uri, uri));
+            assertEquals("GET", shared.getMethod(), "the refused call changed nothing");
+        });
+    }
+
+    @Test
+    void aRequestContextUsedOutsideARequestFails() {
+        var request = sharedByAResource(ContainerRequestContext.class);
+        assertThrows(IllegalStateException.class, request::getMethod);
+    }
+
     private static <T> T sharedByAResource(Class<T> type) {
         return type.cast(ProviderContexts.forHolder(ProviderContexts.Holder.RESOURCE, type, null, null));
     }
@@ -263,7 +332,7 @@ class ProviderContextsTest {
     @Test
     void aSharedResourceHasItsOwnValues() throws Exception {
         for (Class<?> type : List.of(ResourceInfo.class, HttpHeaders.class, UriInfo.class, Request.class,
-                SecurityContext.class, ResourceContext.class)) {
+                SecurityContext.class, ResourceContext.class, ContainerRequestContext.class)) {
             assertNotSame(shared(type), sharedByAResource(type), type::getName);
             assertSame(sharedByAResource(type), ProviderContexts.forHolder(ProviderContexts.Holder.RESOURCE, type,
                     match(), exchange()), type::getName);

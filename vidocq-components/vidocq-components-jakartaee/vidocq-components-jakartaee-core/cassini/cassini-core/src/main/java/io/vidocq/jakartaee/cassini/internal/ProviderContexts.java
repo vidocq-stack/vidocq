@@ -20,6 +20,7 @@
 package io.vidocq.jakartaee.cassini.internal;
 
 import io.vidocq.jakartaee.cassini.spi.http.CassiniHttpExchange;
+import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ResourceContext;
 import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.Cookie;
@@ -35,6 +36,7 @@ import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.UriInfo;
 import jakarta.ws.rs.core.Variant;
 
+import java.io.InputStream;
 import java.net.URI;
 import java.security.Principal;
 import java.util.Date;
@@ -86,7 +88,8 @@ public final class ProviderContexts {
                 UriInfo.class, new CurrentUriInfo(holder),
                 Request.class, new CurrentRequest(holder),
                 SecurityContext.class, new CurrentSecurityContext(holder),
-                ResourceContext.class, new CurrentResourceContext(holder));
+                ResourceContext.class, new CurrentResourceContext(holder),
+                ContainerRequestContext.class, new CurrentContainerRequestContext(holder));
     }
 
     /**
@@ -198,5 +201,52 @@ public final class ProviderContexts {
         CurrentResourceContext(Holder holder) { this.holder = holder; }
         @Override public <T> T getResource(Class<T> resourceClass) { return current(ResourceContext.class, holder).getResource(resourceClass); }
         @Override public <T> T initResource(T resource) { return current(ResourceContext.class, holder).initResource(resource); }
+    }
+
+    /**
+     * What a {@code ContainerRequestContext} field of a shared object reads: the request being processed, as every
+     * call looks it up. Jakarta REST defines no such injection, so the request it reads is what it offers: a call
+     * that would change the request refuses, since the context it would change is built for the call and then lost.
+     * A filter changes the request through the context it is given.
+     */
+    private static final class CurrentContainerRequestContext implements ContainerRequestContext {
+        private final Holder holder;
+        CurrentContainerRequestContext(Holder holder) { this.holder = holder; }
+        private ContainerRequestContext request() { return current(ContainerRequestContext.class, holder); }
+        private static UnsupportedOperationException refused(String call) {
+            return new UnsupportedOperationException(call + " is not available on the ContainerRequestContext injected"
+                    + " into a field of a shared object: use the context the filter is given");
+        }
+        @Override public Object getProperty(String name) { return request().getProperty(name); }
+        @Override public java.util.Collection<String> getPropertyNames() { return request().getPropertyNames(); }
+        @Override public void setProperty(String name, Object object) { request().setProperty(name, object); }
+        @Override public void removeProperty(String name) { request().removeProperty(name); }
+        @Override public UriInfo getUriInfo() { return request().getUriInfo(); }
+        @Override public void setRequestUri(URI requestUri) { throw refused("setRequestUri"); }
+        @Override public void setRequestUri(URI baseUri, URI requestUri) { throw refused("setRequestUri"); }
+        @Override public Request getRequest() { return request().getRequest(); }
+        @Override public String getMethod() { return request().getMethod(); }
+        @Override public void setMethod(String method) { throw refused("setMethod"); }
+        @Override public MultivaluedMap<String, String> getHeaders() { return request().getHeaders(); }
+        @Override public String getHeaderString(String name) { return request().getHeaderString(name); }
+        @Override public boolean containsHeaderString(String name, String valueSeparatorRegex, Predicate<String> valuePredicate) {
+            return request().containsHeaderString(name, valueSeparatorRegex, valuePredicate);
+        }
+        @Override public boolean containsHeaderString(String name, Predicate<String> valuePredicate) {
+            return request().containsHeaderString(name, valuePredicate);
+        }
+        @Override public Date getDate() { return request().getDate(); }
+        @Override public Locale getLanguage() { return request().getLanguage(); }
+        @Override public int getLength() { return request().getLength(); }
+        @Override public MediaType getMediaType() { return request().getMediaType(); }
+        @Override public List<MediaType> getAcceptableMediaTypes() { return request().getAcceptableMediaTypes(); }
+        @Override public List<Locale> getAcceptableLanguages() { return request().getAcceptableLanguages(); }
+        @Override public Map<String, Cookie> getCookies() { return request().getCookies(); }
+        @Override public boolean hasEntity() { return request().hasEntity(); }
+        @Override public InputStream getEntityStream() { return request().getEntityStream(); }
+        @Override public void setEntityStream(InputStream input) { throw refused("setEntityStream"); }
+        @Override public SecurityContext getSecurityContext() { return request().getSecurityContext(); }
+        @Override public void setSecurityContext(SecurityContext context) { throw refused("setSecurityContext"); }
+        @Override public void abortWith(Response response) { throw refused("abortWith"); }
     }
 }

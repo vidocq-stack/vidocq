@@ -1606,10 +1606,8 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   method is processed (`Holder.RESOURCE`: the request's match, not what the last provider was injected for); used
   outside a request, they fail. Their `@*Param` and `@BeanParam` fields are left alone, and a warning names them once
   per class, at its first request (§3.2). The `Application` gets the same shared injection.
-- **Open**: an object a sub-resource locator returns gets its `@Context` fields per request, as the locator's caller
-  cannot tell whether it is shared. A `@Context ContainerRequestContext` field, which Jakarta REST does not define for
-  resources, still gets a per-request value. A `ResourceFactory` decides the lifetime of what it creates and is not
-  asked.
+- **Open**: a `ResourceFactory` decides the lifetime of what it creates and is not asked. An object a sub-resource
+  locator returns and a `@Context ContainerRequestContext` field: see BUG-20270101-150.
 
 ## BUG-20261209-143 — A dot segment reached a resource that the container in front had mapped elsewhere
 
@@ -2245,3 +2243,29 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   in between got the adapter and the method id `-1`, so it took the reflective dispatch, which a closed package
   refuses.
 - **Fix**: an adapter and its method ids are published together, in one cache entry.
+
+## BUG-20270101-150 — A request could read the `@Context` values of another in an object a sub-resource locator returned
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-shared-request-context)
+- **Severity**: medium (identity or data across users)
+- **Symptom**: a sub-resource locator may return an object that concurrent requests share (a cached instance, `this`
+  on a singleton resource). Each request wrote its own `HttpHeaders`, `SecurityContext`, `UriInfo` and `Request` into
+  the `@Context` fields of that object, so a request that ran between the injection and the read got the values of
+  another. A `@Context ContainerRequestContext` field of a provider or of a shared resource did the same. Objects of
+  a typed locator chain got their fields before the post-matching filters ran, so a `SecurityContext` a filter set
+  after the locators was not the one the field read.
+- **Minimal repro**: `SharedLocatedObjectsTest`: a typed and a dynamic locator that return a cached sub-resource, a
+  shared resource with a `ContainerRequestContext` field (each forces the interleaving: one request waits in the
+  method while another runs), and a post-matching filter that sets the `SecurityContext` of a located object's field.
+- **Cause**: the injection assumed an object made for the request. Only the root resource and the providers were
+  given values that resolve the request being processed (BUG-20261208-03), and `ProviderContexts` had none for a
+  `ContainerRequestContext`.
+- **Fix**: `Invoker.injectLocatedFields` gives every object a locator returns, on the static and the dynamic path,
+  the shared values of `ProviderContexts` (`Holder.RESOURCE`), which are right for an object of one request too and
+  read the current exchange at each call, so a filter's `SecurityContext` counts. `ProviderContexts` has a
+  `ContainerRequestContext` that resolves the current request for each read; a call that would change the request
+  (`setMethod`, `setRequestUri`, `setEntityStream`, `setSecurityContext`, `abortWith`) throws
+  `UnsupportedOperationException`, as the context it would change was built for that call and lost. A `@Context`
+  value of a located object is now used only on the thread of the request: a thread an asynchronous method starts
+  must read it before, as for a shared resource.

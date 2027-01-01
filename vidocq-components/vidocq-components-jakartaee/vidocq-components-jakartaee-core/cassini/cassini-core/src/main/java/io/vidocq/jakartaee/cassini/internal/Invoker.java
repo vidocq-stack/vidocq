@@ -739,7 +739,7 @@ public final class Invoker {
             // §3.4.1: the dynamic chain already ran and recorded the matched resources. A sub-resource reached
             // through a dynamic locator gets no @*Param injection.
             inv.target = inv.located;
-            injectFields(inv.target.getClass(), inv.target, inv.match, inv.request, false);
+            injectLocatedFields(inv.target, inv.match, inv.request);
             return null;
         }
         if (inv.target != null) return null;
@@ -789,7 +789,7 @@ public final class Invoker {
                 if (created instanceof CassiniHttpResponse failed) return failed;
                 intermediate = created;
             }
-            injectFields(intermediate.getClass(), intermediate, inv.match, inv.request, false);
+            injectLocatedFields(intermediate, inv.match, inv.request);
             matched.add(0, intermediate);
         }
         inv.target = intermediate;
@@ -1060,6 +1060,22 @@ public final class Invoker {
             adapter.get().injectFields(target, InjectionSupportImpl.forSharedResource(match, request), false);
         } else {
             FieldInjector.injectSharedResource(target, match, request);
+        }
+    }
+
+    /**
+     * §3.4.1, §9.1: injects the {@code @Context} fields of an object a sub-resource locator returned. The locator may
+     * return an object that concurrent requests share (a cached instance, {@code this}), which the runtime cannot
+     * tell from one made for the request: its fields get the values that resolve the request being processed
+     * ({@link ProviderContexts}), which are right for an object of one request too. Its {@code @*Param} fields are
+     * left alone (§3.4.1).
+     */
+    void injectLocatedFields(Object located, MatchResult match, CassiniHttpExchange request) {
+        var adapter = AdapterRegistry.lookup(located.getClass());
+        if (adapter.isPresent()) {
+            adapter.get().injectFields(located, InjectionSupportImpl.forSharedResource(match, request), false);
+        } else {
+            FieldInjector.injectSharedResource(located, match, request);
         }
     }
 

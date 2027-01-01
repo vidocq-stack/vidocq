@@ -145,7 +145,7 @@ final class DynamicLocatorDispatch {
                 if (created instanceof CassiniHttpResponse failed) return failed;
                 intermediate = created;
             }
-            host.injectFields(intermediate.getClass(), intermediate, match, request, false);
+            host.injectLocatedFields(intermediate, match, request);
             matched.add(0, intermediate);
         }
         return intermediate;
