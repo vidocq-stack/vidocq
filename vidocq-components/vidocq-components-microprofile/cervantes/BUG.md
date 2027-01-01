@@ -5,6 +5,38 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20270101-215 — The locator guard reads the inherited declaration and the generated class, not the locator that runs
+
+- **Opening date**: 2027-01-01
+- **Status**: FIXED (fix/cervantes-locator-guard-implementation)
+### Symptom
+
+1. A sub-resource locator declared on an interface or a superclass with `@PermitAll` (or a looser `@RolesAllowed`), and
+   overridden without annotation in a class that carries `@RolesAllowed` or `@DenyAll`, ran for anyone: the guard read the
+   inherited declaration only.
+2. A locator a bean inherits from a superclass, the bean class carrying `@RolesAllowed`, ran for anyone when the object
+   the previous locator returned was a container-generated class (`<Bean>_ClientProxy`, `<Bean>$$Intercepted`): the
+   annotation of the bean class was not read. The same bean returned as a plain instance was protected, and so were
+   resource methods.
+
+### Minimal repro
+
+`CervantesLocatorGuardTest.theClassConstraintAppliesToALocatorDeclaredOnAnInterfaceWithPermitAll`,
+`...OnASuperclassWithPermitAll` and `theClassConstraintOfABeanAppliesThroughItsContainerGeneratedClass`, red before
+the fix.
+
+### Cause
+
+Cassini hands the guard the declaration that carries the JAX-RS annotations (Jakarta REST 3.6) and the runtime class of
+the object. `effectiveConstraint` returns at once when that declaration carries `@PermitAll` or `@RolesAllowed`, and
+reads the class-level annotation of the runtime class, which a generated class does not have.
+
+### Fix
+
+`CervantesLocatorGuard` reads, for the class behind the generated ones (recognised by name, as Cassini does for a
+resource method), the method that runs: the most specific non-bridge method of the hierarchy with the same name and
+fitting parameter types. The rules of a resource method then apply to it. Cassini is not changed.
+
 ## BUG-20261224-53 — A weak RSA verification key is accepted silently
 
 - **Opening date**: 2026-12-24

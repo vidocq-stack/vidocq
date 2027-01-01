@@ -26,6 +26,7 @@ import jakarta.ws.rs.core.SecurityContext;
 
 import java.lang.annotation.AnnotationFormatError;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,12 +56,67 @@ public final class CervantesLocatorGuard implements LocatorGuard {
     };
 
     @Override
-    public void beforeLocator(Class<?> resourceClass, Method locator, SecurityContext securityContext) {
+    public void beforeLocator(Class<?> runtimeClass, Method declaration, SecurityContext securityContext) {
+        // The class the object stands for, past the classes a container generates around a bean, and the method that
+        // runs on it: Cassini hands the declaration that carries the JAX-RS annotations, an interface or superclass
+        // method when the class overrides the locator without them, and the security rules read the override
+        // and its class, as they do for a resource method.
+        Class<?> resourceClass = classBehind(runtimeClass);
+        Method locator = implementationOf(resourceClass, declaration);
         Optional<RolesAllowedRequestFilter> check = CHECKS.get(resourceClass)
                 .computeIfAbsent(locator, method -> checkOf(resourceClass, method));
         if (check.isEmpty()) return;
         Response refusal = check.get().refusal(securityContext);
         if (refusal != null) throw new WebApplicationException(refusal);
+    }
+
+    /**
+     * {@code runtimeClass}, or the class above the classes a CDI container generates around a bean, which carry no
+     * annotation: a client proxy named {@code <Bean>_ClientProxy}, an intercepted subclass {@code <Bean>$$Intercepted},
+     * a Weld proxy, a synthetic class. Found by name, as Cassini does for a resource method: the guard depends on no
+     * container.
+     */
+    static Class<?> classBehind(Class<?> runtimeClass) {
+        Class<?> type = runtimeClass;
+        while (type.getSuperclass() != null && type.getSuperclass() != Object.class && generatedByAContainer(type)) {
+            type = type.getSuperclass();
+        }
+        return type;
+    }
+
+    private static boolean generatedByAContainer(Class<?> type) {
+        String name = type.getName();
+        return type.isSynthetic()
+                || (name.endsWith("_ClientProxy") && Modifier.isFinal(type.getModifiers()))
+                || name.contains("$$Intercepted")
+                || name.contains("$$_Weld");
+    }
+
+    /**
+     * The method of {@code type} that runs when {@code declaration} is called on one of its objects: the most specific
+     * non-bridge method of the hierarchy with the same name and parameter types (or, under a generic declaration, of
+     * parameter types that fit), else {@code declaration} itself (an interface default method).
+     */
+    static Method implementationOf(Class<?> type, Method declaration) {
+        if (Modifier.isStatic(declaration.getModifiers())) return declaration;
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Method candidate : c.getDeclaredMethods()) {
+                if (!candidate.isBridge() && !candidate.isSynthetic() && !Modifier.isStatic(candidate.getModifiers())
+                        && candidate.getName().equals(declaration.getName())
+                        && fits(candidate.getParameterTypes(), declaration.getParameterTypes())) {
+                    return candidate;
+                }
+            }
+        }
+        return declaration;
+    }
+
+    private static boolean fits(Class<?>[] implementation, Class<?>[] declaration) {
+        if (implementation.length != declaration.length) return false;
+        for (int i = 0; i < implementation.length; i++) {
+            if (!declaration[i].isAssignableFrom(implementation[i])) return false;
+        }
+        return true;
     }
 
     /** The filter of the constraint that applies to {@code locator} run on {@code resourceClass}; empty when open. */
