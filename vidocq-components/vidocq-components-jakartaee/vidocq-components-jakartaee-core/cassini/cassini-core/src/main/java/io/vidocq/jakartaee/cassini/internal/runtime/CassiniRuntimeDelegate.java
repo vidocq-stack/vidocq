@@ -766,6 +766,27 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
             return colon < 0 ? name : name.substring(0, colon).trim();
         }
 
+        /**
+         * A template value as data (RFC 3986 §2.1): every byte but an unreserved one is percent-encoded, so that a value
+         * ends no path segment, starts no query or fragment and no authority, and a {@code %} in it is its own.
+         */
+        private static String encodedValue(Object value) {
+            byte[] bytes = String.valueOf(value).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            StringBuilder out = new StringBuilder(bytes.length);
+            for (byte b : bytes) {
+                int c = b & 0xff;
+                boolean unreserved = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                        || c == '-' || c == '.' || c == '_' || c == '~';
+                if (unreserved) {
+                    out.append((char) c);
+                } else {
+                    out.append('%').append(Character.toUpperCase(Character.forDigit(c >> 4, 16)))
+                            .append(Character.toUpperCase(Character.forDigit(c & 0xf, 16)));
+                }
+            }
+            return out.toString();
+        }
+
         private static String substituteTemplates(String tpl, Object[] values) {
             if (tpl.indexOf('{') < 0) return tpl;
             StringBuilder out = new StringBuilder();
@@ -783,8 +804,8 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
                     i = tpl.length();
                 } else {
                     String name = templateName(tpl, i, end);
-                    if (seen.containsKey(name)) out.append(seen.get(name));
-                    else if (pos < values.length) { Object val = values[pos++]; seen.put(name, val); out.append(val); }
+                    if (seen.containsKey(name)) out.append(encodedValue(seen.get(name)));
+                    else if (pos < values.length) { Object val = values[pos++]; seen.put(name, val); out.append(encodedValue(val)); }
                     else out.append('{').append(tpl, i + 1, end).append('}');
                     i = end + 1;
                 }

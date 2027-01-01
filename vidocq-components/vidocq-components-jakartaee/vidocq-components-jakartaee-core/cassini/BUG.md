@@ -2442,3 +2442,14 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: the two overloads did not share their check.
 - **Fix**: `cookie(String, String)` builds a `Cookie` and goes through `cookie(Cookie)`: a name that is a token and a
   value with no `;` and no control character, an `IllegalArgumentException` otherwise, before any request.
+## BUG-20270101-163 — Link.Builder.build(values) did not percent-encode template values
+
+- **Date**: 2027-01-01
+- **Status**: FIXED (fix/cassini-link-builder-encoding)
+- **Severity**: low (a value changing the structure of a link URI)
+- **Symptom**: a value that fills a template of a link's URI went into the URI as it was: `build("a/b?c#d")` added a
+  path segment, a query and a fragment.
+- **Minimal repro**: `CassiniRuntimeDelegateTest.linkBuilder_encodesTheValuesOfTheTemplates`.
+- **Cause**: `StubLinkBuilder.substituteTemplates` appended `String.valueOf(value)`.
+- **Fix**: each value is percent-encoded as data (every byte but an unreserved one), a `%` of it included, as
+  `UriBuilder.build(Object...)` does.

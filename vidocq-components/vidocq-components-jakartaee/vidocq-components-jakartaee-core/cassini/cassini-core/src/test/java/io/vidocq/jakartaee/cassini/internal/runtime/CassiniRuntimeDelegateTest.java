@@ -216,6 +216,29 @@ class CassiniRuntimeDelegateTest {
         assertThrows(IllegalArgumentException.class, unresolved::build);
     }
 
+    /** A value fills a template as data: what ends a path segment, starts a query or a fragment is encoded. */
+    @Test
+    void linkBuilder_encodesTheValuesOfTheTemplates() {
+        Link l = delegate.createLinkBuilder().uri("http://e.org/items/{id}").rel("self").build("a/b?c=d#e f%41");
+
+        assertEquals("http://e.org/items/a%2Fb%3Fc%3Dd%23e%20f%2541", l.getUri().toString());
+        assertNull(l.getUri().getRawQuery());
+        assertNull(l.getUri().getRawFragment());
+        Link viaBuilder = delegate.createLinkBuilder()
+                .uriBuilder(jakarta.ws.rs.core.UriBuilder.fromUri("http://e.org/items/{id}")).rel("self").build("x?y");
+        assertEquals("http://e.org/items/x%3Fy", viaBuilder.getUri().toString());
+    }
+
+    @Test
+    void linkBuilder_keepsTheUnreservedCharactersAndEncodesTheOthersByTheirUtf8Bytes() {
+        Link unreserved = delegate.createLinkBuilder().uri("http://e.org/items/{id}").rel("self").build("aZ09-._~");
+        assertEquals("http://e.org/items/aZ09-._~", unreserved.getUri().toString());
+
+        Link encoded = delegate.createLinkBuilder().uri("http://e.org/{name}/{name}").rel("self").build("caf\u00e9 !");
+        assertEquals("http://e.org/caf%C3%A9%20%21/caf%C3%A9%20%21", encoded.getUri().toString(),
+                "a template named twice takes one value, encoded each time");
+    }
+
     @Test
     void linkBuilder_paramOrderIsPreservedInToString() {
         // LinkedHashMap-backed params: insertion order must survive build().
