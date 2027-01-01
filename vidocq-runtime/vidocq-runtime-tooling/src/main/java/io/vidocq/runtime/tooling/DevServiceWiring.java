@@ -43,9 +43,10 @@ import java.util.regex.Pattern;
  *   <li>the provider and {@code vidocq-runtime-devservices-junit} in test scope, which start it under a plain
  *       {@code mvn test}: Surefire never sees the plugin's dependencies. Not for a service no test needs, which
  *       says so with {@code devservice.in-tests = false} (Telemetry's collector);</li>
- *   <li>for the pool, the JDBC driver the PostgreSQL dev service starts on, unless the project declares a driver of
- *       its own, being then on another database.</li>
+ *   <li>for the pool, the JDBC driver the PostgreSQL dev service starts on.</li>
  * </ul>
+ * None of them for the pool when the project is on another database: it declares the driver of another one (the
+ * repackaged H2 included), or its configuration gives the pool the URL of another one ({@link #served}).
  * {@code vidocq extension add}, {@code vidocq create} and {@code vidocq doctor --fix} write them; {@code vidocq doctor}
  * and {@code vidocq:checkpom} say which one is missing.
  */
@@ -70,6 +71,9 @@ public final class DevServiceWiring {
     private static final List<ExtensionCoordinate> JDBC_DRIVERS = List.of(
             new ExtensionCoordinate("org.postgresql", POSTGRESQL),
             new ExtensionCoordinate("com.h2database", "h2"),
+            new ExtensionCoordinate("io.vidocq.runtime.extensions.repackaged", "vidocq-runtime-h2-repackaged"),
+            new ExtensionCoordinate("io.vidocq.runtime.extensions.module.repackaged",
+                    "vidocq-runtime-h2-module-repackaged"),
             new ExtensionCoordinate("org.hsqldb", "hsqldb"),
             new ExtensionCoordinate("org.mariadb.jdbc", "mariadb-java-client"),
             new ExtensionCoordinate("com.mysql", "mysql-connector-j"),

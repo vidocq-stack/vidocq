@@ -110,7 +110,8 @@ public final class ExtensionEditor {
         if (add && droppedInheritedPaths) {
             reportProcessorPathsMode(pom, reporter);
         }
-        PomEditor.Result devServices = editDevServices(pom, ids, add, poms, defaultRuntimeVersion, reporter);
+        PomEditor.Result devServices = editDevServices(projectDir, pom, ids, add, poms, defaultRuntimeVersion,
+                reporter);
         pom = devServices.pom();
         pomChanged |= devServices.changed();
 
@@ -305,12 +306,16 @@ public final class ExtensionEditor {
 
     /**
      * The dev services of {@code ids} (BUG-20261031-05): on add, their provider on the plugin and in test scope with the
-     * JUnit host, and the pool's JDBC driver; on remove, the providers no extension left needs.
+     * JUnit host, and the pool's JDBC driver, unless the configuration of the project in {@code projectDir} puts the
+     * pool on another database (BUG-20270101-30); on remove, the providers no extension left needs.
      */
-    private static PomEditor.Result editDevServices(String pom, List<String> ids, boolean add, PomChain poms,
-                                                    String defaultRuntimeVersion, Reporter reporter) {
+    private static PomEditor.Result editDevServices(Path projectDir, String pom, List<String> ids, boolean add,
+                                                    PomChain poms, String defaultRuntimeVersion, Reporter reporter) {
         if (add) {
-            return DevServiceWiring.wire(pom, ids, poms, defaultRuntimeVersion, reporter);
+            List<String> served = DevServiceWiring.served(ids, projectDir);
+            ids.stream().filter(id -> !served.contains(id)).forEach(id -> reporter.note("↳ No dev service for " + id
+                    + ": its configured URL names another database."));
+            return DevServiceWiring.wire(pom, served, poms, defaultRuntimeVersion, reporter);
         }
         List<String> remaining = PomDependencies.parse(pom).stream().map(KnownExtensions::idOf).toList();
         String edited = pom;
