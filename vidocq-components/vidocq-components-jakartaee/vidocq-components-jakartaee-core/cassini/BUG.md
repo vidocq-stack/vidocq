@@ -2577,3 +2577,21 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   every other `HttpServer` of the process, and at a time that may be too late. The Configuration page says so and points
   to `cassini-chappe` for an untrusted network. To decide: set defaults when no operator value exists.
 
+
+## BUG-20270102-20 — The JDK transport listened on more than the loopback without saying it sets no deadline and no connection cap
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cassini-jdk-wide-listen-warning)
+- **Severity**: low (operator information)
+- **Module**: `cassini-jdk-http`
+- **Symptom**: `cassini-jdk-http` serves with the JDK `HttpServer`, which sets no deadline on reading a request or on
+  writing a response and no cap on the connections it holds. Started on every address (`JdkHttpAdapter.serve(port)`,
+  `SeBootstrap` with a `host` other than the loopback), it said nothing of it: a slow or idle peer keeps its
+  connection, and its virtual thread, as long as it likes.
+- **Minimal repro**: `JdkHttpWideListenWarningTest`: a server on every address, and on a non-loopback address of the
+  host, logs one `WARNING`; a server on the loopback logs none.
+- **Cause**: nothing told the operator that the transport is meant for the loopback, for tools and tests.
+- **Fix**: `JdkHttpAdapter.start` logs one `WARNING` on `io.vidocq.jakartaee.cassini.jdkhttp.JdkHttpAdapter` when the
+  server's address is not a loopback address. It names the missing deadlines and cap, and the two ways out:
+  `cassini-chappe`, or the `sun.net.httpserver.*` system properties (`maxReqTime`, `maxRspTime`, `maxConnections`,
+  `maxIdleConnections`). Nothing is set: a system property is global to the process.

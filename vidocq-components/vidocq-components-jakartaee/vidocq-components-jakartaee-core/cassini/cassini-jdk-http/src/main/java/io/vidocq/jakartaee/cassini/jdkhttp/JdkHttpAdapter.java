@@ -167,6 +167,24 @@ public final class JdkHttpAdapter {
         server.createContext("/", asHandler());
         server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
         server.start();
+        warnWhenNotOnLoopback(server.getAddress());
+    }
+
+    /**
+     * Says so when the server listens on more than the loopback: the JDK server sets no deadline on reading a request
+     * or writing a response and no cap on the connections it holds, and nothing is set here (a system property is
+     * global to the process).
+     */
+    private static void warnWhenNotOnLoopback(InetSocketAddress address) {
+        if (address.getAddress() == null || address.getAddress().isLoopbackAddress()) {
+            return;
+        }
+        LOG.log(System.Logger.Level.WARNING, "The JDK HTTP transport listens on " + address.getAddress().getHostAddress()
+                + ":" + address.getPort() + ", not only on the loopback. It sets no deadline on reading a request or"
+                + " writing a response and no cap on the number of connections: a slow or idle peer keeps its"
+                + " connection and its virtual thread as long as it likes. Use cassini-chappe for a listening"
+                + " address that others can reach, or bound the JDK server with the sun.net.httpserver.* system"
+                + " properties (maxReqTime, maxRspTime, maxConnections, maxIdleConnections).");
     }
 
     /**
