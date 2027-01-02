@@ -63,6 +63,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -71,6 +72,7 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 /**
  * Heart of runtime invocation — called by the generated proxy (Class-File API) for
@@ -306,7 +308,8 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
                     runResponseFilters(reqCtx, respCtx);
                     return respCtx.getStatus();
                 },
-                failure -> notifyFailure(reqCtx, failure));
+                failure -> notifyFailure(reqCtx, failure),
+                reqCtx.propagatedHeaders());
     }
 
     /** The value of the call: the CompletionStage the client method returns. */
@@ -330,7 +333,7 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
         }
 
         HttpRequest finalReq = buildHttpRequest(reqCtx);
-        return transport.sendAsync(finalReq).whenComplete((resp, failure) -> {
+        return transport.sendAsync(finalReq, reqCtx.propagatedHeaders()).whenComplete((resp, failure) -> {
             if (failure != null) {
                 notifyFailure(reqCtx, failure instanceof java.util.concurrent.CompletionException ce
                         && ce.getCause() != null ? ce.getCause() : failure);
@@ -386,7 +389,7 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
         HttpRequest finalReq = buildHttpRequest(reqCtx);
         HttpResponse<String> resp;
         try {
-            resp = transport.send(finalReq);
+            resp = transport.send(finalReq, reqCtx.propagatedHeaders());
         } catch (IOException ioe) {
             throw new jakarta.ws.rs.ProcessingException(ioe);
         } catch (InterruptedException ie) {
@@ -817,7 +820,7 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
             addCookieHeader(headers, r.cookies());
         }
 
-        applyClientHeadersFactory(spec, headers);
+        applyClientHeadersFactory(ctx, spec, headers);
     }
 
     private static void addStaticHeaders(MultivaluedMap<String, Object> headers, RequestSpec spec,
@@ -930,7 +933,8 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
      * answer is added to the headers to send; it would drop {@code Accept} and the {@code @HeaderParam} headers
      * otherwise.
      */
-    private void applyClientHeadersFactory(RequestSpec spec, MultivaluedMap<String, Object> headers) {
+    private void applyClientHeadersFactory(CyranoClientRequestContext ctx, RequestSpec spec,
+                                           MultivaluedMap<String, Object> headers) {
         ClientHeadersFactory factory = headersFactories
                 .computeIfAbsent(spec.clientInterface(), this::headersFactoryOf)
                 .orElse(null);
@@ -947,8 +951,12 @@ public class CyranoInvocationHandler implements io.vidocq.microprofile.cyrano.sp
             }
         }
 
-        MultivaluedMap<String, String> updated = factory.update(inboundHeaders(), outgoing);
+        MultivaluedMap<String, String> inbound = inboundHeaders();
+        MultivaluedMap<String, String> updated = factory.update(inbound, outgoing);
         if (updated == null) return;
+        // What the factory took from the inbound request: a redirection to another origin does not carry it.
+        ctx.setPropagatedHeaders(updated.keySet().stream().filter(inbound::containsKey)
+                .map(name -> name.toLowerCase(Locale.ROOT)).collect(Collectors.toSet()));
         if (factory instanceof DefaultClientHeadersFactoryImpl) {
             headers.keySet().removeIf(sent -> updated.keySet().stream().anyMatch(sent::equalsIgnoreCase));
         } else {

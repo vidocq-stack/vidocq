@@ -28,7 +28,9 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
 
@@ -50,6 +52,9 @@ import io.vidocq.microprofile.cyrano.internal.sse.SseEventParser;
  * {@link SseEventParser#DEFAULT_MAX_EVENT_CHARS} characters unless {@value #MAX_SSE_EVENT_CHARS_PROPERTY} does.
  * Both properties take a positive number, or its text, through {@code RestClientBuilder.property}.</p>
  *
+ * <p>The JDK client never follows a redirection itself: with {@code followRedirects}, the transport does, and
+ * {@link CyranoRedirects} says how.</p>
+ *
  * <p>Not final so that tests can stand in a transport that answers without a network (internal package, not
  * exported).</p>
  */
@@ -70,6 +75,7 @@ public class CyranoHttpTransport implements AutoCloseable {
     private final WatchedExchange.Timer timer;
     private final long maxResponseBodyBytes;
     private final int maxSseEventChars;
+    private final CyranoRedirects redirects;
 
     public CyranoHttpTransport() {
         this(new CyranoClientConfiguration());
@@ -84,7 +90,8 @@ public class CyranoHttpTransport implements AutoCloseable {
     }
 
     /**
-     * @throws IllegalArgumentException if a maximum property of the configuration is not a positive number
+     * @throws IllegalArgumentException if a maximum property of the configuration is not a positive number, or a
+     *                                  redirection setting is not a boolean
      */
     public CyranoHttpTransport(CyranoClientConfiguration configuration) {
         this.maxResponseBodyBytes = maximum(configuration, MAX_RESPONSE_BODY_BYTES_PROPERTY,
@@ -94,12 +101,12 @@ public class CyranoHttpTransport implements AutoCloseable {
         var executor = configuration.getExecutorService() != null
                 ? configuration.getExecutorService()
                 : Executors.newVirtualThreadPerTaskExecutor();
+        this.redirects = CyranoRedirects.of(configuration);
+        // Redirections are followed by CyranoRedirects, never by the JDK client.
         HttpClient.Builder builder = HttpClient.newBuilder()
                 .executor(executor)
                 .version(HttpClient.Version.HTTP_2)
-                .followRedirects(configuration.isFollowRedirects()
-                        ? HttpClient.Redirect.NORMAL
-                        : HttpClient.Redirect.NEVER);
+                .followRedirects(HttpClient.Redirect.NEVER);
         // Not given (negative): the default; 0 is the explicit way to ask for no limit (MP Rest Client 4.0).
         long connectTimeoutMs = configuration.getConnectTimeoutMs() < 0
                 ? DEFAULT_CONNECT_TIMEOUT_MS : configuration.getConnectTimeoutMs();
@@ -138,6 +145,12 @@ public class CyranoHttpTransport implements AutoCloseable {
         this.timer = timer;
         this.maxResponseBodyBytes = DEFAULT_MAX_RESPONSE_BODY_BYTES;
         this.maxSseEventChars = SseEventParser.DEFAULT_MAX_EVENT_CHARS;
+        this.redirects = CyranoRedirects.NONE;
+    }
+
+    /** How the JDK client follows redirections, for a test: it never does. */
+    HttpClient.Redirect jdkRedirectPolicy() {
+        return client.followRedirects();
     }
 
     /** A positive maximum read from a client property, the default when it is absent. */
@@ -179,10 +192,38 @@ public class CyranoHttpTransport implements AutoCloseable {
      * fails the call with an {@link IOException}.
      */
     public HttpResponse<String> send(HttpRequest req) throws IOException, InterruptedException {
-        return send(req, new BoundedStringBody(maxResponseBodyBytes));
+        return send(req, Set.of());
+    }
+
+    /**
+     * Synchronous send, following the redirections of the client.
+     *
+     * @param propagated the lower-case names of the headers taken from the inbound request, which a redirection to
+     *                   another origin does not carry
+     */
+    public HttpResponse<String> send(HttpRequest req, Set<String> propagated) throws IOException, InterruptedException {
+        return send(req, new BoundedStringBody(maxResponseBodyBytes), propagated);
     }
 
     <T> HttpResponse<T> send(HttpRequest req, HttpResponse.BodyHandler<T> body)
+            throws IOException, InterruptedException {
+        return send(req, body, Set.of());
+    }
+
+    <T> HttpResponse<T> send(HttpRequest req, HttpResponse.BodyHandler<T> body, Set<String> propagated)
+            throws IOException, InterruptedException {
+        HttpRequest sent = req;
+        for (int followed = 0; ; followed++) {
+            HttpResponse<T> response = exchange(sent, redirects.follows() ? redirects.guard(sent, body) : body);
+            HttpRequest next = redirects.followUp(sent, response, followed, propagated);
+            if (next == null) {
+                return response;
+            }
+            sent = next;
+        }
+    }
+
+    private <T> HttpResponse<T> exchange(HttpRequest req, HttpResponse.BodyHandler<T> body)
             throws IOException, InterruptedException {
         if (readTimeout == null) {
             return client.send(req, body);
@@ -195,13 +236,84 @@ public class CyranoHttpTransport implements AutoCloseable {
      * {@link #maxResponseBodyBytes()} fails the future with an {@link IOException}.
      */
     public CompletableFuture<HttpResponse<String>> sendAsync(HttpRequest req) {
-        return sendAsync(req, new BoundedStringBody(maxResponseBodyBytes));
+        return sendAsync(req, Set.of());
+    }
+
+    /** Asynchronous send, following the redirections of the client: see {@link #send(HttpRequest, Set)}. */
+    public CompletableFuture<HttpResponse<String>> sendAsync(HttpRequest req, Set<String> propagated) {
+        return sendAsync(req, new BoundedStringBody(maxResponseBodyBytes), propagated);
     }
 
     <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> body) {
+        return sendAsync(req, body, Set.of());
+    }
+
+    <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> body,
+                                                     Set<String> propagated) {
+        if (!redirects.follows()) {
+            return exchangeAsync(req, body);
+        }
+        Chain<T> chain = new Chain<>(body, propagated, client.executor().orElse(Runnable::run));
+        chain.hop(req, 0);
+        return chain;
+    }
+
+    private <T> CompletableFuture<HttpResponse<T>> exchangeAsync(HttpRequest req, HttpResponse.BodyHandler<T> body) {
         return readTimeout == null
                 ? client.sendAsync(req, body)
                 : new WatchedExchange<>(client, req, body, readTimeout, timer).response();
+    }
+
+    /**
+     * The future of a call that follows redirections: it completes with the answer of the last hop, and cancelling
+     * it cancels the exchange in progress. What follows an answer runs on the executor of the client, as the address
+     * of a redirection may have to be resolved.
+     */
+    private final class Chain<T> extends CompletableFuture<HttpResponse<T>> {
+        private final HttpResponse.BodyHandler<T> body;
+        private final Set<String> propagated;
+        private final Executor executor;
+        private volatile CompletableFuture<?> current;
+
+        Chain(HttpResponse.BodyHandler<T> body, Set<String> propagated, Executor executor) {
+            this.body = body;
+            this.propagated = propagated;
+            this.executor = executor;
+        }
+
+        // The stage whenCompleteAsync returns is not needed: this chain completes itself, and its failure goes to it.
+        @SuppressWarnings("FutureReturnValueIgnored")
+        void hop(HttpRequest sent, int followed) {
+            CompletableFuture<HttpResponse<T>> exchange = exchangeAsync(sent, redirects.guard(sent, body));
+            current = exchange;
+            exchange.whenCompleteAsync((response, failure) -> {
+                if (failure != null) {
+                    completeExceptionally(failure);
+                    return;
+                }
+                try {
+                    HttpRequest next = redirects.followUp(sent, response, followed, propagated);
+                    if (next == null) {
+                        complete(response);
+                    } else {
+                        hop(next, followed + 1);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    completeExceptionally(e);
+                }
+            }, executor);
+        }
+
+        @Override
+        public boolean cancel(boolean mayInterruptIfRunning) {
+            // Cancelled first: the cancelled exchange completes this future with its failure, on another thread.
+            boolean cancelled = super.cancel(mayInterruptIfRunning);
+            CompletableFuture<?> exchange = current;
+            if (exchange != null) {
+                exchange.cancel(mayInterruptIfRunning);
+            }
+            return cancelled;
+        }
     }
 
     /**
@@ -213,7 +325,13 @@ public class CyranoHttpTransport implements AutoCloseable {
      * server of an event stream may be silent for as long as it has nothing to say.
      */
     public CompletableFuture<HttpResponse<Flow.Publisher<List<ByteBuffer>>>> sendForSse(HttpRequest req) {
-        return sendAsync(req, HttpResponse.BodyHandlers.ofPublisher());
+        return sendForSse(req, Set.of());
+    }
+
+    /** Streaming send that follows the redirections of the client: see {@link #send(HttpRequest, Set)}. */
+    public CompletableFuture<HttpResponse<Flow.Publisher<List<ByteBuffer>>>> sendForSse(HttpRequest req,
+                                                                                         Set<String> propagated) {
+        return sendAsync(req, HttpResponse.BodyHandlers.ofPublisher(), propagated);
     }
 
     /**

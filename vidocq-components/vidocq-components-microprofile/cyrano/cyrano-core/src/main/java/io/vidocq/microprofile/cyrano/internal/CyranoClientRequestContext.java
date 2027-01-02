@@ -42,6 +42,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
 
 /**
@@ -71,12 +72,18 @@ final class CyranoClientRequestContext implements ClientRequestContext {
     private OutputStream entityStream = new ByteArrayOutputStream();
 
     private Response abortResponse;
+    private Set<String> propagatedHeaders = Set.of();
 
     CyranoClientRequestContext(URI uri, String method, Configuration configuration) {
         this.uri = uri;
         this.method = method;
         this.configuration = configuration;
     }
+
+    /** The lower-case names of the headers taken from the inbound request. */
+    Set<String> propagatedHeaders() { return propagatedHeaders; }
+
+    void setPropagatedHeaders(Set<String> propagatedHeaders) { this.propagatedHeaders = propagatedHeaders; }
 
     //---- Observable condition for engine ----
 

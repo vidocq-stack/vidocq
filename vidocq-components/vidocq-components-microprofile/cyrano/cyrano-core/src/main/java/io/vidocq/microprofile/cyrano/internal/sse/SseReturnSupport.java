@@ -32,6 +32,7 @@ import java.lang.reflect.Type;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.concurrent.SubmissionPublisher;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
@@ -82,12 +83,25 @@ public final class SseReturnSupport {
                                          Type elementType, CyranoClientConfiguration configuration,
                                          ToIntFunction<HttpResponse<?>> onResponse,
                                          Consumer<Throwable> onFailure) {
+        return createPublisher(transport, request, elementType, configuration, onResponse, onFailure, Set.of());
+    }
+
+    /**
+     * Same as the variant above, for a client that follows redirections.
+     *
+     * @param propagated the lower-case names of the headers taken from the inbound request, which a redirection to
+     *                   another origin does not carry
+     */
+    public static Object createPublisher(CyranoHttpTransport transport, HttpRequest request,
+                                         Type elementType, CyranoClientConfiguration configuration,
+                                         ToIntFunction<HttpResponse<?>> onResponse,
+                                         Consumer<Throwable> onFailure, Set<String> propagated) {
         SseDataDeserializer deserializer = new SseDataDeserializer(configuration);
         Function<SseEventParser.SseEventData, InboundSseEvent> eventFactory =
                 raw -> new InboundSseEventImpl(raw, deserializer);
         Function<InboundSseEvent, Object> mapper = mapperFor(elementType, deserializer);
         var publisher = new SseEventPublisher<>(
-                () -> transport.sendForSse(request), eventFactory, mapper, onResponse, onFailure,
+                () -> transport.sendForSse(request, propagated), eventFactory, mapper, onResponse, onFailure,
                 transport.maxSseEventChars());
         return FlowAdapters.toPublisher(publisher);
     }

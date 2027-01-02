@@ -6,6 +6,46 @@ minimal repro, root cause hypothesis, status.
 
 ---
 
+## BUG-20270102-41 — A followed redirection carried the headers the client propagated, to any host, with no way to narrow it
+
+- **Opened**: 2027-01-02
+- **Status**: FIXED (fix/cyrano-redirects-followed-by-cyrano)
+- **Module**: `cyrano-core`
+
+### Symptom
+
+With `followRedirects`, the HTTP client of the JDK followed a redirection to any host. The headers of the inbound
+request that the client propagated (`@RegisterClientHeaders`, `propagateHeaders`) went to the new host too, and a
+service could lead the client to any address of the machine's network: there was no setting to keep redirections
+within the origin of the call or away from loopback, link-local and private addresses. (The JDK already left out
+`Authorization` and `Cookie` for another origin.)
+
+### Minimal repro
+
+`CyranoRedirectsTest.theHeadersTheInboundRequestPropagatedAreDroppedAcrossOriginsToo`, `fiveRedirectionsAreFollowed`
+(the JDK stopped after five and returned the `302`, which the call mapped as its result),
+`sameOriginOnlyRefusesARedirectionToAnotherOrigin`, `refusePrivateAddressesRefusesARedirectionToALoopbackAddress`,
+`aPostMovedWith302IsRepeatedAsAGetWithoutItsBody`: red before the fix.
+
+### Cause
+
+The redirections were followed inside `HttpClient.send`, with `HttpClient.Redirect.NORMAL`: Cyrano ran its request
+filters and computed the headers once, before that, and could neither tell which headers came from the inbound request
+nor look at the address of a hop.
+
+### Fix
+
+The JDK client uses `Redirect.NEVER`; `CyranoRedirects` follows them, for a synchronous, an asynchronous and an event
+stream call: at most five hops (a sixth fails the call with an `IOException`); `Authorization`, `Cookie`,
+`Proxy-Authorization` and the propagated headers are kept only within the origin (scheme, host, port); `https` to
+`http` stays refused (the redirection is the answer); a `301`/`302` of a `POST` and a `303` become a `GET` without a
+body. Two client properties, `io.vidocq.cyrano.redirects.same-origin-only` and
+`io.vidocq.cyrano.redirects.refuse-private-addresses`, refuse a redirection to another origin, or to an address that is
+loopback, link-local, private or unspecified. `followRedirects` stays off by default. Behaviour changes: a chain longer
+than five fails the call (the `302` was returned before), and each hop starts the read timeout again (the whole chain
+shared one). The host of the second property is resolved for the check and again by the connection: a name whose
+address changes between the two is not covered (documented).
+
 ## CYR-001 — Java Modules bypassed via manual copy of compile-scope JARs
 
 - **Opened**: 2026-05-25

@@ -255,13 +255,13 @@ HttpClient.newBuilder()
     .version(HttpClient.Version.HTTP_2)   // tries H/2, falls back to HTTP/1.1
     .connectTimeout(connectTimeout)
     .executor(Executors.newVirtualThreadPerTaskExecutor())
-    .followRedirects(redirect)
+    .followRedirects(HttpClient.Redirect.NEVER)   // CyranoRedirects follows them itself
     .proxy(proxySelector)
     .sslContext(sslContext)               // if trust/keystore configured
     .build();
 ----
 
-Synchronous mode: `client.send(req, BodyHandlers.ofString())` — blocking call on a virtual thread (without monopolising a platform thread).
+With `followRedirects`, `CyranoRedirects` follows the redirections: one exchange per hop, the body of a redirection dropped unread, at most five hops, and the checks of the origin and of the address between two hops (xref:configuration.adoc#redirects[Redirections]). Synchronous mode: `client.send(req, BodyHandlers.ofString())` — blocking call on a virtual thread (without monopolising a platform thread).
 
 [.tag-new]#NEW# The read timeout is not the one of `HttpRequest`, which the JDK 25 stops counting when the headers arrive, and which from JDK 26 on covers the whole body. `WatchedExchange` bounds the silence of the server instead: the wait for the headers, then the wait between two pieces of the body, each at most the `readTimeout`; past it, the call fails with an `HttpTimeoutException` and the exchange is cancelled. `close()` on a client calls `HttpClient.shutdown()`, without waiting for the calls in progress; an executor the application gave is left running, and a sub-resource closes itself only.
 

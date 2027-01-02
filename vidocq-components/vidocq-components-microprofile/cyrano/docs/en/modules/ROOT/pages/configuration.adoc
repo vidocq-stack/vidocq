@@ -90,7 +90,7 @@ A key with a typo, or of a client that does not exist, is ignored without a mess
 
 | `<client>/mp-rest/followRedirects`
 | `false`
-| `true` to follow a redirection. With `false`, a `302` is an answer like another: its body is read as the result. A redirection from `https` to `http` is never followed.
+| `true` to follow a redirection, at most five in a row, as <<redirects,described below>>. With `false`, a `302` is an answer like another: its body is read as the result. A redirection from `https` to `http` is never followed.
 |===
 
 Without any address, the application starts, and the first use of the client fails:
@@ -147,7 +147,7 @@ prices/mp-rest/readTimeout=5000
 
 The value is a number of milliseconds, nothing else: `5s` fails with `invalid MP Config value for 'prices/mp-rest/readTimeout' = '5s'` when the client is created. `0` is no limit.
 
-[.tag-new]#NEW# *The body too.* A service that sends its headers, then stops in the middle of its body for longer than `readTimeout`, fails the call the same way, and the exchange is cancelled. On 0.5.0 `readTimeout` ended when the headers arrived, and such a service blocked its caller for ever. With `followRedirects`, the wait for the headers covers the whole chain of redirections.
+[.tag-new]#NEW# *The body too.* A service that sends its headers, then stops in the middle of its body for longer than `readTimeout`, fails the call the same way, and the exchange is cancelled. On 0.5.0 `readTimeout` ended when the headers arrived, and such a service blocked its caller for ever. With `followRedirects`, each redirection starts the wait again, so a call may last up to six times `readTimeout` before its last answer arrives.
 
 *What it does not cover.* The length of the whole call: a download that keeps coming, a piece at a time, may last longer than `readTimeout`. An event stream (a method that returns a `Publisher`) is bounded until its headers only. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client. An event stream's size is bounded, event by event: <<size-limits>>.
 ====
@@ -287,6 +287,40 @@ prices/mp-rest/trustStorePassword=changeit
 A client goes through the proxy of the JVM, set by its usual system properties: `-Dhttps.proxyHost=proxy.acme.com -Dhttps.proxyPort=3128`, `http.proxyHost` for `http` addresses, and `http.nonProxyHosts` for the machines to reach directly, `localhost` among them by default.
 
 [.tag-new]#NEW# For one client only, `<client>/mp-rest/proxyAddress=proxy.acme.com:3128`, or `proxyAddress(String, int)` on the <<builder,builder>>. A value that is no `<host>:<port>` stops the creation of the client: `invalid MP Config value for 'prices/mp-rest/proxyAddress' = 'proxy.acme.com', expected <proxyHost>:<proxyPort>`. On 0.5.0 the key was ignored, without a message.
+
+[#redirects]
+=== Redirections [.tag-new]#NEW#
+
+With `followRedirects`, the client follows a `301`, `302`, `303`, `307` or `308` itself, and no longer leaves it to the HTTP client of the JDK. That is how it can say where a redirection may lead, and what goes with it.
+
+* *At most five redirections* in a row. A sixth fails the call with an `IOException` (`ProcessingException` for a synchronous call, the failure of the `CompletionStage` for an asynchronous one).
+* *An answer that cannot be followed is the answer*: a redirection from `https` to `http`, to an address that is not `http` or `https`, or without a usable `Location`.
+* *Headers.* The next request has the headers of the call. When the redirection leads to another origin (another scheme, host or port), `Authorization`, `Cookie`, `Proxy-Authorization` and the headers of the inbound Jakarta REST request that the client propagated (<<sent,`@RegisterClientHeaders`>>) are left out. A header you add yourself under another name, such as `X-Api-Key`, goes wherever the redirection leads: set `same-origin-only` when the service is not to be trusted with it.
+* *Method and body.* A `301` or `302` of a `POST`, and a `303` of any method but `HEAD`, are repeated as a `GET` without a body. A `307` or `308` repeats the method and the body.
+
+Two client properties narrow where a redirection may lead. They are not MicroProfile Config keys: give them to the builder, `property("io.vidocq.cyrano.redirects.same-origin-only", true)`, or to every client, injected ones included, from a `RestClientListener`: xref:usage.adoc#listeners[Builder and client listeners]. The value is `true` or `false`, or its text; anything else fails `build()` with an `IllegalArgumentException`. Both are off by default, and ignored when `followRedirects` is off.
+
+[cols="4,2,5"]
+|===
+| Client property | Default | Description
+
+| `io.vidocq.cyrano.redirects.same-origin-only`
+| `false`
+| A redirection to another origin fails the call.
+
+| `io.vidocq.cyrano.redirects.refuse-private-addresses`
+| `false`
+| A redirection to another origin fails the call when its host is, or resolves to, a loopback, link-local, private or unspecified address: `127.0.0.0/8`, `::1`, `0.0.0.0`, `169.254.0.0/16`, `fe80::/10`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`, and the shared address space `100.64.0.0/10`. A redirection within the origin of the call is not checked: the service you call may itself be on a private address.
+|===
+
+A refusal fails the call like a lost connection, naming the two origins and the property, and never the path or the query:
+
+[source,text]
+----
+jakarta.ws.rs.ProcessingException: java.io.IOException: A redirection from https://partner.acme.com:443 to https://internal.acme.local:443 is refused (client property io.vidocq.cyrano.redirects.same-origin-only)
+----
+
+*What `refuse-private-addresses` does not do.* The host is resolved to be checked, then resolved again by the connection: a name whose address changes between the two can still lead to a private address. Where that matters, use `same-origin-only`, or filter the outgoing connections of the machine.
 
 [#errors-and-scope]
 === Errors, and the life of the client

@@ -34,6 +34,7 @@ import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
@@ -109,7 +110,7 @@ class CyranoInvocationHandlerTest {
         }
 
         @Override
-        public CompletableFuture<HttpResponse<String>> sendAsync(HttpRequest req) {
+        public CompletableFuture<HttpResponse<String>> sendAsync(HttpRequest req, Set<String> propagated) {
             return CompletableFuture.completedFuture(new StringResponse(req, body));
         }
     }

@@ -36,6 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import javax.net.ssl.SSLSession;
 
 import com.code_intelligence.jazzer.api.FuzzedDataProvider;
@@ -233,7 +234,7 @@ class ResponseFuzzTest {
         configuration.registerProvider(reader, Map.of(ClientResponseFilter.class, 5000));
         CyranoHttpTransport transport = new CyranoHttpTransport(HttpClient.newHttpClient()) {
             @Override
-            public HttpResponse<String> send(HttpRequest request) {
+            public HttpResponse<String> send(HttpRequest request, Set<String> propagated) {
                 return answer;
             }
         };
