@@ -119,6 +119,19 @@ descriptor. Most likely the failure dated from the Maven 4 RC / compiler-plugin 
 back with compiler plugin 3.13 either). Workaround removed; the shared execution in vidocq-parent goes next
 (Vidocq/vidocq-parent#13).
 
+## BUG-20270102-42 — `SseEventPublisher.subscribe(null)` no longer threw a `NullPointerException`
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cyrano-sse-null-subscriber)
+- **Module**: `cyrano-core` (`SseEventPublisher.subscribe`)
+- **Symptom**: the Reactive Streams TCK test `ReactiveStreamsPublisherTckTest.required_spec109_subscribeThrowNPEOnNullSubscriber`
+  failed: a `null` subscriber was counted and wrapped in the subscriber that tracks cancellation, so the delegate
+  publisher never saw the `null` and threw nothing (Reactive Streams §1.9).
+- **Minimal repro**: `CyranoSseReleaseOnCancelTest.aNullSubscriberIsRefused`.
+- **Cause**: the counting of subscribers added for BUG-20270101-218 (the last cancel releases the exchange) wrapped
+  the subscriber before anything checked it.
+- **Fix**: `subscribe` refuses a `null` subscriber with a `NullPointerException` before it counts, wraps or connects.
+
 ## BUG-20270101-211 — The application's SSLContext is dropped when a HostnameVerifier is also set
 
 - **Opened**: 2027-01-01

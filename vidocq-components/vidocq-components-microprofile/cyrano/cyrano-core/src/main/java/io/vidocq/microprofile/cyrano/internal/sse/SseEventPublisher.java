@@ -32,6 +32,7 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executors;
@@ -138,6 +139,8 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
 
     @Override
     public void subscribe(Flow.Subscriber<? super T> subscriber) {
+        // Reactive Streams §1.9: refused before it is wrapped, counted or connected
+        Objects.requireNonNull(subscriber, "subscriber");
         subscribers.incrementAndGet();
         delegate.subscribe(new Tracked<>(subscriber));
         if (started.compareAndSet(false, true)) {

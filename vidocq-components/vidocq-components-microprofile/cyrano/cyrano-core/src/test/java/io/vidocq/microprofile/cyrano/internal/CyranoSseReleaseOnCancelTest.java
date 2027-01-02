@@ -21,6 +21,7 @@ package io.vidocq.microprofile.cyrano.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.microprofile.cyrano.internal.sse.SseEventPublisher;
@@ -114,6 +115,14 @@ class CyranoSseReleaseOnCancelTest {
                     return r.statusCode();
                 },
                 failure -> { /* not under test */ });
+    }
+
+    /** Reactive Streams §1.9: a null subscriber is refused with a NullPointerException, and nothing is started. */
+    @Test
+    void aNullSubscriberIsRefused() {
+        SseEventPublisher<String> publisher = publisher(new CompletableFuture<>(), new AtomicInteger());
+
+        assertThrows(NullPointerException.class, () -> publisher.subscribe(null));
     }
 
     @Test
