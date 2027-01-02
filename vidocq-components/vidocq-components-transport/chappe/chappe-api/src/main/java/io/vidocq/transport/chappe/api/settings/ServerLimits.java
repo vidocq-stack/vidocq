@@ -45,6 +45,9 @@ import io.vidocq.transport.chappe.api.ServerConfig;
  *       what share of {@code http.max-connections} held (Chappe's default, 75 %) the three ceilings above fall in a
  *       straight line, and down to what percentage of each at the limit (Chappe's default, 10 %); 100 for the first
  *       never shrinks them;</li>
+ *   <li>{@value #EVICT_IDLE_CONNECTIONS_KEY} — whether a listener at its connection limit closes the HTTP/1.1
+ *       connection that has waited longest for its next request, instead of accepting no one until a connection ends
+ *       ({@code true}, Chappe's default; {@code false} to only wait);</li>
  *   <li>{@value #STREAM_IDLE_TIMEOUT_KEY} — how long a gRPC call over HTTP/2 may wait for its client's next message
  *       while no data moves on its stream either way, ISO-8601 ({@code PT5M}, Chappe's default); {@code PT0S} for no
  *       bound;</li>
@@ -68,6 +71,7 @@ record ServerLimits(
     static final String MAX_CONNECTIONS_PER_IPV6_PREFIX_48_KEY = "http.max-connections-per-ipv6-prefix-48";
     static final String CONNECTION_SHARE_SHRINK_FROM_PERCENT_KEY = "http.connection-share-shrink-from-percent";
     static final String CONNECTION_SHARE_FLOOR_PERCENT_KEY = "http.connection-share-floor-percent";
+    static final String EVICT_IDLE_CONNECTIONS_KEY = "http.evict-idle-connections";
     static final String MAX_CONNECTIONS_KEY = "http.max-connections";
     static final String MAX_CONNECTIONS_PER_ADDRESS_KEY = "http.max-connections-per-address";
     static final String STREAM_IDLE_TIMEOUT_KEY = "http.stream-idle-timeout";
@@ -130,7 +134,18 @@ record ServerLimits(
         int floor = value(settings, CONNECTION_SHARE_FLOOR_PERCENT_KEY)
                 .map(raw -> percent(settings.name(CONNECTION_SHARE_FLOOR_PERCENT_KEY), raw))
                 .orElse(defaults.floorPercent());
-        return new ConnectionShares(prefix56, prefix48, shrinkFrom, floor);
+        boolean evictIdle = value(settings, EVICT_IDLE_CONNECTIONS_KEY)
+                .map(raw -> bool(settings.name(EVICT_IDLE_CONNECTIONS_KEY), raw))
+                .orElse(defaults.evictIdle());
+        return new ConnectionShares(prefix56, prefix48, shrinkFrom, floor, evictIdle);
+    }
+
+    private static boolean bool(String key, String raw) {
+        return switch (raw.toLowerCase(java.util.Locale.ROOT)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(key + " is true or false, got '" + raw + "'");
+        };
     }
 
     private static int percent(String key, String raw) {

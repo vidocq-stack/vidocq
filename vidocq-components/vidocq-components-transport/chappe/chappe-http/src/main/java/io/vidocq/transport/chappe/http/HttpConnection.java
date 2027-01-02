@@ -109,6 +109,10 @@ public final class HttpConnection {
     // first byte of its next request while awaitingRequest holds.
     private volatile boolean stopping;
     private volatile boolean awaitingRequest;
+    // When the connection began to wait for its next request, on System.nanoTime(); read while awaitingRequest holds.
+    private volatile long idleSinceNanos;
+    // Whether a whole request head was read on this connection: only then is it a kept-alive connection.
+    private volatile boolean servedARequest;
     /** Counted down when {@link #run()} left its exchanges: the last response, if any, is out. */
     private final CountDownLatch ended = new CountDownLatch(1);
 
@@ -400,6 +404,7 @@ public final class HttpConnection {
             sendError(StatusCode.BAD_REQUEST, targetError);
             return false;
         }
+        servedARequest = true;
         return true;
     }
 
@@ -811,6 +816,27 @@ public final class HttpConnection {
         if (awaitingRequest) close();
     }
 
+    /**
+     * When this kept-alive connection began to wait for the first byte of its next request, on {@link
+     * System#nanoTime()}, or {@code null} while it serves a request, and before it received its first: the server that
+     * is at {@code maxConnections} closes the connection that has waited longest, and none that has not yet sent a
+     * request, which its client is about to (BUG-20270102-05).
+     */
+    public Long idleSinceNanos() {
+        return awaitingRequest && servedARequest ? idleSinceNanos : null;
+    }
+
+    /**
+     * Closes the connection if it is kept alive and waits for its next request, and does nothing while it serves one.
+     *
+     * @return whether it waited, and was closed
+     */
+    public boolean closeIfIdle() {
+        if (!awaitingRequest || !servedARequest) return false;
+        close();
+        return true;
+    }
+
     /** Closes the connection. */
     public void close() {
         open = false;
@@ -1007,6 +1033,7 @@ public final class HttpConnection {
      */
     private boolean awaitNextRequest() {
         if (readBuffer.hasRemaining()) return true; // pipelined bytes
+        idleSinceNanos = System.nanoTime();
         awaitingRequest = true;
         readBuffer.compact();
         try {

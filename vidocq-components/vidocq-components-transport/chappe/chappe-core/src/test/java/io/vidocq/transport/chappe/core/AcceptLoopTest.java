@@ -309,6 +309,60 @@ class AcceptLoopTest {
     }
 
     @Test
+    void atTheLimitTheLongestIdleConnectionIsClosedInsteadOfWaiting() {
+        var accepted = new ScriptedSocket(null);
+        var slots = new ConnectionSlots(1);
+        assertTrue(slots.tryTake(null)); // an idle keep-alive connection holds the only slot
+        var evictions = new java.util.concurrent.atomic.AtomicInteger();
+
+        loop(new ScriptedListener(accepted))
+                .evictingWith(() -> {
+                    evictions.incrementAndGet();
+                    slots.giveBack(null); // the closed connection ends and gives its slot back
+                    return true;
+                })
+                .limitedBy(slots)
+                .run();
+
+        // once for the connection accepted, once more before the loop waits for a next one that never comes
+        assertEquals(2, evictions.get());
+        assertEquals(List.of(accepted), dispatched, "the new connection was accepted without waiting for an end");
+    }
+
+    @Test
+    void theLoopLooksAgainForAnIdleConnectionWhileNoneIsIdle() {
+        var accepted = new ScriptedSocket(null);
+        var slots = new ConnectionSlots(1);
+        assertTrue(slots.tryTake(null));
+        var looks = new java.util.concurrent.atomic.AtomicInteger();
+
+        loop(new ScriptedListener(accepted))
+                .evictingWith(() -> {
+                    if (looks.incrementAndGet() < 3) return false; // every connection is serving a request
+                    slots.giveBack(null);
+                    return true;
+                })
+                .limitedBy(slots)
+                .run();
+
+        assertEquals(4, looks.get(), "three looks for the connection accepted, one for the next one");
+        assertEquals(List.of(accepted), dispatched);
+    }
+
+    @Test
+    void aLoopWithoutAnEvictorStillWaitsForAnEnd() throws InterruptedException {
+        var listener = new ScriptedListener(new ScriptedSocket(null));
+        var slots = new ConnectionSlots(1);
+        assertTrue(slots.tryTake(null));
+        var thread = Thread.ofVirtual().start(loop(listener).evictingWith(null).limitedBy(slots));
+
+        awaitWaiting(thread, slots);
+        assertEquals(0, listener.accepts);
+        thread.interrupt();
+        assertTrue(thread.join(java.time.Duration.ofSeconds(10)));
+    }
+
+    @Test
     void theLimitWarningComesBackAMinuteLater() throws InterruptedException {
         var listener = new ScriptedListener(new ScriptedSocket(null), new ScriptedSocket(null));
         var slots = new ConnectionSlots(1);

@@ -428,7 +428,28 @@ final class ChappeServer implements Server {
                         System::nanoTime,
                         LOG)
                 .limitedBy(connectionSlots)
+                .evictingWith(config.connectionShares().evictIdle() ? this::evictLongestIdle : null)
                 .run();
+    }
+
+    /**
+     * Closes the HTTP/1.1 connection that has waited longest for its next request: the server is at {@code
+     * maxConnections}, and a connection that serves nobody gives its slot to one that will. An HTTP/2 connection is
+     * not closed, whatever its streams (BUG-20270102-05).
+     *
+     * @return whether a connection was closed
+     */
+    boolean evictLongestIdle() {
+        HttpConnection longest = null;
+        long longestSince = 0;
+        for (HttpConnection connection : http1Connections) {
+            Long since = connection.idleSinceNanos();
+            if (since != null && (longest == null || since - longestSince < 0)) {
+                longest = connection;
+                longestSince = since;
+            }
+        }
+        return longest != null && longest.closeIfIdle();
     }
 
     /** The connections the server handles now, counted against {@code maxConnections}. For the tests. */

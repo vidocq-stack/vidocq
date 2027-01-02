@@ -604,6 +604,10 @@ Five limits have a key [.tag-new]#NEW#, which applies to every listener, each on
 | `10`
 | What percentage of each ceiling is left at `vidocq.http.max-connections`: `10` gives 100 connections per address of the default 1,000, never below one. From `1` to `100`. xref:reference.adoc#connection-limit[Details]
 
+| `vidocq.http.evict-idle-connections` [.tag-new]#NEW#
+| `true`
+| Whether a listener at `vidocq.http.max-connections` closes the kept-alive HTTP/1.1 connection that has waited longest for its next request, instead of accepting no one until a connection ends. `false` restores the wait; `true` or `false`, another value fails the start. An HTTP/2 connection is never closed for it. xref:reference.adoc#connection-limit[Details]
+
 | `vidocq.http.http2-connection-window`
 | `1048576`
 | The HTTP/2 receive window of each connection, in bytes: the request body a client may send on all its streams together before the application reads it. An upload on one connection is limited to about this window per round trip, and the worst case of *unread* body bytes is this window times `vidocq.http.max-connections`; what a handler keeps after it read them is not bounded by it (`maxRequestSize` per request). From `65535` to `2147483647`, and at least `vidocq.http.http2-stream-window`. `262140` is the default of the releases before it was configurable. xref:reference.adoc#http2-receive-windows[Details]
@@ -759,7 +763,7 @@ http.insecure-requests = redirect
 | the reverse proxies `default` and `https` trust
 | `vidocq.http.proxy.*`
 
-| `http.max-connections`, `http.max-connections-per-address`, `http.max-connections-per-ipv6-prefix-56`, `http.max-connections-per-ipv6-prefix-48`, `http.connection-share-shrink-from-percent`, `http.connection-share-floor-percent`, `http.stream-idle-timeout`
+| `http.max-connections`, `http.max-connections-per-address`, `http.max-connections-per-ipv6-prefix-56`, `http.max-connections-per-ipv6-prefix-48`, `http.connection-share-shrink-from-percent`, `http.connection-share-floor-percent`, `http.evict-idle-connections`, `http.stream-idle-timeout`
 | the limits of every listener
 | `vidocq.http.*`
 

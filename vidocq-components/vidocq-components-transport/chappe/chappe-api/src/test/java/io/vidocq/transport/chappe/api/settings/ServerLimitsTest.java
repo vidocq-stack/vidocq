@@ -118,12 +118,13 @@ class ServerLimitsTest {
                 ConnectionShares.DEFAULT,
                 ServerLimits.from(TestConfig.of(Map.of())).connectionShares());
         assertEquals(
-                new ConnectionShares(500, -1, 90, 20),
+                new ConnectionShares(500, -1, 90, 20, false),
                 ServerLimits.from(TestConfig.of(Map.of(
                                 "vidocq.http.max-connections-per-ipv6-prefix-56", "500",
                                 "vidocq.http.max-connections-per-ipv6-prefix-48", "-1",
                                 "vidocq.http.connection-share-shrink-from-percent", "90",
-                                "vidocq.http.connection-share-floor-percent", "20")))
+                                "vidocq.http.connection-share-floor-percent", "20",
+                                "vidocq.http.evict-idle-connections", "false")))
                         .connectionShares());
     }
 
@@ -150,5 +151,10 @@ class ServerLimitsTest {
                 assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(floor))
                         .getMessage());
         assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber));
+        var notABoolean = TestConfig.of(Map.of("vidocq.http.evict-idle-connections", "sometimes"));
+        assertEquals(
+                "vidocq.http.evict-idle-connections is true or false, got 'sometimes'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notABoolean))
+                        .getMessage());
     }
 }

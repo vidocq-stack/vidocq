@@ -64,6 +64,22 @@ cause hypothesis, and status.
   a frame past it resets its stream with `ENHANCE_YOUR_CALM`. The 1 MiB connection window stays. **Behaviour change**:
   a response body that reads the request body after the handler returned fails its read; an upload past the budget is
   reset.
+## BUG-20270102-05 — at the connection limit, idle keep-alive connections kept every slot and the server accepted no one
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-evict-idle-at-limit, on top of fix/chappe-connection-prefix-limits)
+- **Module**: `chappe-core` (`AcceptLoop`, `ChappeServer`, `ConnectionSlots`), `chappe-http` (`HttpConnection`)
+- **Symptom**: a client that sends one keep-alive request a minute holds its connection slot for as long as it likes. At
+  `maxConnections` the accept loop called no `accept()` until a connection ended, so ten such clients from ten
+  addresses kept every other client waiting in the backlog.
+- **Minimal repro**: `IdleEvictionTest.theConnectionThatWaitedLongestIsClosedForANewOne`: the third client got no answer
+  before the fix; `AcceptLoopTest.atTheLimitTheLongestIdleConnectionIsClosedInsteadOfWaiting`.
+- **Cause**: at the limit the loop only waited for a slot to be given back.
+- **Fix**: at the limit the loop asks the server to close the HTTP/1.1 connection that has waited longest for its next
+  request (`HttpConnection.idleSinceNanos`, `closeIfIdle`), looks again every 50 ms while none is idle, and goes on once a
+  slot is free. `ConnectionShares.evictIdle`, `vidocq.http.evict-idle-connections` (`true` by default), turns it off. An
+  HTTP/2 connection is never closed for it. **Behaviour change**: an idle keep-alive connection can be closed before its
+  idle timeout when the server is full.
 ## BUG-20270102-04 — one client with ten IPv6 /64 prefixes, or ten IPv4 addresses, could take every connection of the server
 
 - **Date**: 2027-01-02

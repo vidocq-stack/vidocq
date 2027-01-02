@@ -45,9 +45,18 @@ package io.vidocq.transport.chappe.api;
  *     has no limit
  * @param floorPercent what the ceilings fall to at {@code maxConnections}, as a percentage of each (default: {@value
  *     #DEFAULT_FLOOR_PERCENT}, so 100 connections per address of the default 1,000), never below one connection
+ * @param evictIdle whether a server at {@code maxConnections} closes the HTTP/1.1 connection that has waited longest
+ *     for its next request, instead of accepting no one until a connection ends (default: {@code true}). It looks for
+ *     one every 50 ms while the server has no free slot, and closes one at a time. An HTTP/2 connection is never
+ *     closed for it, whatever its streams; {@code false} restores the wait
  */
 public record ConnectionShares(
-        int maxPerIpv6Prefix56, int maxPerIpv6Prefix48, int shrinkFromPercent, int floorPercent) {
+        int maxPerIpv6Prefix56, int maxPerIpv6Prefix48, int shrinkFromPercent, int floorPercent, boolean evictIdle) {
+
+    /** The shares with {@code evictIdle} at its default, {@code true}. */
+    public ConnectionShares(int maxPerIpv6Prefix56, int maxPerIpv6Prefix48, int shrinkFromPercent, int floorPercent) {
+        this(maxPerIpv6Prefix56, maxPerIpv6Prefix48, shrinkFromPercent, floorPercent, true);
+    }
 
     /** The default ceiling of an IPv6 /56 prefix: twice {@value ServerConfig#DEFAULT_MAX_CONNECTIONS_PER_ADDRESS}. */
     public static final int DEFAULT_MAX_PER_IPV6_PREFIX_56 = 2_000;
@@ -66,7 +75,8 @@ public record ConnectionShares(
             DEFAULT_MAX_PER_IPV6_PREFIX_56,
             DEFAULT_MAX_PER_IPV6_PREFIX_48,
             DEFAULT_SHRINK_FROM_PERCENT,
-            DEFAULT_FLOOR_PERCENT);
+            DEFAULT_FLOOR_PERCENT,
+            true);
 
     /**
      * Validates the components.

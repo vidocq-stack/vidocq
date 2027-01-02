@@ -24,6 +24,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
@@ -190,6 +191,25 @@ final class ConnectionSlots {
             while (atLimit()) {
                 freed.await();
             }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Waits for a slot to be free, for {@code millis} at most.
+     *
+     * @return whether a slot is free
+     */
+    boolean awaitFree(long millis) throws InterruptedException {
+        long nanos = TimeUnit.MILLISECONDS.toNanos(millis);
+        lock.lock();
+        try {
+            while (atLimit()) {
+                if (nanos <= 0) return false;
+                nanos = freed.awaitNanos(nanos);
+            }
+            return true;
         } finally {
             lock.unlock();
         }

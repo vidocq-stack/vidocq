@@ -136,6 +136,19 @@ final class AcceptLoop implements Runnable {
     /** How often the {@code WARNING} of the connection limit may be logged, in nanoseconds. */
     static final long LIMIT_WARNING_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(1);
 
+    /** Closes the longest-idle keep-alive connection at the limit; none by default. */
+    @FunctionalInterface
+    interface IdleEvictor {
+        /** @return whether a connection was closed, so that its slot is about to be free */
+        boolean evictLongestIdle();
+    }
+
+    /** How long the loop waits for a slot between two looks for an idle connection to close, in milliseconds. */
+    static final long EVICTION_POLL_MILLIS = 50;
+
+    /** The longest-idle connection is closed at the limit, when set. */
+    private IdleEvictor evictor;
+
     /** The connections handed over, against the server's {@code maxConnections}; none by default. */
     private ConnectionSlots slots = new ConnectionSlots(ServerConfig.UNLIMITED_CONNECTIONS);
 
@@ -178,6 +191,18 @@ final class AcceptLoop implements Runnable {
         return this;
     }
 
+    /**
+     * Closes the longest-idle keep-alive connection through {@code evictor} when the loop finds no free slot, instead
+     * of waiting until one ends: a connection that serves nobody gives its slot to one that will.
+     *
+     * @param evictor {@code null} to only wait, as by default
+     * @return this loop
+     */
+    AcceptLoop evictingWith(IdleEvictor evictor) {
+        this.evictor = evictor;
+        return this;
+    }
+
     @Override
     public void run() {
         boolean accepting = true;
@@ -210,7 +235,15 @@ final class AcceptLoop implements Runnable {
                             + " logged at most once a minute");
         }
         try {
-            slots.awaitFree();
+            if (evictor == null) {
+                slots.awaitFree();
+            } else {
+                // A connection may go idle while the loop waits: look again until a slot is free.
+                while (!slots.free()) {
+                    boolean evicted = evictor.evictLongestIdle();
+                    slots.awaitFree(evicted ? EVICTION_POLL_MILLIS * 2 : EVICTION_POLL_MILLIS);
+                }
+            }
             return true;
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
