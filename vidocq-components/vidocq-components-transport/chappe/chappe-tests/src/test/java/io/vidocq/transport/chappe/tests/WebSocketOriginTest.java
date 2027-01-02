@@ -154,9 +154,11 @@ class WebSocketOriginTest {
     }
 
     @Test
-    void allowsTheOriginOfATlsTerminatingProxy() throws Exception {
-        int port = start(
-                Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build());
+    void allowsTheOriginOfATlsTerminatingProxyWhenOnlyHostAndPortAreCompared() throws Exception {
+        int port = start(Router.builder()
+                .add(WebSocketRoutes.webSocket(
+                        "/ws", HANDLER, WebSocketOrigins.sameOrigin().hostAndPortOnly()))
+                .build());
 
         var headers = new LinkedHashMap<String, String>();
         headers.put("Host", "app.example.com");
@@ -165,12 +167,24 @@ class WebSocketOriginTest {
     }
 
     @Test
-    void anHttpOriginOfTheSameHostGets101OnTlsByDefault() throws Exception {
+    void anHttpOriginOfTheSameHostGets403OnTlsByDefault() throws Exception {
         int port = start(
                 Router.builder().add(WebSocketRoutes.webSocket("/ws", HANDLER)).build(), serverContext);
 
-        var headers = Map.of("Origin", "http://127.0.0.1:" + port);
-        assertEquals(101, status(clientContext, port, "/ws", headers));
+        assertEquals(403, status(clientContext, port, "/ws", Map.of("Origin", "http://127.0.0.1:" + port)));
+        assertEquals(101, status(clientContext, port, "/ws", Map.of("Origin", "https://127.0.0.1:" + port)));
+    }
+
+    @Test
+    void hostAndPortOnlyGets101ForAnHttpOriginOnTls() throws Exception {
+        int port = start(
+                Router.builder()
+                        .add(WebSocketRoutes.webSocket(
+                                "/ws", HANDLER, WebSocketOrigins.sameOrigin().hostAndPortOnly()))
+                        .build(),
+                serverContext);
+
+        assertEquals(101, status(clientContext, port, "/ws", Map.of("Origin", "http://127.0.0.1:" + port)));
     }
 
     @Test
@@ -222,7 +236,7 @@ class WebSocketOriginTest {
         assertEquals(403, status(clientContext, port, "/scheme-defaulted", Map.of("Origin", origin)));
         assertTrue(
                 warningFor(origin, "/scheme-defaulted")
-                        .contains("a policy without WebSocketOrigins.requireSameScheme() compares host and port only"),
+                        .contains("WebSocketOrigins.hostAndPortOnly() compares host and port only"),
                 "records=" + CapturingLoggerFinder.RECORDS);
     }
 

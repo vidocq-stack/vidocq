@@ -110,9 +110,12 @@ class OriginParsersAgreementTest {
                 .toList();
         assertEquals(List.of(), disagreements, "handshakes the two policies decide differently");
         for (boolean secure : new boolean[] {false, true}) {
-            assertEquals(List.of(), disagreements(foy, chappe, secure), "default rule, secure " + secure);
-            assertEquals(List.of(), disagreements(foy.requireSameScheme(), chappe.requireSameScheme(), secure),
-                    "same scheme required, secure " + secure);
+            // Chappe compares the scheme by default; Foy's parser leaves it to WebSocketInitializer, which adds
+            // requireSameScheme() unless io.vidocq.foy.websocket.require-same-scheme is false.
+            assertEquals(List.of(), disagreements(foy.requireSameScheme(), chappe, secure),
+                    "default rule, secure " + secure);
+            assertEquals(List.of(), disagreements(foy, chappe.hostAndPortOnly(), secure),
+                    "host and port only, secure " + secure);
         }
     }
 

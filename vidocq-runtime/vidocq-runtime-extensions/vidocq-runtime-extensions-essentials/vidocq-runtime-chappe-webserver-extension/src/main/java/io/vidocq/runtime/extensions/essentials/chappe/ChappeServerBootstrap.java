@@ -99,7 +99,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
     /**
      * {@code true} makes the server's own origin match the scheme of the connection on the native WebSocket routes
-     * (Chappe {@code WebSocketOrigins.requireSameScheme()}), as by default; {@code false} compares host and port only.
+     * (the default of Chappe's {@code WebSocketOrigins}), as by default; {@code false} compares host and port only
+     * ({@code WebSocketOrigins.hostAndPortOnly()}).
      */
     static final String WEBSOCKET_SAME_SCHEME_KEY = "vidocq.websocket.require-same-scheme";
 

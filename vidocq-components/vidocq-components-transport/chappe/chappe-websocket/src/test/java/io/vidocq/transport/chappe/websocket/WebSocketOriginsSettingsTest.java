@@ -20,6 +20,7 @@
 package io.vidocq.transport.chappe.websocket;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,6 +63,18 @@ class WebSocketOriginsSettingsTest {
         // extension reads it.
         ChappeSettings unicodePadding = ChappeSettings.of(Map.of("websocket.require-same-scheme", "\u2003true"));
         assertThrows(IllegalArgumentException.class, () -> WebSocketOrigins.read(unicodePadding));
+    }
+
+    @Test
+    void theSchemeCheckIsOnWhenUnsetAndOffWhenSetToFalse() {
+        WebSocketOrigins unset = WebSocketOrigins.read(ChappeSettings.of(Map.of()));
+        assertTrue(unset.requiresSameScheme());
+        assertFalse(unset.allows("http://a:8443", "a:8443", true));
+
+        WebSocketOrigins off =
+                WebSocketOrigins.read(ChappeSettings.of(Map.of("websocket.require-same-scheme", "false")));
+        assertFalse(off.requiresSameScheme());
+        assertTrue(off.allows("http://a:8443", "a:8443", true));
     }
 
     /** Settings written under {@code vidocq.}, as the runtime names them. */

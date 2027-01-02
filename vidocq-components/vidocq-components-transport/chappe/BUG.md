@@ -5,6 +5,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20270102-01 — a WebSocket route built with the API left the scheme of the server's own origin aside
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-websocket-origin-scheme-default)
+- **Module**: `chappe-websocket` (`WebSocketOrigins`)
+- **Symptom**: `WebSocketOrigins.sameOrigin()`, the default of `WebSocketRoutes.webSocket(pattern, handler)`, and
+  `WebSocketOrigins.parse(list)` compared the host and the port of the server's own origin, not its scheme. A Chappe
+  server used alone, without the Vidocq runtime (which compares the scheme by default, BUG-20261219-47), let a page
+  served over plain HTTP from the same host and port open a WebSocket of its TLS listener, with the user's cookies.
+- **Minimal repro**: `WebSocketOriginsTest.theSchemeIsComparedByDefault` and
+  `WebSocketRouteOriginTest.theServerOriginOnTheOtherSchemeIsRefusedByDefault`, `WebSocketOriginTest.anHttpOriginOfTheSameHostGets403OnTlsByDefault`:
+  `http://a:8443` with `Host: a:8443` on a secure connection was allowed before the fix.
+- **Cause**: the scheme check was opt-in (`requireSameScheme()`), because a TLS-terminating proxy that forwards over
+  plain HTTP sends `https://` origins on a cleartext connection. The runtime turned it on; the API did not.
+- **Fix**: `sameOrigin()` and `parse` compare the scheme, as `requireSameScheme()` did. `hostAndPortOnly()` is the
+  explicit, documented way back to host and port only, for a server behind a TLS-terminating proxy that is not
+  declared trusted; `WebSocketOrigins.read` gives it for `websocket.require-same-scheme=false`. The refusal `WARNING`
+  names `WebSocketOrigins.hostAndPortOnly()` when no setting was named. `requireSameScheme()` stays, to turn the check
+  back on. **Behaviour change**: a route built with the API behind such a proxy is refused until the proxy is declared
+  trusted or its policy calls `hostAndPortOnly()`. The Vidocq runtime key `vidocq.websocket.require-same-scheme` and
+  Foy's policy decide as before.
 ## BUG-20270101-61 — the router resolved a `..` after a segment of path parameters alone as a Servlet container does not
 
 - **Date**: 2027-01-01

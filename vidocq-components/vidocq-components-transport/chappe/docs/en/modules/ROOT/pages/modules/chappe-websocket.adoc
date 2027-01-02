@@ -48,7 +48,7 @@ You need the server engine too, `chappe-core`, on the path when the program runs
 | The close status codes of RFC 6455 section 7.4 as `int` constants (`NORMAL_CLOSURE` 1000 ... `TLS_HANDSHAKE` 1015), and `isValidOnWire(int)`.
 
 | `WebSocketOrigins`
-| The origin policy of a route: `sameOrigin()` (the default), `any()`, `parse(String)`, `read(ChappeSettings)`, `requireSameScheme()`, `configuredBy(String)`, `allows(...)`, and the constants `ALLOWED_ORIGINS_KEY` and `REQUIRE_SAME_SCHEME_KEY`.
+| The origin policy of a route: `sameOrigin()` (the default), `any()`, `parse(String)`, `read(ChappeSettings)`, `hostAndPortOnly()`, `requireSameScheme()`, `configuredBy(String)`, `allows(...)`, and the constants `ALLOWED_ORIGINS_KEY` and `REQUIRE_SAME_SCHEME_KEY`.
 
 | `WebSocketUpgrade`
 | The `Takeover` that upgrades a connection: a sealed interface, built with `WebSocketUpgrade.of(...)`. The routes of `WebSocketRoutes` answer one after the handshake checks. Build one yourself only after the same checks, as a container that runs its own WebSocket API on Chappe does (Foy does).
@@ -204,7 +204,7 @@ Router.builder()
 
 * The policy is a value of the route: it is given where the endpoint is declared, and it stays with the route in a group or a mounted router. There is no router-wide origin setting any more.
 * A request without `Origin` is allowed (not a browser). A request from another origin gets `403` and a `WARNING` that names the origin, the path and where the policy was set.
-* `WebSocketOrigins.sameOrigin().requireSameScheme()` also demands the scheme of the connection: use it on a server that terminates TLS itself.
+* The server's own origin must have the scheme of the connection, `https://` on TLS and `http://` on a cleartext connection. Behind a TLS-terminating proxy that is not declared trusted, every browser handshake is an `https://` origin on a cleartext connection: declare the proxy trusted, or call `WebSocketOrigins.sameOrigin().hostAndPortOnly()`, which compares host and port only.
 * A reverse proxy that rewrites `Host` makes every browser handshake cross-origin: name the public origin in the policy, or have the proxy keep `Host`. See xref:configuration.adoc#websocket-origins-explained[Configuration, why does my WebSocket get a 403?]
 * `WebSocketOrigins.any()` allows every origin: only for an endpoint that checks its own credentials, never one that relies on a cookie.
 

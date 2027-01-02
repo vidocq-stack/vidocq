@@ -36,7 +36,8 @@ import java.util.regex.Pattern;
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused, {@code null} among them;</li>
  *   <li>the server's own origin is allowed: same host (ignoring case) and port, a {@code Host} without
  *       port standing for the origin's scheme default. The parsed policy leaves the scheme aside, as
- *       Chappe's does; {@link #requireSameScheme()} makes it decide too: {@code https} on a secure
+ *       Chappe's {@code hostAndPortOnly()} does; Chappe's default compares it, as
+ *       {@link #requireSameScheme()} does: {@code https} on a secure
  *       connection, {@code http} on a cleartext one, a {@code Host} without port then standing for the
  *       default port of the connection's scheme. {@link WebSocketInitializer} applies it unless
  *       {@value #SAME_SCHEME_PARAMETER} is {@code false};</li>

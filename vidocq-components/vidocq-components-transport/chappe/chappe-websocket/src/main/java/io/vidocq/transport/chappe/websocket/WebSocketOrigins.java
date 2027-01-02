@@ -42,15 +42,19 @@ import io.vidocq.transport.chappe.api.settings.ChappeSettings;
  *   <li>{@link #any()} allows every origin;</li>
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused: the {@code null}
  *       origin of a sandboxed page or of a {@code file:} document among them;</li>
- *   <li>the server's own origin is allowed: the same host, ignoring case, and the same port. A
- *       {@code Host} without a port stands for the origin's scheme default. The policies this class
- *       builds ({@link #sameOrigin()}, the default of a router built with this API, and
- *       {@link #parse}) leave the scheme aside: a page served over HTTPS by a TLS-terminating proxy
- *       that keeps {@code Host} still reaches a server listening on plain HTTP, and a page served
- *       over plain HTTP from the same host and port reaches a TLS server.
- *       {@link #requireSameScheme()} makes the scheme decide too: {@code https} on a secure
- *       connection, {@code http} on a cleartext one. The Vidocq runtime applies it to its native
- *       routes by default, and Foy to its Jakarta WebSocket endpoints;</li>
+ *   <li>the server's own origin is allowed: the same host, ignoring case, the same port, and the
+ *       scheme of the connection, {@code https} on a secure connection and {@code http} on a
+ *       cleartext one. A {@code Host} without a port stands for the origin's scheme default. The
+ *       policies this class builds ({@link #sameOrigin()}, the default of a route built with this
+ *       API, and {@link #parse}) compare the scheme: a page served over plain HTTP, which anyone on
+ *       the network path can alter, cannot open a WebSocket of the TLS server of the same host. A
+ *       server behind a TLS-terminating proxy that is not declared trusted receives every browser
+ *       handshake as an {@code https} origin on a cleartext connection: either declare the proxy
+ *       trusted, so that the request it forwards as {@code https} is
+ *       {@linkplain Request#isSecure() secure}, or call {@link #hostAndPortOnly()}, which compares
+ *       the host and the port only. The Vidocq runtime applies the same default to its native
+ *       routes ({@code vidocq.websocket.require-same-scheme}), and Foy to its Jakarta WebSocket
+ *       endpoints;</li>
  *   <li>a {@linkplain #parse listed} origin is allowed: the same scheme, host and port;</li>
  *   <li>any other origin is refused.</li>
  * </ol>
@@ -71,10 +75,10 @@ public final class WebSocketOrigins {
     private static final String DEFAULT_SETTING = "WebSocketRoutes.webSocket(pattern, handler, origins)";
 
     /** The switch a refusal for the scheme names when the caller did not say which setting turned the check on. */
-    private static final String DEFAULT_SCHEME_SETTING = "WebSocketOrigins.requireSameScheme()";
+    private static final String DEFAULT_SCHEME_SETTING = "WebSocketOrigins.hostAndPortOnly()";
 
     private static final WebSocketOrigins SAME_ORIGIN =
-            new WebSocketOrigins(false, List.of(), DEFAULT_SETTING, false, DEFAULT_SCHEME_SETTING);
+            new WebSocketOrigins(false, List.of(), DEFAULT_SETTING, true, DEFAULT_SCHEME_SETTING);
 
     private static final WebSocketOrigins ANY =
             new WebSocketOrigins(true, List.of(), DEFAULT_SETTING, false, DEFAULT_SCHEME_SETTING);
@@ -103,7 +107,10 @@ public final class WebSocketOrigins {
         this.schemeSetting = schemeSetting;
     }
 
-    /** The default: the server's own origin only, and handshakes without {@code Origin}. */
+    /**
+     * The default: the server's own origin only, on the scheme of the connection, and handshakes
+     * without {@code Origin}. {@link #hostAndPortOnly()} compares the host and the port only.
+     */
     public static WebSocketOrigins sameOrigin() {
         return SAME_ORIGIN;
     }
@@ -116,7 +123,8 @@ public final class WebSocketOrigins {
     /**
      * The server's own origin plus the origins of a comma-separated list, for example
      * {@code https://admin.example.com, http://localhost:5173}. Entries are trimmed and empty ones
-     * ignored; a {@code *} among them gives {@link #any()}.
+     * ignored; a {@code *} among them gives {@link #any()}. The server's own origin is compared as
+     * {@link #sameOrigin()} does, scheme included.
      *
      * @param list the origins, or {@code *}; {@code null} or blank gives {@link #sameOrigin()}
      * @throws IllegalArgumentException if an entry is neither {@code *} nor {@code http(s)://host[:port]}:
@@ -141,7 +149,7 @@ public final class WebSocketOrigins {
         }
         return origins.isEmpty()
                 ? SAME_ORIGIN
-                : new WebSocketOrigins(false, List.copyOf(origins), DEFAULT_SETTING, false, DEFAULT_SCHEME_SETTING);
+                : new WebSocketOrigins(false, List.copyOf(origins), DEFAULT_SETTING, true, DEFAULT_SCHEME_SETTING);
     }
 
     /** The origins a WebSocket handshake may come from, besides the server's own. */
@@ -153,7 +161,8 @@ public final class WebSocketOrigins {
     /**
      * The policy of {@code settings}: {@value #ALLOWED_ORIGINS_KEY}, as {@link #parse(String)} reads it, the server's
      * own origin only when unset; and {@value #REQUIRE_SAME_SCHEME_KEY}, {@code true} or {@code false} ignoring case,
-     * {@code true} when unset or blank. A refusal names the key that configured it.
+     * {@code true} when unset or blank, {@code false} giving {@link #hostAndPortOnly()}. A refusal names the key that
+     * configured it.
      *
      * @throws IllegalArgumentException naming the key, when a value is invalid
      */
@@ -174,7 +183,9 @@ public final class WebSocketOrigins {
                         throw new IllegalArgumentException(
                                 settings.name(REQUIRE_SAME_SCHEME_KEY) + " is true or false, got '" + raw + "'");
                 };
-        return sameScheme ? origins.requireSameScheme(settings.name(REQUIRE_SAME_SCHEME_KEY)) : origins;
+        return sameScheme
+                ? origins.requireSameScheme(settings.name(REQUIRE_SAME_SCHEME_KEY))
+                : origins.hostAndPortOnly();
     }
 
     /**
@@ -218,24 +229,33 @@ public final class WebSocketOrigins {
     }
 
     /**
-     * A policy that allows what this one allows, except the server's own origin on another scheme
-     * than the connection's: an {@code http://} origin of the server's host and port is refused on a
-     * secure connection, and an {@code https://} one on a cleartext connection. A page served over
-     * plain HTTP, which a network attacker can alter, then cannot open a WebSocket to the TLS server
-     * of the same host with the user's cookies.
-     * <p>
-     * A router built with this API leaves it off unless asked, because a TLS-terminating proxy that
-     * forwards to a server listening on plain HTTP makes every browser handshake an {@code https://}
-     * origin on a cleartext connection: with it, such a proxy must be named as trusted, so that the
-     * request it forwards as {@code https} is {@linkplain Request#isSecure() secure}. The Vidocq
-     * runtime turns it on by default ({@code vidocq.websocket.require-same-scheme}). The
-     * {@linkplain #parse listed} origins always match their scheme, and {@link #any()} stays
-     * {@link #any()}. A refusal for the scheme names {@code WebSocketOrigins.requireSameScheme()}
-     * in its {@code WARNING}; {@link #requireSameScheme(String)} names a setting instead. This
+     * A policy that allows what this one allows, and compares the scheme of the server's own origin with the
+     * connection's: an {@code http://} origin of the server's host and port is refused on a secure connection, and
+     * an {@code https://} one on a cleartext connection. This is what {@link #sameOrigin()} and {@link #parse}
+     * already do; the method turns the check back on after {@link #hostAndPortOnly()}, and
+     * {@link #requireSameScheme(String)} names a setting in the refusal {@code WARNING}. The
+     * {@linkplain #parse listed} origins always match their scheme, and {@link #any()} stays {@link #any()}. This
      * instance is not changed.
      */
     public WebSocketOrigins requireSameScheme() {
         return new WebSocketOrigins(anyOrigin, listed, setting, true, DEFAULT_SCHEME_SETTING);
+    }
+
+    /**
+     * A policy that allows what this one allows, except that the server's own origin is compared by host and port
+     * only, whatever the scheme of the connection: an {@code https://} origin reaches a server listening on plain
+     * HTTP, and an {@code http://} one of the same host and port reaches a TLS server.
+     * <p>
+     * Use it for a server behind a TLS-terminating proxy that is not declared trusted, where every browser
+     * handshake is an {@code https://} origin on a cleartext connection. It lets a page served over plain HTTP from
+     * the same host and port open a WebSocket of a TLS server with the user's cookies: where the server can declare
+     * the proxy trusted, so that the request it forwards as {@code https} is {@linkplain Request#isSecure() secure},
+     * keep the default. The Vidocq runtime offers it as {@code vidocq.websocket.require-same-scheme=false}. The
+     * {@linkplain #parse listed} origins always match their scheme, and {@link #any()} stays {@link #any()}. This
+     * instance is not changed.
+     */
+    public WebSocketOrigins hostAndPortOnly() {
+        return new WebSocketOrigins(anyOrigin, listed, setting, false, schemeSetting);
     }
 
     /**
@@ -251,7 +271,7 @@ public final class WebSocketOrigins {
         return new WebSocketOrigins(anyOrigin, listed, this.setting, true, settingName(setting));
     }
 
-    /** Whether this policy compares the scheme of the server's own origin: {@link #requireSameScheme()}. */
+    /** Whether this policy compares the scheme of the server's own origin: the default, not {@link #hostAndPortOnly()}. */
     public boolean requiresSameScheme() {
         return sameScheme;
     }
@@ -271,12 +291,10 @@ public final class WebSocketOrigins {
 
     /**
      * What turns the scheme check off, for the refusal {@code WARNING}: {@code <setting>=false} for a named setting,
-     * else a policy without {@code requireSameScheme()}.
+     * else {@code WebSocketOrigins.hostAndPortOnly()}.
      */
     String schemeSwitch() {
-        return DEFAULT_SCHEME_SETTING.equals(schemeSetting)
-                ? "a policy without " + DEFAULT_SCHEME_SETTING
-                : schemeSetting + "=false";
+        return DEFAULT_SCHEME_SETTING.equals(schemeSetting) ? DEFAULT_SCHEME_SETTING : schemeSetting + "=false";
     }
 
     /** Whether this policy allows every origin: {@link #any()}, or a {@link #parse parsed} list holding {@code *}. */

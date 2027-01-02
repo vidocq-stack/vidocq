@@ -60,6 +60,34 @@ class WebSocketRouteOriginTest {
     }
 
     @Test
+    void theServerOriginOnTheOtherSchemeIsRefusedByDefault() throws Exception {
+        Router router = Router.builder()
+                .add(WebSocketRoutes.webSocket("/ws", new WebSocketHandler() {}))
+                .build();
+
+        assertEquals(
+                FORBIDDEN,
+                router.handle(new Handshake("http://a:8443", "a:8443", true))
+                        .status()
+                        .code());
+        assertNotEquals(
+                FORBIDDEN,
+                router.handle(new Handshake("https://a:8443", "a:8443", true))
+                        .status()
+                        .code());
+        assertEquals(FORBIDDEN, status(WebSocketOrigins.parse("http://localhost:5173"), "http://a", "a", true));
+    }
+
+    @Test
+    void hostAndPortOnlyAllowsTheServerOriginOnTheOtherScheme() throws Exception {
+        var origins = WebSocketOrigins.sameOrigin().hostAndPortOnly();
+
+        assertNotEquals(FORBIDDEN, status(origins, "http://a:8443", "a:8443", true));
+        assertNotEquals(FORBIDDEN, status(origins, "https://a:8080", "a:8080", false));
+        assertEquals(FORBIDDEN, status(origins, "https://evil.example", "a:8080", false));
+    }
+
+    @Test
     void anotherSiteIsRefusedWithOrWithoutTheSchemeCheck() throws Exception {
         assertEquals(
                 FORBIDDEN,
