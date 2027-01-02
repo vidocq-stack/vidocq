@@ -34,7 +34,8 @@ import org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException;
  * the OpenTelemetry context, scoped values, the request context (BUG-015). A timer interrupts the caller at the
  * deadline (best effort); the interruption is cleared before {@code TimeoutException} is thrown, so it never outlives
  * the invocation. An asynchronous invocation, whose caller has already returned, is run on a thread of its own,
- * joined until the deadline.</p>
+ * joined until the deadline. When that wait is interrupted, which is what cancelling the caller's future with
+ * interruption does, the thread that runs the method is interrupted in turn.</p>
  *
  * <p>A method that ignores the interrupt and burns CPU must not keep the timeout from being noticed: which thread
  * runs what, and the platform threads this takes, are documented in {@link TimeoutThreads}.</p>
@@ -90,7 +91,15 @@ public final class TimeoutEngine {
             }
         });
 
-        boolean completed = thread.join(timeout);
+        boolean completed;
+        try {
+            completed = thread.join(timeout);
+        } catch (InterruptedException interrupted) {
+            // The caller's future was cancelled with interruption: the thread that runs the method is not the one
+            // interrupted, it is this one's child. Stop it, so that the method ends and its bulkhead permit comes back.
+            thread.interrupt();
+            throw interrupted;
+        }
 
         if (!completed) {
             // The deadline has passed: interrupt the thread (best effort).

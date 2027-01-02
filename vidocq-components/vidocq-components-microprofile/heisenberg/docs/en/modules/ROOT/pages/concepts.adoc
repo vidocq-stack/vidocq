@@ -134,7 +134,7 @@ The two combine naturally: `@CircuitBreaker` protects, `@Fallback` recovers the 
 . The `@Fallback → @Retry → @CircuitBreaker → @Timeout → @Bulkhead → method` chain runs on that virtual thread.
 . When the result is known, `CompletableFuture.complete(value)` is called.
 
-For `Future<T>`, the contract is stricter: `Future.cancel(true)` interrupts the virtual thread (best-effort), `Future.get(timeout)` blocks the calling thread until `timeout`.
+For `Future<T>`, the contract is stricter: `Future.cancel(true)` interrupts the thread that runs the method (best-effort), also when `@Timeout` runs the method on a thread of its own, `Future.get(timeout)` blocks the calling thread until `timeout`.
 
 [NOTE]
 ====
