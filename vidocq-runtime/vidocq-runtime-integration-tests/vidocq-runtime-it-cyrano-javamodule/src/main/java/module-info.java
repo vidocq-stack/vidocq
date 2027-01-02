@@ -37,5 +37,6 @@ module io.vidocq.runtime.it.cyranojavamodule {
             with io.vidocq.runtime.it.cyranojavamodule._VaubanComponents;
     provides io.vidocq.microprofile.cyrano.spi.gen.ClientProxyFactory
             with io.vidocq.runtime.it.cyranojavamodule.GreetingClient$$CyranoClient.Factory,
-                 io.vidocq.runtime.it.cyranojavamodule.TracedClient$$CyranoClient.Factory;
+                 io.vidocq.runtime.it.cyranojavamodule.TracedClient$$CyranoClient.Factory,
+                 io.vidocq.runtime.it.cyranojavamodule.FailingClient$$CyranoClient.Factory;
 }
