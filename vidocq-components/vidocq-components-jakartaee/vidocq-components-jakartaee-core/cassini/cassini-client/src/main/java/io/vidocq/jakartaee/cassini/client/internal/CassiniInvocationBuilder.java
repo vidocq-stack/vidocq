@@ -405,15 +405,16 @@ final class CassiniInvocationBuilder implements Invocation.Builder {
     private CassiniClientResponseContext sendHttp(CassiniClientRequestContext reqCtx) {
         try {
             HttpRequest.Builder requestBuilder = HttpRequest.newBuilder(reqCtx.getUri());
-            long readMs = configuration.getReadTimeoutMs();
-            if (readMs > 0) requestBuilder.timeout(Duration.ofMillis(readMs));
+            ClientTimeouts timeouts = ClientTimeouts.of(configuration);
+            long started = System.nanoTime();
+            if (timeouts.headersWaitMs() > 0) requestBuilder.timeout(Duration.ofMillis(timeouts.headersWaitMs()));
 
             applyHeaders(requestBuilder, reqCtx.getHeaders());
             applyBody(requestBuilder, reqCtx);
 
             HttpResponse<byte[]> httpResponse = client.httpClient().send(
                     requestBuilder.build(),
-                    BoundedBody.handler(maxEntitySize(), readMs));
+                    BoundedBody.handler(maxEntitySize(), timeouts.bodyIdleMs(), timeouts.callMs(), started));
             return CassiniClientResponseContext.from(httpResponse).bound(maxEntitySize());
         } catch (IOException e) {
             throw new ProcessingException("HTTP I/O failed for " + reqCtx.getMethod() + " " + reqCtx.getUri(), e);

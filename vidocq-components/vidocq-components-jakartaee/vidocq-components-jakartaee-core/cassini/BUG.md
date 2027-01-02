@@ -2619,3 +2619,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `jakarta.ws.rs.Application`, the servlet name `jakarta.ws.rs.core.Application`), so Foy names no REST implementation;
   `CassiniServletInitializer` sets that init parameter on the servlet it registers. The constraint itself is
   unchanged: this is a report, not a change of what is enforced.
+
+## BUG-20270102-22 — The client had no default timeout: a server that said nothing held the call for ever
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cassini-client-default-timeouts)
+- **Severity**: medium (a blocked thread and its request, for every call to a server that stops answering)
+- **Module**: `cassini-client`
+- **Symptom**: a `ClientBuilder` without `connectTimeout` and `readTimeout` set no bound on the connection, on the
+  response headers or on the silence of the body: a server that accepted the connection and sent nothing held the call,
+  and the request of the caller, for ever.
+- **Minimal repro**: `ClientTimeoutsTest` (`cassini-client`, `client` and `client.internal`): a server that sends no
+  headers, a body that falls silent, an event stream that stays silent between its events, a body that keeps coming
+  past a call deadline, the defaults and the value `0`.
+- **Cause**: the three waits were optional and unset by default.
+- **Fix**: defaults of 30 s to connect, 30 s for the response headers and 60 s of silence within a response body,
+  except on a `text/event-stream` response; `readTimeout` keeps its meaning (headers and silence of the body) and
+  replaces both defaults; the properties `io.vidocq.cassini.client.headersTimeout`, `...bodyIdleTimeout` and
+  `...callTimeout` (milliseconds, client or system property, `0` for no bound) set each alone, and the call timeout, the
+  whole call, headers and body together, has no default. Behaviour change: a call that waits longer than a default now
+  fails with a `ProcessingException` caused by an `HttpTimeoutException`; `0` keeps the old wait.

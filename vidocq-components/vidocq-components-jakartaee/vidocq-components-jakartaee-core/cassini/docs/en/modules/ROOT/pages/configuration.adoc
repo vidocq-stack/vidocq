@@ -437,12 +437,24 @@ Client client = ClientBuilder.newBuilder()
 | Method | Default | Description
 
 | `connectTimeout`
-| none
-| The longest wait for the connection. <<client-timeouts-explained,Why set both>>
+| 30 seconds [.tag-new]#NEW#
+| The longest wait for the connection; `0` waits for ever. <<client-timeouts-explained,What the client waits for>>
 
 | `readTimeout`
-| none
-| The longest wait for the answer of one request. <<client-timeouts-explained,Why set both>>
+| 30 seconds for the headers, 60 seconds of silence in the body [.tag-new]#NEW#
+| The longest wait for the response headers, and the longest silence between two pieces of the body; `0` waits for ever. It replaces both defaults. <<client-timeouts-explained,What the client waits for>>
+
+| property `io.vidocq.cassini.client.headersTimeout`
+| `readTimeout`, else 30 seconds [.tag-new]#NEW#
+| The longest wait for the response headers, in milliseconds; `0` waits for ever.
+
+| property `io.vidocq.cassini.client.bodyIdleTimeout`
+| `readTimeout`, else 60 seconds [.tag-new]#NEW#
+| The longest silence between two pieces of the response body, in milliseconds; `0` waits for ever. Not applied to an event stream (`text/event-stream`).
+
+| property `io.vidocq.cassini.client.callTimeout`
+| none [.tag-new]#NEW#
+| The longest a whole call takes, headers and body together, in milliseconds.
 
 | `trustStore`
 | the JDK's
@@ -474,13 +486,15 @@ Client client = ClientBuilder.newBuilder()
 |===
 
 [#client-timeouts-explained%collapsible]
-.connectTimeout and readTimeout: what happens without them?
+.connectTimeout, readTimeout and the others: what does the client wait for?
 ====
-*Why they exist.* Without a limit, a call to a service that accepts the connection and never answers does not return, and neither does the request that made it.
+*Why they exist.* Without a limit, a call to a service that accepts the connection and never answers does not return, and neither does the request that made it. The client waits at most 30 seconds for the connection, 30 seconds for the response headers, and 60 seconds of silence between two pieces of the body [.tag-new]#NEW#. The properties are set with `ClientBuilder.property` (one client) or as system properties of the same name (every client): a number of milliseconds, `0` for no bound.
 
-*What you observe.* Past `readTimeout`, the call throws a `ProcessingException` whose cause is `java.net.http.HttpTimeoutException: request timed out`.
+*What you observe.* Past a bound, the call throws a `ProcessingException` whose cause is a `java.net.http.HttpTimeoutException`: `request timed out` for the headers, `Nothing of the response body received for ... ms` for a silent body, `The call did not end within ... ms` for the call timeout, `HttpConnectTimeoutException` for the connection. A body that keeps coming is read however long it takes, unless `io.vidocq.cassini.client.callTimeout` is set: it bounds the whole call, and has no default. A response of `text/event-stream` is not cut at the silence of its body: an event stream stays silent between its events.
 
-*When to change them.* Set both on every client that calls the network, a little above the slowest answer you accept.
+*When to change them.* Set them on every client that calls the network, a little above the slowest answer you accept. Raise `readTimeout`, or the two properties, for a service that thinks for a minute before its first byte; set `io.vidocq.cassini.client.callTimeout` for a client that must never hold a thread longer than a given time.
+
+Behaviour change:: Up to 0.5.0, a client without these settings waited for ever. A call that took more than 30 seconds to start answering, or that stayed silent for more than a minute in the middle of a body, now fails; set `readTimeout(0, ...)` or the properties to `0` to keep the old wait.
 
 *What they do not cover.* They do not retry. For retries, a circuit breaker or a fallback, see xref:{page-component-version}@heisenberg::index.adoc[Heisenberg].
 ====

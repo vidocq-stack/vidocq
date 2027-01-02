@@ -59,8 +59,9 @@ final class CassiniClient implements Client {
         var builder = HttpClient.newBuilder()
                 .executor(httpExecutor)
                 .version(HttpClient.Version.HTTP_2);
-        if (configuration.getConnectTimeoutMs() > 0) {
-            builder.connectTimeout(Duration.ofMillis(configuration.getConnectTimeoutMs()));
+        long connectMs = ClientTimeouts.of(configuration).connectMs();
+        if (connectMs > 0) {
+            builder.connectTimeout(Duration.ofMillis(connectMs));
         }
         SSLContext httpSslContext = verifiedContext(sslContext, hostnameVerifier);
         if (httpSslContext != null) builder.sslContext(httpSslContext);
