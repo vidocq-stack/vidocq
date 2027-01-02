@@ -51,6 +51,14 @@ class ServerBuilderDefaultsTest {
     }
 
     @Test
+    void anOlderBuilderRefusesTheConnectionShares() {
+        var e = assertThrows(
+                UnsupportedOperationException.class, () -> older.connectionShares(ConnectionShares.DEFAULT));
+
+        assertEquals("connectionShares is not supported by " + OlderBuilder.class.getName(), e.getMessage());
+    }
+
+    @Test
     void anOlderBuilderRefusesTheHttp2Windows() {
         var connection = assertThrows(UnsupportedOperationException.class, () -> older.http2ConnectionWindow(1 << 20));
         var stream = assertThrows(UnsupportedOperationException.class, () -> older.http2StreamWindow(1 << 19));
@@ -102,6 +110,11 @@ class ServerBuilderDefaultsTest {
 
         @Override
         public Server.Builder maxConnectionsPerAddress(int max) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder connectionShares(ConnectionShares shares) {
             return this;
         }
 

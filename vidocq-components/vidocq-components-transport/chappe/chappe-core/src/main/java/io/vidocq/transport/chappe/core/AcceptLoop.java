@@ -72,6 +72,10 @@ import io.vidocq.transport.chappe.api.ServerConfig;
  * connection whose address cannot be read, or is exempt (a trusted reverse proxy), is counted against {@code
  * maxConnections} alone.
  *
+ * <p>An IPv6 client is also counted under its /56 and its /48 prefixes, each with a ceiling of its own, and the
+ * ceilings shrink as the server nears {@code maxConnections} ({@link ConnectionSlots}); the {@code WARNING} names the
+ * ceiling that refused the connection (BUG-20270102-04).
+ *
  * <h2>A connection that cannot be dispatched</h2>
  * An unchecked exception of the {@link Dispatcher} closes the connection, is logged at {@code WARNING}, and the loop
  * accepts the next one: the server must not keep running with no thread accepting. An {@link Error} (an {@link
@@ -233,7 +237,7 @@ final class AcceptLoop implements Runnable {
         InetSocketAddress remote = remoteAddress(accepted);
         Object peer = slots.peerOf(remote);
         if (!slots.tryTake(peer)) {
-            refusePastPeerLimit(accepted, remote);
+            refusePastPeerLimit(accepted, remote, peer);
             return true;
         }
         TakenSlot slot = new TakenSlot(slots, peer);
@@ -265,17 +269,20 @@ final class AcceptLoop implements Runnable {
      * Closes a connection whose client address holds {@code maxConnectionsPerAddress} connections already, with a
      * {@code WARNING} once a minute at most and nothing for each connection (BUG-20261216-21).
      */
-    private void refusePastPeerLimit(SocketChannel accepted, InetSocketAddress remote) {
+    private void refusePastPeerLimit(SocketChannel accepted, InetSocketAddress remote, Object peer) {
         close(accepted);
         long now = nanoClock.getAsLong();
         if (!peerLimitWarned || now - lastPeerLimitWarningNanos >= LIMIT_WARNING_INTERVAL_NANOS) {
             peerLimitWarned = true;
             lastPeerLimitWarningNanos = now;
+            String reached = slots.limitReached(peer);
+            if (reached == null) { // a connection of the client ended since: name the limit of its address
+                reached = "maxConnectionsPerAddress reached (" + slots.maxPerPeer() + ") by "
+                        + ConnectionSlots.describe(remote);
+            }
             log.log(
                     System.Logger.Level.WARNING,
-                    "maxConnectionsPerAddress reached (" + slots.maxPerPeer() + ") by "
-                            + ConnectionSlots.describe(remote)
-                            + ": its new connections are closed at once; logged at most once a minute");
+                    reached + ": its new connections are closed at once; logged at most once a minute");
         }
     }
 

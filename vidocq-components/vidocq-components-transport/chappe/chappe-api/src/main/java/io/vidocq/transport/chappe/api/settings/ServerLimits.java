@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
 
+import io.vidocq.transport.chappe.api.ConnectionShares;
 import io.vidocq.transport.chappe.api.Server;
 import io.vidocq.transport.chappe.api.ServerConfig;
 
@@ -36,6 +37,14 @@ import io.vidocq.transport.chappe.api.ServerConfig;
  *       once (Chappe's default, 1,000), so that one host cannot take every connection of the listener; {@code -1} for
  *       no limit. On a listener that trusts proxies ({@code http.proxy.trusted}), the trusted proxies are exempt
  *       from it, the address of a proxy carrying every client it forwards, and every other client keeps it;</li>
+ *   <li>{@value #MAX_CONNECTIONS_PER_IPV6_PREFIX_56_KEY} and {@value #MAX_CONNECTIONS_PER_IPV6_PREFIX_48_KEY} — the
+ *       most connections the clients of one IPv6 /56 or /48 prefix hold together (Chappe's defaults, 2,000 and
+ *       4,000), as a host that owns such a prefix owns as many /64 prefixes, each with its own share; {@code -1} for
+ *       no ceiling;</li>
+ *   <li>{@value #CONNECTION_SHARE_SHRINK_FROM_PERCENT_KEY} and {@value #CONNECTION_SHARE_FLOOR_PERCENT_KEY} — from
+ *       what share of {@code http.max-connections} held (Chappe's default, 75 %) the three ceilings above fall in a
+ *       straight line, and down to what percentage of each at the limit (Chappe's default, 10 %); 100 for the first
+ *       never shrinks them;</li>
  *   <li>{@value #STREAM_IDLE_TIMEOUT_KEY} — how long a gRPC call over HTTP/2 may wait for its client's next message
  *       while no data moves on its stream either way, ISO-8601 ({@code PT5M}, Chappe's default); {@code PT0S} for no
  *       bound;</li>
@@ -52,8 +61,13 @@ record ServerLimits(
         Duration streamIdleTimeout,
         int maxConnectionsPerAddress,
         int http2ConnectionWindow,
-        int http2StreamWindow) {
+        int http2StreamWindow,
+        ConnectionShares connectionShares) {
 
+    static final String MAX_CONNECTIONS_PER_IPV6_PREFIX_56_KEY = "http.max-connections-per-ipv6-prefix-56";
+    static final String MAX_CONNECTIONS_PER_IPV6_PREFIX_48_KEY = "http.max-connections-per-ipv6-prefix-48";
+    static final String CONNECTION_SHARE_SHRINK_FROM_PERCENT_KEY = "http.connection-share-shrink-from-percent";
+    static final String CONNECTION_SHARE_FLOOR_PERCENT_KEY = "http.connection-share-floor-percent";
     static final String MAX_CONNECTIONS_KEY = "http.max-connections";
     static final String MAX_CONNECTIONS_PER_ADDRESS_KEY = "http.max-connections-per-address";
     static final String STREAM_IDLE_TIMEOUT_KEY = "http.stream-idle-timeout";
@@ -66,7 +80,8 @@ record ServerLimits(
             ServerConfig.DEFAULT.streamIdleTimeout(),
             ServerConfig.DEFAULT.maxConnectionsPerAddress(),
             ServerConfig.DEFAULT.http2ConnectionWindow(),
-            ServerConfig.DEFAULT.http2StreamWindow());
+            ServerConfig.DEFAULT.http2StreamWindow(),
+            ServerConfig.DEFAULT.connectionShares());
 
     /**
      * Reads {@value #MAX_CONNECTIONS_KEY}, {@value #MAX_CONNECTIONS_PER_ADDRESS_KEY}, {@value
@@ -97,7 +112,35 @@ record ServerLimits(
                     + ") must not exceed " + settings.name(HTTP2_CONNECTION_WINDOW_KEY) + " (" + connectionWindow
                     + "): set both");
         }
-        return new ServerLimits(max, idle, perAddress, connectionWindow, streamWindow);
+        return new ServerLimits(max, idle, perAddress, connectionWindow, streamWindow, shares(settings));
+    }
+
+    /** The shares of the connections the settings give: each unset key keeps Chappe's default. */
+    private static ConnectionShares shares(ChappeSettings settings) {
+        ConnectionShares defaults = DEFAULTS.connectionShares();
+        int prefix56 = value(settings, MAX_CONNECTIONS_PER_IPV6_PREFIX_56_KEY)
+                .map(raw -> connectionLimit(settings.name(MAX_CONNECTIONS_PER_IPV6_PREFIX_56_KEY), raw))
+                .orElse(defaults.maxPerIpv6Prefix56());
+        int prefix48 = value(settings, MAX_CONNECTIONS_PER_IPV6_PREFIX_48_KEY)
+                .map(raw -> connectionLimit(settings.name(MAX_CONNECTIONS_PER_IPV6_PREFIX_48_KEY), raw))
+                .orElse(defaults.maxPerIpv6Prefix48());
+        int shrinkFrom = value(settings, CONNECTION_SHARE_SHRINK_FROM_PERCENT_KEY)
+                .map(raw -> percent(settings.name(CONNECTION_SHARE_SHRINK_FROM_PERCENT_KEY), raw))
+                .orElse(defaults.shrinkFromPercent());
+        int floor = value(settings, CONNECTION_SHARE_FLOOR_PERCENT_KEY)
+                .map(raw -> percent(settings.name(CONNECTION_SHARE_FLOOR_PERCENT_KEY), raw))
+                .orElse(defaults.floorPercent());
+        return new ConnectionShares(prefix56, prefix48, shrinkFrom, floor);
+    }
+
+    private static int percent(String key, String raw) {
+        try {
+            int percent = Integer.parseInt(raw);
+            if (percent >= 1 && percent <= 100) return percent;
+        } catch (NumberFormatException _) {
+            // reported below
+        }
+        throw new IllegalArgumentException(key + " is a percentage from 1 to 100, got '" + raw + "'");
     }
 
     /** Sets these limits on {@code builder}. */
@@ -106,7 +149,8 @@ record ServerLimits(
                 .maxConnectionsPerAddress(maxConnectionsPerAddress)
                 .streamIdleTimeout(streamIdleTimeout)
                 .http2ConnectionWindow(http2ConnectionWindow)
-                .http2StreamWindow(http2StreamWindow);
+                .http2StreamWindow(http2StreamWindow)
+                .connectionShares(connectionShares);
     }
 
     private static Optional<String> value(ChappeSettings settings, String key) {

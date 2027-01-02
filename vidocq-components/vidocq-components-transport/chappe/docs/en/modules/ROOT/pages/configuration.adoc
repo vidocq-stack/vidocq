@@ -588,6 +588,22 @@ Five limits have a key [.tag-new]#NEW#, which applies to every listener, each on
 | `1000`
 | The most connections one client address (an IPv4 address, an IPv6 /64) holds on a listener at once; past it its new connections are closed at once, so one host cannot take every connection of `vidocq.http.max-connections`. `-1` for no limit; `0` and below `-1` fail the start. The proxies a listener trusts (`vidocq.http.proxy.trusted`) are exempt: a proxy's address carries every client it forwards. xref:reference.adoc#connection-limit[Details]
 
+| `vidocq.http.max-connections-per-ipv6-prefix-56` [.tag-new]#NEW#
+| `2000`
+| The most connections the clients of one IPv6 /56 prefix hold together on a listener, as a host that owns such a prefix owns 256 /64 prefixes, each with its own `vidocq.http.max-connections-per-address`. Counted only when `vidocq.http.max-connections-per-address` is a limit. `-1` for no ceiling. xref:reference.adoc#connection-limit[Details]
+
+| `vidocq.http.max-connections-per-ipv6-prefix-48` [.tag-new]#NEW#
+| `4000`
+| The same for an IPv6 /48 prefix, which owns 65,536 /64 prefixes. `-1` for no ceiling. xref:reference.adoc#connection-limit[Details]
+
+| `vidocq.http.connection-share-shrink-from-percent` [.tag-new]#NEW#
+| `75`
+| From what percentage of `vidocq.http.max-connections` held the three ceilings above (the address, the /56, the /48) fall in a straight line, so that the last connections are not left to whoever came first. `100` never shrinks them. From `1` to `100`. xref:reference.adoc#connection-limit[Details]
+
+| `vidocq.http.connection-share-floor-percent` [.tag-new]#NEW#
+| `10`
+| What percentage of each ceiling is left at `vidocq.http.max-connections`: `10` gives 100 connections per address of the default 1,000, never below one. From `1` to `100`. xref:reference.adoc#connection-limit[Details]
+
 | `vidocq.http.http2-connection-window`
 | `1048576`
 | The HTTP/2 receive window of each connection, in bytes: the request body a client may send on all its streams together before the application reads it. An upload on one connection is limited to about this window per round trip, and the worst case of *unread* body bytes is this window times `vidocq.http.max-connections`; what a handler keeps after it read them is not bounded by it (`maxRequestSize` per request). From `65535` to `2147483647`, and at least `vidocq.http.http2-stream-window`. `262140` is the default of the releases before it was configurable. xref:reference.adoc#http2-receive-windows[Details]
@@ -743,7 +759,7 @@ http.insecure-requests = redirect
 | the reverse proxies `default` and `https` trust
 | `vidocq.http.proxy.*`
 
-| `http.max-connections`, `http.max-connections-per-address`, `http.stream-idle-timeout`
+| `http.max-connections`, `http.max-connections-per-address`, `http.max-connections-per-ipv6-prefix-56`, `http.max-connections-per-ipv6-prefix-48`, `http.connection-share-shrink-from-percent`, `http.connection-share-floor-percent`, `http.stream-idle-timeout`
 | the limits of every listener
 | `vidocq.http.*`
 

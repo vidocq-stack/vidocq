@@ -64,6 +64,25 @@ cause hypothesis, and status.
   a frame past it resets its stream with `ENHANCE_YOUR_CALM`. The 1 MiB connection window stays. **Behaviour change**:
   a response body that reads the request body after the handler returned fails its read; an upload past the budget is
   reset.
+## BUG-20270102-04 — one client with ten IPv6 /64 prefixes, or ten IPv4 addresses, could take every connection of the server
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-connection-prefix-limits): the counting and the shrinking; closing the longest-idle keep-alive connections at the limit is a separate branch
+- **Module**: `chappe-core` (`ConnectionSlots`, `AcceptLoop`), `chappe-api` (`ConnectionShares`, `ServerConfig`, `ServerLimits`)
+- **Symptom**: a client was counted under its IPv4 address or its IPv6 /64 prefix, each with `maxConnectionsPerAddress`
+  (1,000) of the 10,000 connections. A host with a routed prefix wider than /64 (256 /64 prefixes in a /56, 65,536 in
+  a /48), or with ten addresses, held 1,000 on each and took every slot: the accept loop then waited for one to end and
+  accepted no one.
+- **Minimal repro**: `ConnectionSlotsSharesTest.theSlash64PrefixesOfOneSlash56ShareItsCeiling` and
+  `theSlash56PrefixesOfOneSlash48ShareItsCeiling`: four /64 of one /56 all got a slot before the fix.
+- **Cause**: the per-client count stopped at the /64, and its ceiling was the same whether the server was empty or had
+  one slot left.
+- **Fix**: an IPv6 client is also counted under its /56 and /48 with ceilings of their own (`ConnectionShares`: 2,000 and
+  4,000), and the three ceilings fall in a straight line from 75 % of `maxConnections` held to 10 % of each at the
+  limit, never below one. Settings: `vidocq.http.max-connections-per-ipv6-prefix-56`, `-48`,
+  `vidocq.http.connection-share-shrink-from-percent`, `vidocq.http.connection-share-floor-percent`. The `WARNING` names
+  the ceiling that refused the connection. **Behaviour change**: a client of an IPv6 /56 that holds more than 2,000
+  connections, or of a /48 more than 4,000, is refused past them, and every client is refused sooner as the server fills.
 ## BUG-20270101-61 — the router resolved a `..` after a segment of path parameters alone as a Servlet container does not
 
 - **Date**: 2027-01-01

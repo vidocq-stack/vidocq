@@ -195,6 +195,19 @@ public interface Server extends AutoCloseable {
         }
 
         /**
+         * How the connections are shared between the clients that hold many: the ceilings of the IPv6 /56 and /48
+         * prefixes, and how each ceiling shrinks as the server nears {@code maxConnections} (default: {@link
+         * ConnectionShares#DEFAULT}). See {@link ConnectionShares}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         */
+        default Builder connectionShares(ConnectionShares shares) {
+            throw new UnsupportedOperationException(
+                    "connectionShares is not supported by " + getClass().getName());
+        }
+
+        /**
          * The client addresses {@code maxConnectionsPerAddress} does not apply to: the reverse proxies in front of the
          * server, whose address carries every client they forward (default: none). Their connections still count
          * against {@code maxConnections}; every other client keeps its limit. Tested on the address of each connection

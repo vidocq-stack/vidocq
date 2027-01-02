@@ -26,6 +26,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Duration;
 import java.util.Map;
 
+import io.vidocq.transport.chappe.api.ConnectionShares;
+
 import org.junit.jupiter.api.Test;
 
 /** {@link ServerLimits}: the limits every listener applies, read from {@code http.max-connections} and its kin. */
@@ -51,7 +53,7 @@ class ServerLimitsTest {
                 .getMessage()
                 .startsWith("vidocq.http.stream-idle-timeout is an ISO-8601 duration"));
         assertEquals(
-                new ServerLimits(20, Duration.ZERO, -1, 1_048_576, 524_288),
+                new ServerLimits(20, Duration.ZERO, -1, 1_048_576, 524_288, ConnectionShares.DEFAULT),
                 ServerLimits.from(TestConfig.of(Map.of(
                         "vidocq.http.max-connections",
                         " 20 ",
@@ -64,7 +66,7 @@ class ServerLimitsTest {
     @Test
     void theWindowsAreReadAndKeepTheDefaultsWhenUnset() {
         assertEquals(
-                new ServerLimits(10_000, Duration.ofMinutes(5), 1_000, 4_194_304, 1_048_576),
+                new ServerLimits(10_000, Duration.ofMinutes(5), 1_000, 4_194_304, 1_048_576, ConnectionShares.DEFAULT),
                 ServerLimits.from(TestConfig.of(Map.of(
                         "vidocq.http.http2-connection-window", "4194304",
                         "vidocq.http.http2-stream-window", "1048576"))));
@@ -108,5 +110,45 @@ class ServerLimitsTest {
                         + " (100000): set both",
                 assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(wider))
                         .getMessage());
+    }
+
+    @Test
+    void theSharesOfTheConnectionsAreReadAndKeepTheDefaultsWhenUnset() {
+        assertEquals(
+                ConnectionShares.DEFAULT,
+                ServerLimits.from(TestConfig.of(Map.of())).connectionShares());
+        assertEquals(
+                new ConnectionShares(500, -1, 90, 20),
+                ServerLimits.from(TestConfig.of(Map.of(
+                                "vidocq.http.max-connections-per-ipv6-prefix-56", "500",
+                                "vidocq.http.max-connections-per-ipv6-prefix-48", "-1",
+                                "vidocq.http.connection-share-shrink-from-percent", "90",
+                                "vidocq.http.connection-share-floor-percent", "20")))
+                        .connectionShares());
+    }
+
+    @Test
+    void theSharesRefuseWhatDoesNotParseOrIsOutOfRange() {
+        var prefix56 = TestConfig.of(Map.of("vidocq.http.max-connections-per-ipv6-prefix-56", "0"));
+        var prefix48 = TestConfig.of(Map.of("vidocq.http.max-connections-per-ipv6-prefix-48", "lots"));
+        var shrink = TestConfig.of(Map.of("vidocq.http.connection-share-shrink-from-percent", "0"));
+        var floor = TestConfig.of(Map.of("vidocq.http.connection-share-floor-percent", "101"));
+        var notANumber = TestConfig.of(Map.of("vidocq.http.connection-share-floor-percent", "a tenth"));
+
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(prefix56))
+                .getMessage()
+                .startsWith("vidocq.http.max-connections-per-ipv6-prefix-56 is a positive number"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(prefix48))
+                .getMessage()
+                .startsWith("vidocq.http.max-connections-per-ipv6-prefix-48 is a positive number"));
+        assertEquals(
+                "vidocq.http.connection-share-shrink-from-percent is a percentage from 1 to 100, got '0'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(shrink))
+                        .getMessage());
+        assertEquals(
+                "vidocq.http.connection-share-floor-percent is a percentage from 1 to 100, got '101'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(floor))
+                        .getMessage());
+        assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber));
     }
 }

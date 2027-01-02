@@ -28,6 +28,7 @@ import java.util.function.Predicate;
 import javax.net.ssl.SSLContext;
 
 import io.vidocq.transport.chappe.api.ClientAuth;
+import io.vidocq.transport.chappe.api.ConnectionShares;
 import io.vidocq.transport.chappe.api.Handler;
 import io.vidocq.transport.chappe.api.Server;
 import io.vidocq.transport.chappe.api.ServerConfig;
@@ -54,6 +55,7 @@ final class ChappeServerBuilder implements Server.Builder {
     private boolean exposeBuildInfo = ServerConfig.DEFAULT.exposeBuildInfo();
     private int maxConnections = ServerConfig.DEFAULT.maxConnections();
     private int maxConnectionsPerAddress = ServerConfig.DEFAULT.maxConnectionsPerAddress();
+    private ConnectionShares connectionShares = ServerConfig.DEFAULT.connectionShares();
     private Predicate<InetAddress> exemptFromAddressLimit = ConnectionSlots.NO_EXEMPTION;
     private int http2ConnectionWindow = ServerConfig.DEFAULT.http2ConnectionWindow();
     private int http2StreamWindow = ServerConfig.DEFAULT.http2StreamWindow();
@@ -160,6 +162,12 @@ final class ChappeServerBuilder implements Server.Builder {
     }
 
     @Override
+    public Server.Builder connectionShares(ConnectionShares shares) {
+        this.connectionShares = Objects.requireNonNull(shares, "shares");
+        return this;
+    }
+
+    @Override
     public Server.Builder http2ConnectionWindow(int bytes) {
         this.http2ConnectionWindow = http2Window("http2ConnectionWindow", bytes);
         return this;
@@ -231,7 +239,8 @@ final class ChappeServerBuilder implements Server.Builder {
                 streamIdleTimeout,
                 maxConnectionsPerAddress,
                 http2ConnectionWindow,
-                http2StreamWindow);
+                http2StreamWindow,
+                connectionShares);
         return new ChappeServer(config, handler, exemptFromAddressLimit, http2Cleartext);
     }
 }

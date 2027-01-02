@@ -143,8 +143,11 @@ final class ChappeServer implements Server {
         this.config = config;
         this.handler = handler;
         this.http2Cleartext = http2Cleartext;
-        this.connectionSlots =
-                new ConnectionSlots(config.maxConnections(), config.maxConnectionsPerAddress(), exemptFromAddressLimit);
+        this.connectionSlots = new ConnectionSlots(
+                config.maxConnections(),
+                config.maxConnectionsPerAddress(),
+                exemptFromAddressLimit,
+                config.connectionShares());
     }
 
     @Override

@@ -451,6 +451,26 @@ class AcceptLoopTest {
     }
 
     @Test
+    void theWarningOfAnIpv6PrefixCeilingNamesThePrefix() {
+        var host = new InetSocketAddress("2001:db8:1:200::1", 40_000);
+        var sameSlash56 = new InetSocketAddress("2001:db8:1:201::1", 40_000);
+        var listener = new ScriptedListener(new ScriptedSocket(null, host), new ScriptedSocket(null, sameSlash56));
+        var slots = new ConnectionSlots(
+                10,
+                5,
+                ConnectionSlots.NO_EXEMPTION,
+                new io.vidocq.transport.chappe.api.ConnectionShares(1, -1, 100, 10));
+
+        loop(listener).limitedBy(slots).run();
+
+        assertEquals(1, slots.taken());
+        assertEquals(
+                List.of("maxConnectionsPerIpv6Prefix56 reached (1) by 2001:db8:1:200::/56: its new connections are"
+                        + " closed at once; logged at most once a minute"),
+                log.messages(System.Logger.Level.WARNING));
+    }
+
+    @Test
     void theWarningPerAddressComesBackAMinuteLater() {
         var host = new InetSocketAddress("192.0.2.1", 40_000);
         var script = new ArrayList<Object>();

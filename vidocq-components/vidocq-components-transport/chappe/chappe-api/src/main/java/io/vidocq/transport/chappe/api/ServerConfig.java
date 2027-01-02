@@ -150,6 +150,9 @@ import javax.net.ssl.SSLContext;
  *     address: exempt the reverse proxies in front with {@code Server.Builder.exemptFromAddressLimit}, or raise the
  *     limit. {@value #UNLIMITED_CONNECTIONS} for no
  *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused
+ * @param connectionShares how the connections are shared between the clients that hold many: the ceilings of the IPv6
+ *     /56 and /48 prefixes, and how each ceiling shrinks as the server nears {@code maxConnections} (default: {@link
+ *     ConnectionShares#DEFAULT}). See {@link ConnectionShares}
  * @param http2ConnectionWindow over HTTP/2, the receive window of a connection in bytes: how much request body the
  *     server lets a client send on all its streams together before the application reads it (default: {@value
  *     #DEFAULT_HTTP2_CONNECTION_WINDOW}, 1 MiB). The server opens it with a {@code WINDOW_UPDATE} on stream 0 right
@@ -188,7 +191,8 @@ public record ServerConfig(
         Duration streamIdleTimeout,
         int maxConnectionsPerAddress,
         int http2ConnectionWindow,
-        int http2StreamWindow) {
+        int http2StreamWindow,
+        ConnectionShares connectionShares) {
 
     /** The default {@code maxConnections}. */
     public static final int DEFAULT_MAX_CONNECTIONS = 10_000;
@@ -226,6 +230,7 @@ public record ServerConfig(
      */
     public ServerConfig {
         Objects.requireNonNull(clientAuth, "clientAuth");
+        Objects.requireNonNull(connectionShares, "connectionShares");
         if (sslContext == null && clientAuth != ClientAuth.NONE) {
             throw new IllegalArgumentException("clientAuth " + clientAuth + " requires TLS: configure an SSLContext");
         }
@@ -255,6 +260,54 @@ public record ServerConfig(
             throw new IllegalArgumentException(
                     name + " must be positive, or " + UNLIMITED_CONNECTIONS + " for no limit, got " + limit);
         }
+    }
+
+    /**
+     * The configuration without {@code connectionShares}, which gets {@link ConnectionShares#DEFAULT}: the canonical
+     * constructor of the releases before that component.
+     */
+    @SuppressWarnings("java:S107") // the canonical constructor of the previous release, kept for its callers
+    public ServerConfig(
+            String host,
+            int port,
+            int backlog,
+            Duration readTimeout,
+            Duration writeTimeout,
+            Duration idleTimeout,
+            long maxRequestSize,
+            int maxHeaderSize,
+            long maxDrainSize,
+            SSLContext sslContext,
+            ClientAuth clientAuth,
+            List<String> alpnProtocols,
+            Duration shutdownGracePeriod,
+            boolean exposeBuildInfo,
+            int maxConnections,
+            Duration streamIdleTimeout,
+            int maxConnectionsPerAddress,
+            int http2ConnectionWindow,
+            int http2StreamWindow) {
+        this(
+                host,
+                port,
+                backlog,
+                readTimeout,
+                writeTimeout,
+                idleTimeout,
+                maxRequestSize,
+                maxHeaderSize,
+                maxDrainSize,
+                sslContext,
+                clientAuth,
+                alpnProtocols,
+                shutdownGracePeriod,
+                exposeBuildInfo,
+                maxConnections,
+                streamIdleTimeout,
+                maxConnectionsPerAddress,
+                http2ConnectionWindow,
+                http2StreamWindow,
+                ConnectionShares.DEFAULT);
     }
 
     /**
