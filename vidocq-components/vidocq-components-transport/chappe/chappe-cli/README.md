@@ -68,6 +68,7 @@ headers:
 
 logging:
   access-log: false
+  # trusted-proxies: [10.0.0.0/8]   # CIDRs of the proxies whose X-Forwarded-For etc. the access log believes; none by default
 ```
 
 The levels of the server's own loggers (`io.vidocq.transport.chappe.*`) come from the JDK logging configuration, not from
@@ -87,6 +88,7 @@ this file: `JAVA_OPTS="--enable-preview -Djava.util.logging.config.file=/etc/cha
 | `--cache-control STR` | overrides `static.cache-control` |
 | `--gzip` / `--no-gzip` | enables/disables compression |
 | `--access-log` / `--no-access-log` | enables/disables Apache CLF access log on stdout |
+| `--trusted-proxies CIDRS` | comma-separated CIDRs of the proxies whose forwarding headers the access log believes (overrides `logging.trusted-proxies`; none by default) |
 | `--header KEY=VALUE` | adds a header (repeatable, merged into `headers.always`) |
 | `--expose-build-info` / `--no-expose-build-info` | overrides `server.expose-build-info` (default off) |
 | `-h, --help` | displays help |
@@ -123,8 +125,8 @@ The content (Maven version, short Git commit hash, ISO-8601 UTC build timestamp)
 1.2.3.4 - yann.blazart@gmail.com [09/May/2026:18:50:54 +0000] "GET /a.png HTTP/1.1" 200 877719 12ms
 ```
 
-- Client IP: `X-Forwarded-For` (rightmost entry that is not a loopback, private or link-local proxy) → `X-Real-IP` → `Request.remoteAddress()`, the headers read only from such a peer
-- User: `X-Forwarded-User` → `Gap-Auth` (oauth2-proxy) → `-`
+- Client IP: `X-Forwarded-For` (rightmost entry that is not a trusted proxy) → `X-Real-IP` → `Request.remoteAddress()`, the headers read only from a peer in `--trusted-proxies` / `logging.trusted-proxies`; no proxy is trusted by default, so the address is the socket's (up to 0.5.0 a loopback, private or link-local peer was trusted)
+- User: `X-Forwarded-User` → `Gap-Auth` (oauth2-proxy) → `-`, from a trusted proxy only
 - Size: `Response.body().contentLength()` (`-` if streamed/chunked)
 - Duration: nanoseconds measured in the outermost wrapper (captures final status even on exception)
 

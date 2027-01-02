@@ -21,6 +21,7 @@ package io.vidocq.transport.chappe.cli;
 
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -40,17 +41,26 @@ public record CliArgs(
         String cacheControl,
         Boolean gzip,
         Boolean accessLog,
+        List<String> trustedProxies,
         Boolean exposeBuildInfo,
         Map<String, String> extraHeaders,
         boolean help) {
 
     /** Sentinel indicating that help should be displayed. */
     public static final CliArgs HELP_REQUEST =
-            new CliArgs(null, null, null, null, null, null, null, null, null, null, Map.of(), true);
+            new CliArgs(null, null, null, null, null, null, null, null, null, null, null, Map.of(), true);
 
     /** Flags of {@code chappe serve} that take their value from the next argument. */
     private static final Set<String> VALUE_FLAGS = Set.of(
-            "--config", "--root", "--port", "--bind", "--fallback", "--spa-fallback", "--cache-control", "--header");
+            "--config",
+            "--root",
+            "--port",
+            "--bind",
+            "--fallback",
+            "--spa-fallback",
+            "--cache-control",
+            "--header",
+            "--trusted-proxies");
 
     private static final String UNKNOWN_FLAG = "unknown flag: ";
 
@@ -71,11 +81,22 @@ public record CliArgs(
               --gzip / --no-gzip   Enables/disables on-the-fly compression
               --access-log         Writes an Apache CLF access log line per request on stdout
               --no-access-log      Disables the access log
+              --trusted-proxies L  Comma-separated CIDRs of the proxies whose X-Forwarded-For, X-Real-IP,
+                                   X-Forwarded-User and Gap-Auth the access log believes (none by default;
+                                   overrides logging.trusted-proxies)
               --header KEY=VALUE   Adds a header (repeatable, merged into headers.always)
               --expose-build-info  Puts Chappe's version and build in Server and X-Chappe-Build
                                    (off by default: Server: Chappe; --no-expose-build-info)
               -h, --help           Displays this message
             """;
+
+    /** The entries of a comma-separated list, trimmed, the empty ones left out. */
+    static List<String> splitList(String value) {
+        return java.util.Arrays.stream(value.split(","))
+                .map(String::strip)
+                .filter(e -> !e.isEmpty())
+                .toList();
+    }
 
     /** Parses arguments. {@code argv[0]} must be {@code "serve"} (otherwise {@code --help}). */
     public static CliArgs parse(String[] argv) {
@@ -111,6 +132,7 @@ public record CliArgs(
         private String cacheControl;
         private Boolean gzip;
         private Boolean accessLog;
+        private List<String> trustedProxies;
         private Boolean exposeBuildInfo;
         private final Map<String, String> extraHeaders = new LinkedHashMap<>();
         private boolean help;
@@ -154,6 +176,7 @@ public record CliArgs(
                 case "--spa-fallback" -> spaFallback = value;
                 case "--cache-control" -> cacheControl = value;
                 case "--header" -> putHeader(value);
+                case "--trusted-proxies" -> trustedProxies = splitList(value);
                 default -> throw new IllegalArgumentException(UNKNOWN_FLAG + flag);
             }
         }
@@ -177,6 +200,7 @@ public record CliArgs(
                     cacheControl,
                     gzip,
                     accessLog,
+                    trustedProxies,
                     exposeBuildInfo,
                     Map.copyOf(extraHeaders),
                     help);

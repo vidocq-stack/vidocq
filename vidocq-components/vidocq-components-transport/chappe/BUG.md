@@ -26,6 +26,24 @@ cause hypothesis, and status.
   back on. **Behaviour change**: a route built with the API behind such a proxy is refused until the proxy is declared
   trusted or its policy calls `hostAndPortOnly()`. The Vidocq runtime key `vidocq.websocket.require-same-scheme` and
   Foy's policy decide as before.
+## BUG-20270102-02 — the access log believed the forwarding headers of every loopback, private or link-local peer
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-access-log-trusted-proxies)
+- **Module**: `chappe-api` (`Filter.accessLog`), `chappe-cli` (`chappe serve`)
+- **Symptom**: without a CIDR list, `Filter.accessLog` read `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-User` and
+  `Gap-Auth` from any peer on a loopback, private or link-local address. Every client of an intranet, of a container
+  network or behind a NAT or an L4 balancer that rewrites the source address then chose the address and the user
+  written for its requests, and `chappe serve` had no setting to narrow it (follow-up of BUG-20270101-111, which
+  documented it).
+- **Minimal repro**: `AccessLogTrustedProxyTest.noForwardingHeaderIsBelievedWithoutADeclaredProxy`: a request from
+  `10.1.2.3` with `X-Forwarded-For: 203.0.113.9` and `X-Forwarded-User: mallory` was logged as `203.0.113.9 - mallory`.
+- **Cause**: the default of the trusted-proxy test was a range of addresses, not a declaration of the deployment.
+- **Fix**: no proxy is trusted by default: `accessLog(sink)` and an empty list log the socket address and no user.
+  `chappe serve` takes `--trusted-proxies` (comma-separated CIDRs) and `logging.trusted-proxies` (a list or a
+  comma-separated string); the flag replaces the key, and an invalid CIDR stops the start naming the setting.
+  **Behaviour change**: a deployment behind a proxy on a private address must now name the proxy to read the
+  forwarded address and user in its log; docs and what's-new say so.
 ## BUG-20270101-61 — the router resolved a `..` after a segment of path parameters alone as a Servlet container does not
 
 - **Date**: 2027-01-01

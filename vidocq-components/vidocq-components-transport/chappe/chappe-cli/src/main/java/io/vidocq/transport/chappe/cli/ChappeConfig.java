@@ -57,12 +57,14 @@ public record ChappeConfig(Server server, Static staticCfg, Headers headers, Log
     }
 
     /**
-     * The {@code logging} section: {@code access-log} only. A {@code level} key is accepted and ignored, like any
+     * The {@code logging} section: {@code access-log}, and {@code trusted-proxies}, the CIDRs of the proxies whose
+     * forwarding headers the access log believes, as a list or a comma-separated string ({@code null} when absent).
+     * A {@code level} key is accepted and ignored, like any
      * other key the CLI does not know: the levels of the server's loggers come from the JDK logging configuration
      * ({@code JAVA_OPTS=-Djava.util.logging.config.file=...}). It was parsed and never applied (BUG-20261123-55).
      */
-    public record Logging(Boolean accessLog) {
-        public static final Logging EMPTY = new Logging(null);
+    public record Logging(Boolean accessLog, List<String> trustedProxies) {
+        public static final Logging EMPTY = new Logging(null, null);
     }
 
     public static final ChappeConfig EMPTY = new ChappeConfig(Server.EMPTY, Static.EMPTY, Headers.EMPTY, Logging.EMPTY);
@@ -105,7 +107,10 @@ public record ChappeConfig(Server server, Static staticCfg, Headers headers, Log
 
     private static Logging parseLogging(YamlNode.Map m) {
         if (m == null) return Logging.EMPTY;
-        return new Logging(m.bool("access-log").orElse(null));
+        List<String> proxies = m.stringList("trusted-proxies")
+                .or(() -> m.string("trusted-proxies").map(CliArgs::splitList))
+                .orElse(null);
+        return new Logging(m.bool("access-log").orElse(null), proxies);
     }
 
     private static Map<String, String> flatStringMap(YamlNode.Map m) {

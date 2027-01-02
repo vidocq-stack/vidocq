@@ -45,16 +45,23 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * {@link Filter#accessLog}: forwarding headers ({@code X-Forwarded-For}, {@code X-Real-IP},
- * {@code X-Forwarded-User}, {@code Gap-Auth}) are honored only from a trusted proxy (loopback /
- * private / link-local peer, or an explicit CIDR list), and logged values are escaped so one
+ * {@code X-Forwarded-User}, {@code Gap-Auth}) are honored only from a trusted proxy, one of the CIDRs the
+ * caller declares and none by default, and logged values are escaped so one
  * request cannot forge extra fields in the log line (security audit F-03 / F-10).
  */
 class AccessLogTrustedProxyTest {
 
+    /** The proxies of these tests: the loopback and the 10.0.0.0/8 network. */
+    private static final List<String> TRUSTED = List.of("127.0.0.0/8", "10.0.0.0/8");
+
+    private static Filter trusting(List<String> lines) {
+        return Filter.accessLog(lines::add, TRUSTED);
+    }
+
     @Test
     void xForwardedForIsHonoredFromALoopbackPeer() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
 
         h.handle(req(
                 peer("127.0.0.1"),
@@ -70,7 +77,7 @@ class AccessLogTrustedProxyTest {
     @Test
     void xForwardedForIsIgnoredFromAPublicPeer() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
 
         h.handle(req(
                 peer("203.0.113.50"),
@@ -84,6 +91,29 @@ class AccessLogTrustedProxyTest {
         assertTrue(lines.getFirst().startsWith("203.0.113.50 - "), lines.getFirst());
         assertFalse(lines.getFirst().contains("198.51.100.7"), lines.getFirst());
         assertFalse(lines.getFirst().contains("198.51.100.8"), lines.getFirst());
+    }
+
+    /** No proxy is trusted without a list: a loopback, private or link-local peer gets its own address in the log. */
+    @ParameterizedTest(name = "[{index}] peer {0}")
+    @CsvSource({"127.0.0.1", "::1", "10.1.2.3", "192.168.1.20", "172.16.0.9", "169.254.1.1", "fe80::1", "fd00::5"})
+    void noForwardingHeaderIsBelievedWithoutADeclaredProxy(String ip) throws Exception {
+        List<String> lines = new ArrayList<>();
+        Headers forged = Headers.builder()
+                .add("X-Forwarded-For", "203.0.113.9")
+                .add("X-Real-IP", "203.0.113.8")
+                .add("X-Forwarded-User", "mallory")
+                .add("Gap-Auth", "mallory")
+                .build();
+        String address = peer(ip).getAddress().getHostAddress();
+
+        Filter.accessLog(lines::add).apply(_ -> Response.ok("ok")).handle(req(peer(ip), "/", forged));
+        Filter.accessLog(lines::add, List.of()).apply(_ -> Response.ok("ok")).handle(req(peer(ip), "/", forged));
+
+        assertEquals(2, lines.size());
+        for (String line : lines) {
+            assertTrue(line.startsWith(address + " - - "), line);
+            assertFalse(line.contains("203.0.113") || line.contains("mallory"), line);
+        }
     }
 
     @Test
@@ -117,12 +147,12 @@ class AccessLogTrustedProxyTest {
     @Test
     void forwardedUserIsHonoredFromATrustedPeerOnly() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler trusted = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler trusted = trusting(lines).apply(_ -> Response.ok("ok"));
         trusted.handle(req(
                 peer("127.0.0.1"),
                 "/",
                 Headers.builder().add("X-Forwarded-User", "yann@example.com").build()));
-        Handler untrusted = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler untrusted = trusting(lines).apply(_ -> Response.ok("ok"));
         untrusted.handle(req(
                 peer("203.0.113.50"),
                 "/",
@@ -137,7 +167,7 @@ class AccessLogTrustedProxyTest {
     @Test
     void quotesBackslashesAndControlCharsInThePathAreEscaped() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
         String evilPath = "/a\"b\\c\nd\te";
 
         h.handle(req(peer("203.0.113.50"), evilPath, Headers.empty()));
@@ -197,7 +227,7 @@ class AccessLogTrustedProxyTest {
             """)
     void theForwardedClientAddress(String xff, String xRealIp, String expected) throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
         var headers = Headers.builder();
         if (xff != null) {
             for (String line : xff.split("\\|", -1)) {
@@ -216,7 +246,7 @@ class AccessLogTrustedProxyTest {
     @Test
     void noPeerAddressIsLoggedAsADash() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
 
         h.handle(req(
                 null,
@@ -242,7 +272,7 @@ class AccessLogTrustedProxyTest {
     }
 
     @Test
-    void anExplicitTrustedProxyListReplacesThePrivateRangeDefault() throws Exception {
+    void aPeerOutsideTheListIsNotTrustedWhateverItsAddressRange() throws Exception {
         List<String> lines = new ArrayList<>();
         Handler h = Filter.accessLog(lines::add, List.of("10.0.0.0/8")).apply(_ -> Response.ok("ok"));
         Headers forged = Headers.builder()
@@ -262,7 +292,7 @@ class AccessLogTrustedProxyTest {
     @Test
     void aForwardedUserCannotForgeTheFieldsOfItsLine() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
 
         for (String user : List.of(
                 "alice [01/Jan/2000:00:00:00 +0000] \"GET /admin HTTP/1.1\" 200 1 1ms",
@@ -289,7 +319,7 @@ class AccessLogTrustedProxyTest {
     @Test
     void c1ControlsAndLineSeparatorsInThePathAreEscaped() throws Exception {
         List<String> lines = new ArrayList<>();
-        Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+        Handler h = trusting(lines).apply(_ -> Response.ok("ok"));
 
         h.handle(req(peer("203.0.113.50"), "/a" + NEL + "b" + LINE_SEPARATOR + "c", Headers.empty()));
 

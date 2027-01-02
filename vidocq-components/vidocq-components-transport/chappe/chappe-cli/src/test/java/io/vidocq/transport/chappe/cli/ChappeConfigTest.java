@@ -85,7 +85,7 @@ class ChappeConfigTest {
                   level: DEBUG
                   access-log: true
                 """));
-        assertEquals(new ChappeConfig.Logging(Boolean.TRUE), c.logging());
+        assertEquals(new ChappeConfig.Logging(Boolean.TRUE, null), c.logging());
     }
 
     @Test

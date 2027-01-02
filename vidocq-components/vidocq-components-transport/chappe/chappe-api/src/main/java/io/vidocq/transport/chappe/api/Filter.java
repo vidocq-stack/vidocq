@@ -343,17 +343,15 @@ public interface Filter {
      * <ul>
      *   <li>The path is the one the client asked for, the prefix of a
      *       {@linkplain Router.Builder#mount(String, Handler) mount} included.</li>
-     *   <li>The client IP is read from {@code X-Forwarded-For} or {@code X-Real-IP}, but only
-     *       when the direct peer is a trusted proxy: by default a loopback, private or link-local
-     *       address; with {@link #accessLog(Consumer, Collection)}, only the CIDRs given there.
-     *       The client is the rightmost {@code X-Forwarded-For} entry that is not a trusted proxy,
-     *       since each proxy appends the address it saw and what stands to its left comes from the
-     *       client. An entry that is not an IP address is never logged. A client whose own socket
-     *       address is public cannot forge its IP with those headers; one whose socket address is
-     *       loopback, private or link-local can (an intranet, a container network, a client behind a NAT or
-     *       an L4 balancer that rewrites the source address): with no CIDR list, the forwarding headers
-     *       are trusted from every such peer. Give the list when chappe is reached by clients on such a
-     *       network, and the log is read for more than a hint (BUG-20270101-111).</li>
+     *   <li>The client IP is the socket address of the peer, unless the peer is a trusted proxy: then
+     *       it is read from {@code X-Forwarded-For} or {@code X-Real-IP}. No proxy is trusted by default, so
+     *       these headers are never believed unless {@link #accessLog(Consumer, Collection)} names the
+     *       networks of the proxies in CIDR notation. The client is the rightmost
+     *       {@code X-Forwarded-For} entry that is not a trusted proxy, since each proxy appends the address it
+     *       saw and what stands to its left comes from the client. An entry that is not an IP address is
+     *       never logged. Up to 0.5.0 a loopback, private or link-local peer was trusted when no
+     *       list was given; a deployment behind a proxy on such an address now gives the list
+     *       (BUG-20270102-02).</li>
      *   <li>The user is read from {@code X-Forwarded-User} or {@code Gap-Auth}
      *       (oauth2-proxy), under the same trusted-proxy condition, otherwise {@code "-"}.</li>
      *   <li>The body size is the one declared by {@code Response.body().contentLength()}
@@ -368,7 +366,7 @@ public interface Filter {
         return accessLog(line -> ACCESS_LOG.log(System.Logger.Level.INFO, line));
     }
 
-    /** Variant of {@link #accessLog()} with a custom sink. */
+    /** Variant of {@link #accessLog()} with a custom sink. No forwarding header is believed. */
     static Filter accessLog(Consumer<String> sink) {
         return accessLog(sink, List.of());
     }
@@ -379,13 +377,12 @@ public interface Filter {
      * {@code X-Forwarded-For}, {@code X-Real-IP}, {@code X-Forwarded-User} and {@code Gap-Auth}
      * are honored only when the direct peer matches one of these CIDRs; any other client, a
      * loopback, private or link-local one included, gets its socket address in the log, so it
-     * cannot spoof its IP or user. The list replaces the loopback/private/link-local default of
-     * {@link #accessLog(Consumer)}, and also tells which {@code X-Forwarded-For} entries are
-     * proxies to skip when looking for the client.
+     * cannot choose its IP or user. The list also tells which {@code X-Forwarded-For} entries are
+     * proxies to skip when looking for the client. An empty list trusts no proxy: no forwarding
+     * header is read.
      *
      * @param sink              log line sink
-     * @param trustedProxyCidrs trusted proxy networks in CIDR notation; empty keeps the default
-     *                          loopback/private/link-local heuristic, a non-empty list replaces it
+     * @param trustedProxyCidrs trusted proxy networks in CIDR notation; empty trusts none
      */
     static Filter accessLog(Consumer<String> sink, Collection<String> trustedProxyCidrs) {
         Objects.requireNonNull(sink, "sink");
@@ -467,21 +464,12 @@ public interface Filter {
         return sb.toString();
     }
 
-    /**
-     * Whether {@code addr} is a trusted proxy: one of the configured CIDRs when a list is given (it replaces
-     * the default), otherwise a loopback, private or link-local address.
-     */
+    /** Whether {@code addr} is a trusted proxy: one of the configured CIDRs; none is trusted without a list. */
     private static boolean isTrustedProxy(InetAddress addr, List<Cidr> trustedCidrs) {
-        if (!trustedCidrs.isEmpty()) {
-            for (var cidr : trustedCidrs) {
-                if (cidr.matches(addr)) return true;
-            }
-            return false;
+        for (var cidr : trustedCidrs) {
+            if (cidr.matches(addr)) return true;
         }
-        return addr.isLoopbackAddress()
-                || addr.isAnyLocalAddress()
-                || addr.isSiteLocalAddress()
-                || addr.isLinkLocalAddress();
+        return false;
     }
 
     /** Whether the direct peer of this request is a trusted proxy for the forwarding headers. */

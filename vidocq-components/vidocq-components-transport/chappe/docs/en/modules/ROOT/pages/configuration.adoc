@@ -675,9 +675,9 @@ The client's address, the user, the date, the request, the status, the size of t
 
 *The path* is the one the client sent [.tag-new]#NEW#: with the REST resources on `/api`, `GET /api/orders/42` is logged as `GET /api/orders/42`. Up to 0.5.0, the line held the path inside the mount, `GET /orders/42`, and two mounts could not be told apart.
 
-*The address behind a proxy.* It is read from `X-Forwarded-For` or `X-Real-IP`, when the request comes from a private address or from the machine itself, or, when you give `Filter.accessLog(sink, trustedProxyCidrs)` a list of networks, only from those. In `X-Forwarded-For` it is the rightmost address that is not one of these proxies [.tag-new]#NEW#: a proxy appends the address it saw, so what stands to its left was written by the client. A client that calls the server directly from the internet cannot choose the address you read in the log, nor forge a field of the line: spaces, quotes and control characters are escaped. With xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], the log shows the address the runtime decided.
+*The address behind a proxy.* The log believes no forwarding header by default [.tag-new]#NEW#: it writes the address of the socket, and `-` for the user. Name the proxies and it reads `X-Forwarded-For` or `X-Real-IP` from those only: `chappe serve --trusted-proxies 10.0.0.0/8,192.168.1.7` (or `logging.trusted-proxies` in the YAML), `Filter.accessLog(sink, trustedProxyCidrs)` in Java. Up to 0.5.0, a request from a private address, a link-local one or the machine itself was trusted when no list was given, and every client of an intranet, of a container network or behind a NAT could then write the address and the user of its lines. In `X-Forwarded-For` it is the rightmost address that is not one of these proxies: a proxy appends the address it saw, so what stands to its left was written by the client. A client cannot forge a field of the line: spaces, quotes and control characters are escaped. With xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], the log shows the address the runtime decided.
 
-*The user* is the one an authenticating proxy gives, in `X-Forwarded-User` or `Gap-Auth`, not the one your application authenticated: `-` without such a proxy.
+*The user* is the one an authenticating proxy gives, in `X-Forwarded-User` or `Gap-Auth`, from a proxy you named only, not the one your application authenticated: `-` without such a proxy.
 
 *To write it elsewhere,* give the filter what to call with each line: `Filter.accessLog(System.out::println)`. More: xref:reference.adoc#access-log[Reference, access log].
 ====
@@ -1129,6 +1129,11 @@ A setting can come from a flag, from an environment variable or from a YAML file
 | off
 | One line per request on the standard output. The environment variable `CHAPPE_ACCESS_LOG=true` does the same. <<access-log-explained,How to read it>>
 
+| `--trusted-proxies LIST` [.tag-new]#NEW#
+| `logging.trusted-proxies`
+| none
+| The networks of the proxies, in CIDR notation, comma-separated (a list in the YAML), whose `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-User` and `Gap-Auth` the access log believes. Without it the log writes the address of the socket and no user. An invalid CIDR stops the start. The flag replaces the YAML key.
+
 | `--expose-build-info`, `--no-expose-build-info`
 | `server.expose-build-info`
 | off
@@ -1164,6 +1169,7 @@ headers:
 
 logging:
   access-log: true
+  trusted-proxies: ["10.0.0.0/8"]   # the proxy in front of the server; none by default
 ----
 
 A key the command does not know is ignored, without a message: check the spelling. What YAML it reads: xref:reference.adoc#yaml-schema[Reference, YAML schema].

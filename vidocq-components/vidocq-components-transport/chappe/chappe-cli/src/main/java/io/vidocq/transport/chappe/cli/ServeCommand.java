@@ -60,6 +60,7 @@ public final class ServeCommand {
             String cacheControl,
             boolean gzip,
             boolean accessLog,
+            List<String> trustedProxies,
             List<String> indexFiles,
             Map<String, String> alwaysHeaders,
             Map<String, String> stagingHeaders,
@@ -83,6 +84,8 @@ public final class ServeCommand {
             boolean gzip = cliOrYaml(args.gzip(), staticCfg.gzip(), Boolean.FALSE);
             boolean accessLog =
                     resolveAccessLog(args.accessLog(), yaml.logging().accessLog());
+            List<String> trustedProxies =
+                    resolveTrustedProxies(args.trustedProxies(), yaml.logging().trustedProxies());
             List<String> indexFiles = staticCfg.indexFiles() != null ? List.copyOf(staticCfg.indexFiles()) : List.of();
 
             LinkedHashMap<String, String> always =
@@ -102,6 +105,7 @@ public final class ServeCommand {
                     cache,
                     gzip,
                     accessLog,
+                    trustedProxies,
                     indexFiles,
                     Map.copyOf(always),
                     Map.copyOf(staging),
@@ -124,6 +128,27 @@ public final class ServeCommand {
             if (cli != null) return cli;
             if ("true".equals(System.getenv(ACCESS_LOG_ENV))) return true;
             return Boolean.TRUE.equals(yaml);
+        }
+
+        /**
+         * The proxies whose forwarding headers the access log believes: the CLI list, else the YAML one, else none.
+         * A CIDR that does not parse stops the start, naming the setting.
+         */
+        private static List<String> resolveTrustedProxies(List<String> cli, List<String> yaml) {
+            List<String> proxies = List.of();
+            if (cli != null) {
+                proxies = cli;
+            } else if (yaml != null) {
+                proxies = yaml;
+            }
+            try {
+                Filter.accessLog(System.out::println, proxies); // only checks the CIDRs: nothing is logged here
+            } catch (IllegalArgumentException e) {
+                String setting = cli != null ? "--trusted-proxies" : "logging.trusted-proxies";
+                throw new IllegalArgumentException(
+                        setting + " is a comma-separated list of CIDRs, got " + proxies + ": " + e.getMessage(), e);
+            }
+            return List.copyOf(proxies);
         }
 
         private static Path toPath(String path) {
@@ -162,7 +187,7 @@ public final class ServeCommand {
         // sink goes to the io.vidocq.transport.chappe.access system logger instead, which an embedding application
         // configures.
         if (cfg.accessLog()) {
-            h = Filter.accessLog(System.out::println).apply(h); // NOSONAR java:S106 - CLI output
+            h = Filter.accessLog(System.out::println, cfg.trustedProxies()).apply(h); // NOSONAR java:S106 - CLI output
         }
         return h;
     }
