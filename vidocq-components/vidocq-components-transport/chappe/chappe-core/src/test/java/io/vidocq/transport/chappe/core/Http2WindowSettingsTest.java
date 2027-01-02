@@ -55,6 +55,42 @@ class Http2WindowSettingsTest {
         assertEquals(65_535, server.config().http2StreamWindow());
     }
 
+    @Test
+    void theBuilderDefaultsToAFewHundredOpenFilesAndKeepsWhatItWasGiven() {
+        assertEquals(
+                256,
+                new ChappeServerBuilder()
+                        .handler(_ -> Response.ok())
+                        .build()
+                        .config()
+                        .maxOpenFiles());
+        assertEquals(
+                -1,
+                new ChappeServerBuilder()
+                        .maxOpenFiles(-1)
+                        .handler(_ -> Response.ok())
+                        .build()
+                        .config()
+                        .maxOpenFiles());
+        assertEquals(
+                8,
+                new ChappeServerBuilder()
+                        .maxOpenFiles(8)
+                        .handler(_ -> Response.ok())
+                        .build()
+                        .config()
+                        .maxOpenFiles());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -2})
+    void theBuilderRefusesAMostOpenFilesThatIsNotAMaximum(int max) {
+        var builder = new ChappeServerBuilder();
+
+        var e = assertThrows(IllegalArgumentException.class, () -> builder.maxOpenFiles(max));
+        assertEquals("maxOpenFiles must be positive, or -1 for no limit, got " + max, e.getMessage());
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {65_534, 0, -1})
     void theBuilderRefusesAConnectionWindowUnderTheHttp2DefaultAtOnce(int bytes) {

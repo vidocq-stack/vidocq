@@ -35,6 +35,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Predicate;
 
 import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.OpenFiles;
 import io.vidocq.transport.chappe.api.ServerConfig;
 import io.vidocq.transport.chappe.http.ConnectionInfo;
 import io.vidocq.transport.chappe.http.h2.HpackDecoder;
@@ -88,6 +89,14 @@ public final class H2Peer implements AutoCloseable {
      * of {@code settings} (identifier, value pairs).
      */
     public H2Peer(Handler handler, ServerConfig config, int... settings) throws IOException {
+        this(handler, config, OpenFiles.unlimited(), settings);
+    }
+
+    /**
+     * As above, for a server that holds at most the files {@code serverFiles} counts open at once, for all its
+     * connections.
+     */
+    public H2Peer(Handler handler, ServerConfig config, OpenFiles serverFiles, int... settings) throws IOException {
         this.pipe = Pipe.open();
         WritableByteChannel serverOut = new WritableByteChannel() {
             private boolean open = true;
@@ -115,7 +124,7 @@ public final class H2Peer implements AutoCloseable {
                 config,
                 ByteBuffer.allocate(16_384 + 9).flip(),
                 new Http2ServerResources(
-                        new OrphanedHandlers(), task -> Thread.ofVirtual().start(task)));
+                        new OrphanedHandlers(), task -> Thread.ofVirtual().start(task), serverFiles));
         this.connection = Thread.ofVirtual().name("h2-peer-connection").start(http2::run);
         var payload = ByteBuffer.allocate(6 * (settings.length / 2));
         for (int i = 0; i + 1 < settings.length; i += 2) {

@@ -48,6 +48,7 @@ class VidocqChappeSettingsTest {
             Map.entry("http.stream-idle-timeout", "vidocq.http.stream-idle-timeout"),
             Map.entry("http.http2-connection-window", "vidocq.http.http2-connection-window"),
             Map.entry("http.http2-stream-window", "vidocq.http.http2-stream-window"),
+            Map.entry("http.max-open-files", "vidocq.http.max-open-files"),
             Map.entry("http.proxy.trusted", "vidocq.http.proxy.trusted"),
             Map.entry("http.proxy.headers", "vidocq.http.proxy.headers"),
             Map.entry("http.mount.ui.path", "vidocq.http.mount.ui.path"),

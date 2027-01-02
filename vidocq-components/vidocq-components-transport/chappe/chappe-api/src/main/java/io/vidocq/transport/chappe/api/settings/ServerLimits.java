@@ -55,7 +55,10 @@ import io.vidocq.transport.chappe.api.ServerConfig;
  *       body a client may send on all its streams before the application reads it (Chappe's default, 1 MiB);</li>
  *   <li>{@value #HTTP2_STREAM_WINDOW_KEY} — the HTTP/2 receive window of each stream in bytes, announced as {@code
  *       SETTINGS_INITIAL_WINDOW_SIZE} (Chappe's default, 512 KiB). Each window is from 65,535 to 2,147,483,647, and
- *       the stream window is at most the connection window.</li>
+ *       the stream window is at most the connection window;</li>
+ *   <li>{@value #MAX_OPEN_FILES_KEY} — the most files a listener's server holds open at once to send them, a
+ *       handler's file counting from its opening to the end of its body (Chappe's default, 256); a request past it gets
+ *       {@code 503}; {@code -1} for no limit. Each HTTP/2 connection also holds 16 of them at most.</li>
  * </ul>
  * Read before any server starts, so that a mistake fails the boot with nothing listening.
  */
@@ -65,7 +68,8 @@ record ServerLimits(
         int maxConnectionsPerAddress,
         int http2ConnectionWindow,
         int http2StreamWindow,
-        ConnectionShares connectionShares) {
+        ConnectionShares connectionShares,
+        int maxOpenFiles) {
 
     static final String MAX_CONNECTIONS_PER_IPV6_PREFIX_56_KEY = "http.max-connections-per-ipv6-prefix-56";
     static final String MAX_CONNECTIONS_PER_IPV6_PREFIX_48_KEY = "http.max-connections-per-ipv6-prefix-48";
@@ -77,6 +81,7 @@ record ServerLimits(
     static final String STREAM_IDLE_TIMEOUT_KEY = "http.stream-idle-timeout";
     static final String HTTP2_CONNECTION_WINDOW_KEY = "http.http2-connection-window";
     static final String HTTP2_STREAM_WINDOW_KEY = "http.http2-stream-window";
+    static final String MAX_OPEN_FILES_KEY = "http.max-open-files";
 
     /** Chappe's defaults. */
     static final ServerLimits DEFAULTS = new ServerLimits(
@@ -85,14 +90,15 @@ record ServerLimits(
             ServerConfig.DEFAULT.maxConnectionsPerAddress(),
             ServerConfig.DEFAULT.http2ConnectionWindow(),
             ServerConfig.DEFAULT.http2StreamWindow(),
-            ServerConfig.DEFAULT.connectionShares());
+            ServerConfig.DEFAULT.connectionShares(),
+            ServerConfig.DEFAULT.maxOpenFiles());
 
     /**
      * Reads {@value #MAX_CONNECTIONS_KEY}, {@value #MAX_CONNECTIONS_PER_ADDRESS_KEY}, {@value
-     * #STREAM_IDLE_TIMEOUT_KEY}, {@value #HTTP2_CONNECTION_WINDOW_KEY} and {@value #HTTP2_STREAM_WINDOW_KEY}; an
-     * unset key keeps Chappe's default.
+     * #STREAM_IDLE_TIMEOUT_KEY}, {@value #HTTP2_CONNECTION_WINDOW_KEY}, {@value #HTTP2_STREAM_WINDOW_KEY} and
+     * {@value #MAX_OPEN_FILES_KEY}; an unset key keeps Chappe's default.
      *
-     * @throws IllegalArgumentException when a value does not parse, a connection limit is {@code 0} or below
+     * @throws IllegalArgumentException when a value does not parse, a connection or open file limit is {@code 0} or below
      *         {@code -1}, a window is out of its range, or the stream window exceeds the connection window
      */
     static ServerLimits from(ChappeSettings settings) {
@@ -111,12 +117,15 @@ record ServerLimits(
         int streamWindow = value(settings, HTTP2_STREAM_WINDOW_KEY)
                 .map(raw -> http2Window(settings.name(HTTP2_STREAM_WINDOW_KEY), raw))
                 .orElse(DEFAULTS.http2StreamWindow());
+        int openFiles = value(settings, MAX_OPEN_FILES_KEY)
+                .map(raw -> openFileLimit(settings.name(MAX_OPEN_FILES_KEY), raw))
+                .orElse(DEFAULTS.maxOpenFiles());
         if (streamWindow > connectionWindow) {
             throw new IllegalArgumentException(settings.name(HTTP2_STREAM_WINDOW_KEY) + " (" + streamWindow
                     + ") must not exceed " + settings.name(HTTP2_CONNECTION_WINDOW_KEY) + " (" + connectionWindow
                     + "): set both");
         }
-        return new ServerLimits(max, idle, perAddress, connectionWindow, streamWindow, shares(settings));
+        return new ServerLimits(max, idle, perAddress, connectionWindow, streamWindow, shares(settings), openFiles);
     }
 
     /** The shares of the connections the settings give: each unset key keeps Chappe's default. */
@@ -165,7 +174,8 @@ record ServerLimits(
                 .streamIdleTimeout(streamIdleTimeout)
                 .http2ConnectionWindow(http2ConnectionWindow)
                 .http2StreamWindow(http2StreamWindow)
-                .connectionShares(connectionShares);
+                .connectionShares(connectionShares)
+                .maxOpenFiles(maxOpenFiles);
     }
 
     private static Optional<String> value(ChappeSettings settings, String key) {
@@ -173,13 +183,22 @@ record ServerLimits(
     }
 
     private static int connectionLimit(String key, String raw) {
+        return limit(key, raw, "connections");
+    }
+
+    private static int openFileLimit(String key, String raw) {
+        return limit(key, raw, "open files");
+    }
+
+    /** A positive number, or {@value ServerConfig#UNLIMITED_CONNECTIONS} for no limit, of {@code things}. */
+    private static int limit(String key, String raw, String things) {
         int max;
         try {
             max = Integer.parseInt(raw);
         } catch (NumberFormatException e) {
-            throw notAMaximum(key, raw, e);
+            throw notAMaximum(key, raw, things, e);
         }
-        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) throw notAMaximum(key, raw, null);
+        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) throw notAMaximum(key, raw, things, null);
         return max;
     }
 
@@ -201,9 +220,10 @@ record ServerLimits(
                 cause);
     }
 
-    private static IllegalArgumentException notAMaximum(String key, String raw, NumberFormatException cause) {
+    private static IllegalArgumentException notAMaximum(
+            String key, String raw, String things, NumberFormatException cause) {
         return new IllegalArgumentException(
-                key + " is a positive number of connections, or -1 for no limit, got '" + raw + "'", cause);
+                key + " is a positive number of " + things + ", or -1 for no limit, got '" + raw + "'", cause);
     }
 
     private static Duration streamIdleTimeout(String key, String raw) {

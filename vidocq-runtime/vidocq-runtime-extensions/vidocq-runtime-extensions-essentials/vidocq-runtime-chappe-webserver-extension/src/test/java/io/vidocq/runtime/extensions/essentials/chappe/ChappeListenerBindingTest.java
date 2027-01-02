@@ -311,6 +311,29 @@ class ChappeListenerBindingTest {
         assertEquals(1_000, server.config().maxConnectionsPerAddress());
         assertEquals(1_048_576, server.config().http2ConnectionWindow());
         assertEquals(524_288, server.config().http2StreamWindow());
+        assertEquals(256, server.config().maxOpenFiles());
+    }
+
+    @Test
+    void theMostOpenFilesIsReadAndReachesEveryListener() {
+        ChappeMountPoint.instance().declareListener(ChappeListener.http("dev", "127.0.0.1", 0),
+                new ListenerOptions(false, true, null, null));
+
+        bootstrap.onStart(context("vidocq.http.max-open-files", "32"));
+
+        assertEquals(2, bootstrap.servers().size());
+        for (Server server : bootstrap.servers()) {
+            assertEquals(32, server.config().maxOpenFiles());
+        }
+    }
+
+    @Test
+    void aMostOpenFilesOfZeroFailsTheStartWithNothingListening() {
+        FakeExtensionContext zero = context("vidocq.http.max-open-files", "0");
+
+        assertEquals("vidocq.http.max-open-files is a positive number of open files, or -1 for no limit, got '0'",
+                assertThrows(IllegalArgumentException.class, () -> bootstrap.onStart(zero)).getMessage());
+        assertTrue(bootstrap.servers().isEmpty(), "nothing started");
     }
 
     @Test

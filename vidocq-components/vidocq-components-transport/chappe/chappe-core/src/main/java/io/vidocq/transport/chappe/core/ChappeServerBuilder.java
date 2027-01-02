@@ -59,6 +59,7 @@ final class ChappeServerBuilder implements Server.Builder {
     private Predicate<InetAddress> exemptFromAddressLimit = ConnectionSlots.NO_EXEMPTION;
     private int http2ConnectionWindow = ServerConfig.DEFAULT.http2ConnectionWindow();
     private int http2StreamWindow = ServerConfig.DEFAULT.http2StreamWindow();
+    private int maxOpenFiles = ServerConfig.DEFAULT.maxOpenFiles();
     private Duration streamIdleTimeout = ServerConfig.DEFAULT.streamIdleTimeout();
     private boolean http2Cleartext = true;
     private Handler handler;
@@ -168,6 +169,12 @@ final class ChappeServerBuilder implements Server.Builder {
     }
 
     @Override
+    public Server.Builder maxOpenFiles(int max) {
+        this.maxOpenFiles = connectionLimit("maxOpenFiles", max);
+        return this;
+    }
+
+    @Override
     public Server.Builder http2ConnectionWindow(int bytes) {
         this.http2ConnectionWindow = http2Window("http2ConnectionWindow", bytes);
         return this;
@@ -240,7 +247,8 @@ final class ChappeServerBuilder implements Server.Builder {
                 maxConnectionsPerAddress,
                 http2ConnectionWindow,
                 http2StreamWindow,
-                connectionShares);
+                connectionShares,
+                maxOpenFiles);
         return new ChappeServer(config, handler, exemptFromAddressLimit, http2Cleartext);
     }
 }

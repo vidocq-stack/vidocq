@@ -147,6 +147,11 @@ public interface ForwardingRequest extends Request {
     }
 
     @Override
+    default OpenFiles openFiles() {
+        return delegate().openFiles();
+    }
+
+    @Override
     default String scheme() {
         return delegate().scheme();
     }

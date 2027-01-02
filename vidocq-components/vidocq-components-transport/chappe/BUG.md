@@ -5,6 +5,40 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20270102-06 — a static file was checked by its path, then reopened by its path: a file replaced by a link in between was served
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-static-file-open-once)
+- **Module**: `chappe-files` (`StaticFileHandler`), `chappe-api` (`FileBody`, `OpenFile`, `OpenFiles`, `ServerConfig`),
+  `chappe-http` (`HttpResponseWriter`, `Http2Connection`), `chappe-core`
+- **Symptom**: the filesystem source of `StaticFileHandler` compared the real path of a file with the real path of its
+  root, then handed the lexical path to everything that reads the file: the size, the body (`FileBody`, sent by
+  `HttpResponseWriter.transferFile` or read through `asInputStream`), the in-memory cache and the hash of a sidecar's
+  tag. Each opened it again by that path, following links, so a file of the served directory replaced by a link to a
+  file outside it between the check and one of those openings was served.
+- **Minimal repro**: `StaticFileHandlerOpenOnceTest.aFileReplacedByALinkToAFileOutsideTheRootAfterItWasFoundIsNotServed`
+  and `aSidecarReplacedByALinkAfterItWasFoundIsNotServed` (the body read the file the link names), and
+  `StaticFileOpenOnceTest.aFileReplacedByALinkAfterItWasFoundIsSentAsItWasOverHttp1` (the zero-copy path).
+- **Cause**: the check and the use named the file by path twice, and the second lookup followed links.
+- **Fix**: the source opens the file once, right after the check, on its real path and without following a link at the
+  last segment (`OpenFile.open`), and everything reads that descriptor: the size, the cache, the tag, the body
+  (`OpenFile.body()`, sent by `transferTo` from the held channel, or read by position). A link inside the root that
+  points inside it still works. The open file is counted from that moment, against the 16 files of an HTTP/2 connection
+  (`Http2Connection.MAX_OPEN_FILE_BODIES`, BUG-20270101-106) and against a new `maxOpenFiles` of the server (256 by
+  default, `Server.Builder.maxOpenFiles(int)`, `vidocq.http.max-open-files`, `-1` for no limit), through
+  `Request.openFiles()`; a request that finds no place free gets `503` with `Retry-After: 1` at once, holding nothing.
+  The descriptor is closed by `Body.release()` on every exit of the response (end, failed write, reset stream, closed
+  connection), by the close of the stream of its body, and at once for a `304`, a cache entry or a failed lookup.
+- **Behaviour change**: a server that holds more than 256 static files open at once, for all its connections, answers
+  `503` for the others (raise `maxOpenFiles`, or `-1`); `ServerConfig` gains a component (the 19-argument constructor
+  stays), `Server.Builder` a method with a default that throws, `Request` a method with a default (unlimited),
+  `ForwardingRequest` forwards it. Documented in the reference, configuration and what's-new pages.
+- **Not fixed**: the file is opened by its real path, so a directory of that path swapped for a link after the check
+  is followed (Java has no `openat` that refuses a link at each segment); the last segment is. The `Last-Modified` is
+  read from the path after the opening, not from the descriptor (Java has no `fstat` of a channel): it may describe a
+  file that replaced the opened one, whose bytes are still those of the checked file. A `Body.ofFile(path)` of an
+  application keeps opening its path when it is sent (BUG-20270101-106 bounds its descriptors by connection only).
+
 ## BUG-20270102-01 — a WebSocket route built with the API left the scheme of the server's own origin aside
 
 - **Date**: 2027-01-02

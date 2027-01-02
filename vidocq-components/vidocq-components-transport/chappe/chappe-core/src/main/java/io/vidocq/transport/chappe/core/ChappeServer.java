@@ -43,6 +43,7 @@ import javax.net.ssl.SSLEngine;
 
 import io.vidocq.transport.chappe.api.ChappeException;
 import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.OpenFiles;
 import io.vidocq.transport.chappe.api.Server;
 import io.vidocq.transport.chappe.api.ServerConfig;
 import io.vidocq.transport.chappe.api.internal.HandlerFailureLog;
@@ -111,8 +112,13 @@ final class ChappeServer implements Server {
      * connection and opening another (BUG-20261204-02). The handlers of the streams run on the server's executor
      * (BUG-20261209-113).
      */
-    private final Http2ServerResources http2Resources =
-            new Http2ServerResources(new OrphanedHandlers(), this::executeStream);
+    private final Http2ServerResources http2Resources;
+
+    /**
+     * The files the server holds open at once to send them, against {@code maxOpenFiles}: a handler takes a place
+     * when it opens a file for its response, and the body gives it back when it ends (BUG-20270102-06).
+     */
+    private final OpenFiles openFiles;
 
     /**
      * The connections being handled, against {@code maxConnections} and, per client address, {@code
@@ -143,6 +149,8 @@ final class ChappeServer implements Server {
         this.config = config;
         this.handler = handler;
         this.http2Cleartext = http2Cleartext;
+        this.openFiles = OpenFiles.limited(config.maxOpenFiles());
+        this.http2Resources = new Http2ServerResources(new OrphanedHandlers(), this::executeStream, openFiles);
         this.connectionSlots = new ConnectionSlots(
                 config.maxConnections(),
                 config.maxConnectionsPerAddress(),
@@ -677,7 +685,8 @@ final class ChappeServer implements Server {
             ConnectionInfo connectionInfo,
             ByteBuffer readBuffer,
             ByteBuffer writeBuffer) {
-        var connection = new HttpConnection(channels, connectionInfo, handler, config, readBuffer, writeBuffer);
+        var connection =
+                new HttpConnection(channels, connectionInfo, handler, config, readBuffer, writeBuffer, openFiles);
         http1Connections.add(connection);
         try {
             // Told after it was added: a stop that began meanwhile sees it, or it sees the stop.

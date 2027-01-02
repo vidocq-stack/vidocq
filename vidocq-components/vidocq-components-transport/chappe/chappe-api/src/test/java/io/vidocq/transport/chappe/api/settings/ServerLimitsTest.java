@@ -53,7 +53,7 @@ class ServerLimitsTest {
                 .getMessage()
                 .startsWith("vidocq.http.stream-idle-timeout is an ISO-8601 duration"));
         assertEquals(
-                new ServerLimits(20, Duration.ZERO, -1, 1_048_576, 524_288, ConnectionShares.DEFAULT),
+                new ServerLimits(20, Duration.ZERO, -1, 1_048_576, 524_288, ConnectionShares.DEFAULT, 256),
                 ServerLimits.from(TestConfig.of(Map.of(
                         "vidocq.http.max-connections",
                         " 20 ",
@@ -66,12 +66,41 @@ class ServerLimitsTest {
     @Test
     void theWindowsAreReadAndKeepTheDefaultsWhenUnset() {
         assertEquals(
-                new ServerLimits(10_000, Duration.ofMinutes(5), 1_000, 4_194_304, 1_048_576, ConnectionShares.DEFAULT),
+                new ServerLimits(
+                        10_000, Duration.ofMinutes(5), 1_000, 4_194_304, 1_048_576, ConnectionShares.DEFAULT, 256),
                 ServerLimits.from(TestConfig.of(Map.of(
                         "vidocq.http.http2-connection-window", "4194304",
                         "vidocq.http.http2-stream-window", "1048576"))));
         assertEquals(1_048_576, ServerLimits.from(TestConfig.of(Map.of())).http2ConnectionWindow());
         assertEquals(524_288, ServerLimits.from(TestConfig.of(Map.of())).http2StreamWindow());
+    }
+
+    @Test
+    void theMostOpenFilesIsReadAndKeepsTheDefaultWhenUnset() {
+        assertEquals(256, ServerLimits.from(TestConfig.of(Map.of())).maxOpenFiles());
+        assertEquals(
+                64,
+                ServerLimits.from(TestConfig.of(Map.of("vidocq.http.max-open-files", " 64 ")))
+                        .maxOpenFiles());
+        assertEquals(
+                -1,
+                ServerLimits.from(TestConfig.of(Map.of("vidocq.http.max-open-files", "-1")))
+                        .maxOpenFiles());
+    }
+
+    @Test
+    void theMostOpenFilesRefusesWhatDoesNotParseOrIsNotAMaximum() {
+        var zero = TestConfig.of(Map.of("vidocq.http.max-open-files", "0"));
+        var notANumber = TestConfig.of(Map.of("vidocq.http.max-open-files", "many"));
+
+        assertEquals(
+                "vidocq.http.max-open-files is a positive number of open files, or -1 for no limit, got '0'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(zero))
+                        .getMessage());
+        assertEquals(
+                "vidocq.http.max-open-files is a positive number of open files, or -1 for no limit, got 'many'",
+                assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber))
+                        .getMessage());
     }
 
     @Test

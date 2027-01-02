@@ -122,6 +122,9 @@ vidocq.http.max-connections=10000
 vidocq.http.max-connections-per-address=1000
 # how long a gRPC call over HTTP/2 may wait for its client while no data moves on its stream; PT0S for no bound
 vidocq.http.stream-idle-timeout=PT5M
+# the most files a listener's server holds open at once to send them (static files of a mount); a request past it
+# gets 503; each HTTP/2 connection also holds 16 at most; -1 for no limit
+vidocq.http.max-open-files=256
 # the HTTP/2 receive window of a connection, in bytes: the request body a client may send on all its streams before
 # the application reads it (1 MiB, Jetty's default); 65535 to 2147483647, at least the stream window
 vidocq.http.http2-connection-window=1048576

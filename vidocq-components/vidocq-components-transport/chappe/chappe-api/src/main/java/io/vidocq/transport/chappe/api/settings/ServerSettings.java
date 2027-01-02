@@ -55,7 +55,7 @@ import io.vidocq.transport.chappe.api.Server;
  *       {@code https} trust; {@code listener.<name>.proxy.*} for another listener</td></tr>
  *   <tr><td>{@code http.max-connections}, {@code http.max-connections-per-address},
  *       {@code http.stream-idle-timeout}, {@code http.http2-connection-window},
- *       {@code http.http2-stream-window}</td><td>the limits of every listener</td></tr>
+ *       {@code http.http2-stream-window}, {@code http.max-open-files}</td><td>the limits of every listener</td></tr>
  *   <tr><td>{@code http.h2c}</td><td>whether the plain listeners serve HTTP/2 with prior knowledge ({@code true})</td></tr>
  *   <tr><td>{@code http.mount.<name>.*}</td><td>the mounts ({@link MountSettings})</td></tr>
  * </table>
@@ -162,8 +162,8 @@ public final class ServerSettings {
 
     /**
      * Sets on {@code builder} the limits every listener applies: {@code http.max-connections},
-     * {@code http.max-connections-per-address}, {@code http.stream-idle-timeout}, {@code http.http2-connection-window}
-     * and {@code http.http2-stream-window}, Chappe's defaults for those that are not set; and
+     * {@code http.max-connections-per-address}, {@code http.stream-idle-timeout}, {@code http.http2-connection-window},
+     * {@code http.http2-stream-window} and {@code http.max-open-files}, Chappe's defaults for those that are not set; and
      * {@code http.h2c=false}, when set, as {@link Server.Builder#http2Cleartext(boolean)}.
      */
     public Server.Builder applyLimits(Server.Builder builder) {

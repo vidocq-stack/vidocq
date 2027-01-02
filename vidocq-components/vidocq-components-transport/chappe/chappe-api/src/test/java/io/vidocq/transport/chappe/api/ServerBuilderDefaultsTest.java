@@ -69,6 +69,13 @@ class ServerBuilderDefaultsTest {
     }
 
     @Test
+    void anOlderBuilderRefusesALimitOfOpenFiles() {
+        var e = assertThrows(UnsupportedOperationException.class, () -> older.maxOpenFiles(10));
+
+        assertEquals("maxOpenFiles is not supported by " + OlderBuilder.class.getName(), e.getMessage());
+    }
+
+    @Test
     void anOlderBuilderRefusesExemptions() {
         Predicate<InetAddress> proxies = InetAddress::isLoopbackAddress;
 
@@ -130,6 +137,11 @@ class ServerBuilderDefaultsTest {
 
         @Override
         public Server.Builder http2StreamWindow(int bytes) {
+            return this;
+        }
+
+        @Override
+        public Server.Builder maxOpenFiles(int max) {
             return this;
         }
 

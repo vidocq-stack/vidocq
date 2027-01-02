@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
@@ -129,6 +130,19 @@ public final class HttpRequestImpl implements Request, Headers {
         setSecure(info.secure());
     }
 
+    /**
+     * Sets the count of the files the connection and the server hold open, once, when the connection or stream is
+     * created; {@link #reset()} keeps it. A request that is given none counts no file.
+     */
+    public void initOpenFiles(OpenFiles openFiles) {
+        this.openFiles = Objects.requireNonNull(openFiles, "openFiles");
+    }
+
+    @Override
+    public OpenFiles openFiles() {
+        return openFiles;
+    }
+
     /** Sets the HTTP/2 stream id, once, when the stream is created; {@link #reset()} keeps it. */
     public void initStreamId(int streamId) {
         this.streamId = streamId;
@@ -143,6 +157,7 @@ public final class HttpRequestImpl implements Request, Headers {
     private boolean secure;
     private TlsInfo tls;
     private long connectionId;
+    private OpenFiles openFiles = OpenFiles.unlimited();
     private int streamId; // 0 = unset (HTTP/1.1)
     private String scheme = "http";
 

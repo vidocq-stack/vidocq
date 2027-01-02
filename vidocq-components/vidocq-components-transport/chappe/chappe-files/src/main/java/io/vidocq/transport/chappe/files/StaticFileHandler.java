@@ -27,6 +27,7 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -58,6 +59,8 @@ import io.vidocq.transport.chappe.api.Filter;
 import io.vidocq.transport.chappe.api.Handler;
 import io.vidocq.transport.chappe.api.HttpMethod;
 import io.vidocq.transport.chappe.api.MimeTypes;
+import io.vidocq.transport.chappe.api.OpenFile;
+import io.vidocq.transport.chappe.api.OpenFiles;
 import io.vidocq.transport.chappe.api.Request;
 import io.vidocq.transport.chappe.api.Response;
 import io.vidocq.transport.chappe.api.StatusCode;
@@ -227,14 +230,33 @@ public final class StaticFileHandler implements Handler {
         // Whether the answer depends on Accept-Encoding, a sidecar or not: every answer of the path says so, a fallback
         // as well, or a shared cache serves it to a client that accepts the sidecar (BUG-20261211-16).
         boolean varies = mayServePrecompressed(relative);
-        Response response = servePrecompressed(request, relative);
-        if (response == null) response = serveFromSources(request, relative, varies);
-        if (response == null) response = serveCleanUrl(request, relative, varies);
-        if (response == null) response = serveConfiguredFallback(request, varies);
+        Response response;
+        try {
+            response = servePrecompressed(request, relative);
+            if (response == null) response = serveFromSources(request, relative, varies);
+            if (response == null) response = serveCleanUrl(request, relative, varies);
+            if (response == null) response = serveConfiguredFallback(request, varies);
+        } catch (NoFreePlaceException _) {
+            // Every file the connection or the server may hold open is: answer at once, holding nothing, instead of
+            // queueing the request behind the files of slow clients (BUG-20270102-06).
+            return Response.builder()
+                    .status(StatusCode.SERVICE_UNAVAILABLE)
+                    .header("Retry-After", "1")
+                    .build();
+        }
         if (response != null) return response;
         var notFound = Response.builder().status(StatusCode.NOT_FOUND);
         if (varies) notFound.header(VARY, ACCEPT_ENCODING);
         return notFound.build();
+    }
+
+    /** Thrown when a file could not be opened because the connection or the server holds as many open as it may. */
+    private static final class NoFreePlaceException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        NoFreePlaceException() {
+            super(null, null, false, false);
+        }
     }
 
     /** Precompression: tries .br then .gz if the client accepts them; {@code null} when none applies. */
@@ -243,7 +265,7 @@ public final class StaticFileHandler implements Handler {
         String acceptEnc = request.header(ACCEPT_ENCODING).orElse(null);
         for (var sidecar : SIDECARS) {
             if (AcceptEncoding.accepts(acceptEnc, sidecar.encoding())) {
-                var resource = resolveFirst(relative + sidecar.suffix());
+                var resource = resolveFirst(relative + sidecar.suffix(), request);
                 if (resource != null) {
                     return serveEncoded(request, resource, relative + sidecar.suffix(), sidecar.encoding());
                 }
@@ -264,12 +286,12 @@ public final class StaticFileHandler implements Handler {
                 return serveCached(request, cached, varies);
             }
         }
-        var resource = resolveFirst(relative);
+        var resource = resolveFirst(relative, request);
         if (resource == null) return null;
         var cached = cache != null ? cacheResource(relative, resource) : null;
-        return cached != null
-                ? serveCached(request, cached, varies)
-                : serveResource(request, resource, StatusCode.OK, varies);
+        if (cached == null) return serveResource(request, resource, StatusCode.OK, varies);
+        resource.close(); // read into the cache: the answer comes from memory
+        return serveCached(request, cached, varies);
     }
 
     /**
@@ -334,7 +356,7 @@ public final class StaticFileHandler implements Handler {
         if (!cleanUrls) return null;
         String candidate = relative.endsWith("/") ? relative.substring(0, relative.length() - 1) : relative;
         if (candidate.isEmpty() || !lastSegmentHasNoExtension(candidate)) return null;
-        var resource = resolveFirst(candidate + ".html");
+        var resource = resolveFirst(candidate + ".html", request);
         return resource != null ? serveResource(request, resource, StatusCode.OK, varies) : null;
     }
 
@@ -345,10 +367,16 @@ public final class StaticFileHandler implements Handler {
         return null;
     }
 
-    /** The first source holding the path, or {@code null}. */
-    private ResolvedResource resolveFirst(String path) {
+    /**
+     * The first source holding the path, or {@code null}. A file of the filesystem is opened here, and counted in the
+     * places of {@code request} from now until the resource is closed or its body released.
+     *
+     * @throws NoFreePlaceException when the file exists and no place is free to open it
+     */
+    private ResolvedResource resolveFirst(String path, Request request) {
+        OpenFiles files = request.openFiles();
         for (var source : sources) {
-            var resource = source.resolve(path, indexFiles);
+            var resource = source.resolve(path, indexFiles, files);
             if (resource != null) {
                 return resource;
             }
@@ -365,19 +393,23 @@ public final class StaticFileHandler implements Handler {
      * (BUG-20261211-52).
      */
     private Response serveEncoded(Request request, ResolvedResource resource, String sidecarPath, String encoding) {
-        String etag = sidecarEtag(resource, encoding);
-        boolean notModified = notModified(request, etag, resource.lastModified());
-        var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
-        String original = sidecarPath.substring(0, sidecarPath.lastIndexOf('.'));
-        if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(original));
-        builder.header("Content-Encoding", encoding);
-        if (etag != null) builder.header(ETAG, etag);
-        if (resource.lastModified() != null) {
-            builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
+        try {
+            String etag = sidecarEtag(resource, encoding);
+            boolean notModified = notModified(request, etag, resource.lastModified());
+            var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
+            String original = sidecarPath.substring(0, sidecarPath.lastIndexOf('.'));
+            if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(original));
+            builder.header("Content-Encoding", encoding);
+            if (etag != null) builder.header(ETAG, etag);
+            if (resource.lastModified() != null) {
+                builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
+            }
+            addCachingHeaders(builder, true);
+            return withBody(builder, resource, notModified);
+        } catch (RuntimeException e) {
+            resource.close();
+            throw e;
         }
-        addCachingHeaders(builder, true);
-        if (!notModified) builder.body(resource.toBody());
-        return builder.build();
     }
 
     /**
@@ -453,7 +485,7 @@ public final class StaticFileHandler implements Handler {
 
     private Response serveFallback(Request request, String fallbackPath, StatusCode status, boolean varies) {
         String fb = fallbackPath.startsWith("/") ? fallbackPath.substring(1) : fallbackPath;
-        var resource = resolveFirst(fb);
+        var resource = resolveFirst(fb, request);
         return resource != null ? serveResource(request, resource, status, varies) : null;
     }
 
@@ -465,14 +497,31 @@ public final class StaticFileHandler implements Handler {
      * BUG-20261210-142).
      */
     private Response serveResource(Request request, ResolvedResource resource, StatusCode status, boolean varies) {
-        boolean notModified = StatusCode.OK.equals(status) && notModified(request, null, resource.lastModified());
-        var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : status);
-        if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(resource.name()));
-        if (resource.lastModified() != null) {
-            builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
+        try {
+            boolean notModified = StatusCode.OK.equals(status) && notModified(request, null, resource.lastModified());
+            var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : status);
+            if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(resource.name()));
+            if (resource.lastModified() != null) {
+                builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
+            }
+            addCachingHeaders(builder, varies);
+            return withBody(builder, resource, notModified);
+        } catch (RuntimeException e) {
+            resource.close();
+            throw e;
         }
-        addCachingHeaders(builder, varies);
-        if (!notModified) builder.body(resource.toBody());
+    }
+
+    /**
+     * The response with the body of {@code resource}, which then owns the file it holds open and closes it when it is
+     * released; with none for a {@code 304}, and the file closed at once.
+     */
+    private static Response withBody(Response.Builder builder, ResolvedResource resource, boolean notModified) {
+        if (notModified) {
+            resource.close();
+        } else {
+            builder.body(resource.toBody());
+        }
         return builder.build();
     }
 
@@ -555,6 +604,9 @@ public final class StaticFileHandler implements Handler {
         byte[] data;
         try (var is = resource.inputStream()) {
             data = is.readAllBytes();
+        } catch (IOException | RuntimeException e) {
+            resource.close();
+            throw e;
         }
         String etag = "\"" + computeEtag(data) + "\"";
         String contentType = MimeTypes.detect(resource.name());
@@ -629,28 +681,43 @@ public final class StaticFileHandler implements Handler {
             long size,
             Instant lastModified,
             java.util.function.Supplier<InputStream> streamSupplier,
-            Path filePath) {
+            OpenFile file) {
+        /** A stream of the bytes; for a file, one of the descriptor it holds open, which closing it leaves open. */
         InputStream inputStream() {
-            return streamSupplier.get();
+            return file != null ? file.inputStream() : streamSupplier.get();
         }
 
+        /** The body; for a file, one that sends the descriptor held open and closes it when it is released. */
         Body toBody() {
-            if (filePath != null) {
-                return Body.ofFile(filePath);
-            }
-            return Body.of(streamSupplier.get(), size);
+            return file != null ? file.body() : Body.of(streamSupplier.get(), size);
+        }
+
+        /** Closes the file held open, once; nothing for a resource of the class path. */
+        void close() {
+            if (file != null) file.close();
         }
     }
 
     /** Resource source (filesystem or classpath). */
     private sealed interface ResourceSource {
-        ResolvedResource resolve(String relative, List<String> indexFiles);
+        /**
+         * The resource of {@code relative}, or {@code null}; a file of the filesystem comes open, counted in {@code
+         * files}.
+         *
+         * @throws NoFreePlaceException when the file exists and {@code files} has no place free for it
+         */
+        ResolvedResource resolve(String relative, List<String> indexFiles, OpenFiles files);
     }
 
-    /** Filesystem source. */
+    /**
+     * Filesystem source. A file is opened once, right after its path was checked to lie under the root, on its real
+     * path and without following a link at its last segment: its size, its bytes (cache, tag) and its body all come
+     * from that descriptor, so a file replaced by a link afterwards is not the one that is served (BUG-20270102-06).
+     * A link inside the root that points inside it is served, as before.
+     */
     private record PathSource(Path root) implements ResourceSource {
         @Override
-        public ResolvedResource resolve(String relative, List<String> indexFiles) {
+        public ResolvedResource resolve(String relative, List<String> indexFiles, OpenFiles files) {
             try {
                 Path rootReal = root.toRealPath();
                 Path file = root.resolve(relative).normalize();
@@ -664,26 +731,24 @@ public final class StaticFileHandler implements Handler {
                 // expose a file outside of it, so compare canonical paths (security audit F-08).
                 Path real = file.toRealPath();
                 if (!real.startsWith(rootReal)) return null;
-
-                Instant lastMod = Files.getLastModifiedTime(file).toInstant().truncatedTo(ChronoUnit.SECONDS);
-                long size = Files.size(file);
-                Path f = file;
-                return new ResolvedResource(
-                        real.toString(),
-                        file.getFileName().toString(),
-                        size,
-                        lastMod,
-                        () -> {
-                            try {
-                                return Files.newInputStream(f);
-                            } catch (IOException e) {
-                                throw new UncheckedIOException(e);
-                            }
-                        },
-                        f);
+                return open(real, file.getFileName().toString(), files);
             } catch (IOException _) {
                 return null;
             }
+        }
+
+        /** Opens {@code real}, and reads what the answer says of the file: its size from the descriptor. */
+        private static ResolvedResource open(Path real, String name, OpenFiles files) throws IOException {
+            Instant lastMod = Files.getLastModifiedTime(real, LinkOption.NOFOLLOW_LINKS)
+                    .toInstant()
+                    .truncatedTo(ChronoUnit.SECONDS);
+            OpenFile open;
+            try {
+                open = OpenFile.open(real, files);
+            } catch (OpenFiles.ExhaustedException _) {
+                throw new NoFreePlaceException();
+            }
+            return new ResolvedResource(real.toString(), name, open.size(), lastMod, null, open);
         }
 
         /** The first index file the directory holds, or {@code null}. */
@@ -714,7 +779,7 @@ public final class StaticFileHandler implements Handler {
          * chappe-static-index-maven-plugin, then by URL.
          */
         @Override
-        public ResolvedResource resolve(String relative, List<String> indexFiles) {
+        public ResolvedResource resolve(String relative, List<String> indexFiles, OpenFiles files) {
             String name = basePath.isEmpty() ? relative : basePath + SEPARATOR + relative;
             ResolvedResource indexed = firstMatch(name, relative, indexFiles, this::fileByIndex);
             return indexed != null ? indexed : firstMatch(name, relative, indexFiles, this::fileByUrl);
@@ -786,7 +851,7 @@ public final class StaticFileHandler implements Handler {
                                 throw new UncheckedIOException(e);
                             }
                         },
-                        null); // no filePath for classpath (no zero-copy)
+                        null); // no open file for classpath (no zero-copy)
             } catch (IOException _) {
                 return null;
             } finally {

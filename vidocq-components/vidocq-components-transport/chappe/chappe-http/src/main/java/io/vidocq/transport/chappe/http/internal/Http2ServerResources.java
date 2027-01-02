@@ -22,20 +22,30 @@ package io.vidocq.transport.chappe.http.internal;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 
+import io.vidocq.transport.chappe.api.OpenFiles;
+
 /**
  * What a server shares with each of its HTTP/2 connections: the ledger of the handlers its ended connections left
  * running (BUG-20261204-02), and the executor that runs the handler of each stream, so that stopping the server
- * interrupts them and waits for them (BUG-20261209-113). Not an API: exported to {@code io.vidocq.transport.chappe.core} alone.
+ * interrupts them and waits for them (BUG-20261209-113), and the count of the files the server holds open at once
+ * (BUG-20270102-06). Not an API: exported to {@code io.vidocq.transport.chappe.core} alone.
  *
  * @param orphanedHandlers the handlers left running by the server's ended connections, by peer
  * @param streamExecutor   runs the handler of each stream, one task per stream, each on a thread of its own; a task
  *                         it rejects is a stream refused
+ * @param openFiles        the files the server holds open at once to send them, for every connection of the server
  */
-public record Http2ServerResources(OrphanedHandlers orphanedHandlers, Executor streamExecutor) {
+public record Http2ServerResources(OrphanedHandlers orphanedHandlers, Executor streamExecutor, OpenFiles openFiles) {
 
-    /** Checks that neither is {@code null}. */
+    /** Checks that none is {@code null}. */
     public Http2ServerResources {
         Objects.requireNonNull(orphanedHandlers, "orphanedHandlers");
         Objects.requireNonNull(streamExecutor, "streamExecutor");
+        Objects.requireNonNull(openFiles, "openFiles");
+    }
+
+    /** The resources of a server that counts no open file. */
+    public Http2ServerResources(OrphanedHandlers orphanedHandlers, Executor streamExecutor) {
+        this(orphanedHandlers, streamExecutor, OpenFiles.unlimited());
     }
 }

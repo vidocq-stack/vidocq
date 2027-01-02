@@ -49,6 +49,7 @@ import io.vidocq.transport.chappe.api.FileBody;
 import io.vidocq.transport.chappe.api.Handler;
 import io.vidocq.transport.chappe.api.Headers;
 import io.vidocq.transport.chappe.api.HttpMethod;
+import io.vidocq.transport.chappe.api.OpenFiles;
 import io.vidocq.transport.chappe.api.RequestBodyTooLargeException;
 import io.vidocq.transport.chappe.api.RequestContext;
 import io.vidocq.transport.chappe.api.Response;
@@ -164,6 +165,13 @@ public final class Http2Connection {
     static final int MAX_OPEN_FILE_BODIES = 16;
 
     private final Semaphore fileBodyPermits = new Semaphore(MAX_OPEN_FILE_BODIES);
+
+    /**
+     * What a handler of this connection takes a file from ({@code Request#openFiles()}): a place of the permits above,
+     * which it keeps until the body of the file ends, and a place of the server, for all its connections
+     * (BUG-20270102-06).
+     */
+    private final OpenFiles openFiles;
 
     /** Longest wait applied, about 73 years: the saturation the other timeouts apply (CHAPPE-022). */
     private static final long MAX_WAIT_NANOS = Long.MAX_VALUE / 4;
@@ -416,6 +424,7 @@ public final class Http2Connection {
             ByteBuffer readBuffer,
             Http2ServerResources server) {
         this.streamExecutor = server.streamExecutor();
+        this.openFiles = OpenFiles.of(fileBodyPermits).and(server.openFiles());
         this.orphanedHandlers = server.orphanedHandlers();
         this.peer = connectionInfo == null ? null : OrphanedHandlers.peerOf(connectionInfo.remoteAddress());
         this.readChannel = readChannel;
@@ -799,6 +808,7 @@ public final class Http2Connection {
         stream.connectionCredit(this::creditConnectionWindow);
         stream.bodyBudget(requestBodyBudget, peer);
         stream.request().initConnectionInfo(connectionInfo);
+        stream.request().initOpenFiles(openFiles);
         stream.request().initStreamId(streamId);
         // Its response ended: its handler's place is given back before the peer can see it, within a bound
         // (BUG-20261211-06).
@@ -2010,7 +2020,8 @@ public final class Http2Connection {
         // takes a permit of the connection, so that a peer that opens its windows a few bytes at a time holds a few
         // descriptors only.
         if (limit != 0) awaitOpenSendWindow(stream, limit);
-        boolean file = body instanceof FileBody && limit != 0;
+        // A file opened by the handler holds its permit from its opening: it is counted already (BUG-20270102-06).
+        boolean file = body instanceof FileBody fb && fb.heldChannel() == null && limit != 0;
         if (file) acquireFileBodyPermit(stream);
         try (InputStream is = body.asInputStream()) {
             byte[] buf = new byte[DATA_CHUNK_SIZE];

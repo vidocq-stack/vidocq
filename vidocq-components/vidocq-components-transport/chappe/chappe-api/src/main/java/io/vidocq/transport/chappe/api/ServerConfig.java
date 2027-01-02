@@ -171,6 +171,14 @@ import javax.net.ssl.SSLContext;
  *     is reset, against the connection window. From {@value #MIN_HTTP2_WINDOW} (the HTTP/2 default) to {@value
  *     #MAX_HTTP2_WINDOW} (RFC 9113 section 6.9.1), and at most {@code http2ConnectionWindow}: a stream cannot hold more
  *     than its connection, so a wider stream window is refused
+ * @param maxOpenFiles most files the server holds open at once to send them (default: {@value
+ *     #DEFAULT_MAX_OPEN_FILES}), counted from the moment a handler opens one for its response ({@link
+ *     Request#openFiles()}, as {@code StaticFileHandler} does) to the end of its body. A request that finds no place
+ *     free gets {@code 503}, and holds nothing while it waits for none. Each HTTP/2 connection also holds at most 16
+ *     such files at once, whatever this limit. One descriptor is held per file, so keep the limit well below the file
+ *     descriptor limit of the process, with {@code maxConnections} and the descriptors of the application.
+ *     {@value #UNLIMITED_CONNECTIONS} for no limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are
+ *     refused
  */
 public record ServerConfig(
         String host,
@@ -192,7 +200,11 @@ public record ServerConfig(
         int maxConnectionsPerAddress,
         int http2ConnectionWindow,
         int http2StreamWindow,
-        ConnectionShares connectionShares) {
+        ConnectionShares connectionShares,
+        int maxOpenFiles) {
+
+    /** The default {@code maxOpenFiles}: 256 files, a fraction of the descriptors a process usually may open. */
+    public static final int DEFAULT_MAX_OPEN_FILES = 256;
 
     /** The default {@code maxConnections}. */
     public static final int DEFAULT_MAX_CONNECTIONS = 10_000;
@@ -212,7 +224,7 @@ public record ServerConfig(
     /** The most {@code http2ConnectionWindow} or {@code http2StreamWindow}: the largest HTTP/2 window, 2^31-1. */
     public static final int MAX_HTTP2_WINDOW = Integer.MAX_VALUE;
 
-    /** The {@code maxConnections} or {@code maxConnectionsPerAddress} that sets no limit. */
+    /** The {@code maxConnections}, {@code maxConnectionsPerAddress} or {@code maxOpenFiles} that sets no limit. */
     public static final int UNLIMITED_CONNECTIONS = -1;
 
     /** The default {@code streamIdleTimeout}. */
@@ -226,7 +238,8 @@ public record ServerConfig(
      *     {@code sslContext} is {@code null}, when {@code maxDrainSize} is negative, or when {@code maxConnections}
      *     or {@code maxConnectionsPerAddress} is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}, when
      *     {@code http2ConnectionWindow} or {@code http2StreamWindow} is outside {@value #MIN_HTTP2_WINDOW} to
-     *     {@value #MAX_HTTP2_WINDOW}, or when {@code http2StreamWindow} exceeds {@code http2ConnectionWindow}
+     *     {@value #MAX_HTTP2_WINDOW}, or when {@code http2StreamWindow} exceeds {@code http2ConnectionWindow}, or when
+     *     {@code maxOpenFiles} is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}
      */
     public ServerConfig {
         Objects.requireNonNull(clientAuth, "clientAuth");
@@ -237,6 +250,7 @@ public record ServerConfig(
         if (maxDrainSize < 0) throw new IllegalArgumentException("maxDrainSize must be >= 0, got " + maxDrainSize);
         checkConnectionLimit("maxConnections", maxConnections);
         checkConnectionLimit("maxConnectionsPerAddress", maxConnectionsPerAddress);
+        checkConnectionLimit("maxOpenFiles", maxOpenFiles);
         checkHttp2Window("http2ConnectionWindow", http2ConnectionWindow);
         checkHttp2Window("http2StreamWindow", http2StreamWindow);
         if (http2StreamWindow > http2ConnectionWindow) {
@@ -263,8 +277,58 @@ public record ServerConfig(
     }
 
     /**
-     * The configuration without {@code connectionShares}, which gets {@link ConnectionShares#DEFAULT}: the canonical
-     * constructor of the releases before that component.
+     * The configuration without {@code maxOpenFiles}, which gets its default ({@value #DEFAULT_MAX_OPEN_FILES}): the
+     * canonical constructor of the releases before that component.
+     */
+    @SuppressWarnings("java:S107") // the canonical constructor of the previous release, kept for its callers
+    public ServerConfig(
+            String host,
+            int port,
+            int backlog,
+            Duration readTimeout,
+            Duration writeTimeout,
+            Duration idleTimeout,
+            long maxRequestSize,
+            int maxHeaderSize,
+            long maxDrainSize,
+            SSLContext sslContext,
+            ClientAuth clientAuth,
+            List<String> alpnProtocols,
+            Duration shutdownGracePeriod,
+            boolean exposeBuildInfo,
+            int maxConnections,
+            Duration streamIdleTimeout,
+            int maxConnectionsPerAddress,
+            int http2ConnectionWindow,
+            int http2StreamWindow,
+            ConnectionShares connectionShares) {
+        this(
+                host,
+                port,
+                backlog,
+                readTimeout,
+                writeTimeout,
+                idleTimeout,
+                maxRequestSize,
+                maxHeaderSize,
+                maxDrainSize,
+                sslContext,
+                clientAuth,
+                alpnProtocols,
+                shutdownGracePeriod,
+                exposeBuildInfo,
+                maxConnections,
+                streamIdleTimeout,
+                maxConnectionsPerAddress,
+                http2ConnectionWindow,
+                http2StreamWindow,
+                connectionShares,
+                DEFAULT_MAX_OPEN_FILES);
+    }
+
+    /**
+     * The configuration without {@code connectionShares}, which gets {@link ConnectionShares#DEFAULT}, nor {@code
+     * maxOpenFiles}, which gets its default: the canonical constructor of the releases before those components.
      */
     @SuppressWarnings("java:S107") // the canonical constructor of the previous release, kept for its callers
     public ServerConfig(
@@ -307,7 +371,8 @@ public record ServerConfig(
                 maxConnectionsPerAddress,
                 http2ConnectionWindow,
                 http2StreamWindow,
-                ConnectionShares.DEFAULT);
+                ConnectionShares.DEFAULT,
+                DEFAULT_MAX_OPEN_FILES);
     }
 
     /**
@@ -494,7 +559,9 @@ public record ServerConfig(
             DEFAULT_STREAM_IDLE_TIMEOUT,
             DEFAULT_MAX_CONNECTIONS_PER_ADDRESS,
             DEFAULT_HTTP2_CONNECTION_WINDOW,
-            DEFAULT_HTTP2_STREAM_WINDOW);
+            DEFAULT_HTTP2_STREAM_WINDOW,
+            ConnectionShares.DEFAULT,
+            DEFAULT_MAX_OPEN_FILES);
 
     /** {@code true} if TLS is enabled. */
     public boolean tlsEnabled() {

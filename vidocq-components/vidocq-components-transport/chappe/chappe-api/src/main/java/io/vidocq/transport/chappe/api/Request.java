@@ -159,6 +159,15 @@ public interface Request {
         return false;
     }
 
+    /**
+     * The count of the files the server holds open at once, that a handler takes a place in when it opens a file for
+     * its response ({@link OpenFile#open}): the places of this request's connection and of the server, both. Without
+     * a limit ({@link OpenFiles#unlimited()}) by default, for a request no server counts.
+     */
+    default OpenFiles openFiles() {
+        return OpenFiles.unlimited();
+    }
+
     /** URI scheme: "http" or "https". */
     default String scheme() {
         return isSecure() ? "https" : "http";

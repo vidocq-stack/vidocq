@@ -809,19 +809,31 @@ public final class HttpResponseWriter {
      * the connection.
      */
     private void transferFile(FileBody fb, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
-        long timeoutNanos = ConnectionWatchdog.nanos(writeTimeout);
+        // A file the handler opened is sent from its descriptor, which the body closes when it is released: the name
+        // it was found under is not looked up again (BUG-20270102-06).
+        FileChannel held = fb.heldChannel();
+        if (held != null) {
+            transferFrom(held, fb, buffer, channel);
+            return;
+        }
         try (var fc = FileChannel.open(fb.path(), StandardOpenOption.READ)) {
-            long position = fb.offset();
-            long end = position + fb.contentLength();
-            while (position < end) {
-                long count = Math.min(end - position, MAX_TRANSFER);
-                // Without a watchdog, no sendfile: its copy below is bounded by BoundedWrites.
-                long sent = watchdog != null ? watchdog.transferTo(fc, position, count, channel, timeoutNanos) : 0;
-                if (sent == 0) {
-                    sent = copyFileOnce(fc, position, count, buffer, channel);
-                }
-                position += sent;
+            transferFrom(fc, fb, buffer, channel);
+        }
+    }
+
+    private void transferFrom(FileChannel fc, FileBody fb, ByteBuffer buffer, WritableByteChannel channel)
+            throws IOException {
+        long timeoutNanos = ConnectionWatchdog.nanos(writeTimeout);
+        long position = fb.offset();
+        long end = position + fb.contentLength();
+        while (position < end) {
+            long count = Math.min(end - position, MAX_TRANSFER);
+            // Without a watchdog, no sendfile: its copy below is bounded by BoundedWrites.
+            long sent = watchdog != null ? watchdog.transferTo(fc, position, count, channel, timeoutNanos) : 0;
+            if (sent == 0) {
+                sent = copyFileOnce(fc, position, count, buffer, channel);
             }
+            position += sent;
         }
     }
 

@@ -175,6 +175,22 @@ public final class HttpConnection {
             ServerConfig config,
             ByteBuffer prefilledBuffer,
             ByteBuffer writeBuffer) {
+        this(channels, connectionInfo, handler, config, prefilledBuffer, writeBuffer, OpenFiles.unlimited());
+    }
+
+    /**
+     * Constructor of a server's connection: {@code openFiles} counts the files the server holds open at once, for every
+     * connection, and is what a handler of this connection takes its file from ({@link Request#openFiles()}). A
+     * connection serves one request at a time, so it holds at most one file of its own.
+     */
+    public HttpConnection(
+            Channels channels,
+            ConnectionInfo connectionInfo,
+            Handler handler,
+            ServerConfig config,
+            ByteBuffer prefilledBuffer,
+            ByteBuffer writeBuffer,
+            OpenFiles openFiles) {
         this.readChannel = channels.read();
         this.writeChannel = channels.write();
         this.closeable = channels.closeable();
@@ -205,6 +221,7 @@ public final class HttpConnection {
 
         // Connection-level metadata, once: reset() keeps it across keep-alive requests.
         request.initConnectionInfo(connectionInfo);
+        request.initOpenFiles(openFiles);
         request.disconnectArmer(this::armDisconnectProbe);
     }
 

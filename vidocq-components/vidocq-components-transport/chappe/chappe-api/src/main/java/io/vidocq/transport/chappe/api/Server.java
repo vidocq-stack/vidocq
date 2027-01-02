@@ -208,6 +208,24 @@ public interface Server extends AutoCloseable {
         }
 
         /**
+         * Most files the server holds open at once to send them (default: {@value
+         * ServerConfig#DEFAULT_MAX_OPEN_FILES}), from the moment a handler opens one for its response ({@link
+         * Request#openFiles()}, as {@code StaticFileHandler} does) to the end of its body: a request past it gets
+         * {@code 503}. {@value ServerConfig#UNLIMITED_CONNECTIONS} for no limit. See {@link
+         * ServerConfig#maxOpenFiles()}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         *
+         * @throws IllegalArgumentException if {@code max} is {@code 0} or below {@value
+         *     ServerConfig#UNLIMITED_CONNECTIONS}
+         */
+        default Builder maxOpenFiles(int max) {
+            throw new UnsupportedOperationException(
+                    "maxOpenFiles is not supported by " + getClass().getName());
+        }
+
+        /**
          * The client addresses {@code maxConnectionsPerAddress} does not apply to: the reverse proxies in front of the
          * server, whose address carries every client they forward (default: none). Their connections still count
          * against {@code maxConnections}; every other client keeps its limit. Tested on the address of each connection
