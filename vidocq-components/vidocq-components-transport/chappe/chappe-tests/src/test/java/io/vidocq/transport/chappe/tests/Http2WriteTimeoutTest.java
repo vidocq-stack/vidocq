@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -31,6 +32,7 @@ import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.security.KeyStore;
 import java.time.Duration;
+import java.util.Objects;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocket;
@@ -60,15 +62,28 @@ class Http2WriteTimeoutTest {
     private static final Duration WRITE_TIMEOUT = Duration.ofMillis(400);
 
     /**
-     * The bound of the slow-reader test. On loopback, a reader that pauses lets the receive window
-     * close, and the kernel then holds even a small write for about 420 ms (measured on macOS) before
-     * it reopens: a 400 ms bound would cut a healthy reader there. 2 s stays far below the 6.4 s the
-     * whole response takes, so a bound on the response instead of on each write would still cut it.
+     * The bound of the slow-reader test.
+     *
+     * <p>Once the kernel buffers are full, a blocked write does not resume as the reader drains: the
+     * kernel wakes the writer only when a large part of its send buffer is free again (on Linux
+     * loopback, whose 64 KiB MTU sizes that buffer at 2 MiB from the start, about 1.4 MiB). A single
+     * 16 KiB write therefore waits for the reader to drain about 1.4 MiB, however steadily it reads.
+     * At {@link #SLOW_READER_CHUNK} every {@link #SLOW_READER_PAUSE_MS} ms (6.4 MiB/s) that wait is
+     * about 240 ms (measured on Linux, JDK 25), eight times below this bound. The test used to read
+     * 64 KiB every 100 ms: the wait was then 2.2 s, above the bound, and a healthy reader was cut as
+     * soon as a 4 MiB body no longer fitted in the buffers, which depends on the machine.</p>
+     *
+     * <p>The wait and the length of the response both scale with the reader's rate, so a slower,
+     * loaded machine keeps the ratio between them. The body, {@link #BIG}, is several times what the
+     * buffers hold: the server's writes span about 4 s, twice this bound, which the test checks, so a
+     * bound on the whole response instead of on each write would still be caught.</p>
      */
     private static final Duration SLOW_READER_WRITE_TIMEOUT = Duration.ofSeconds(2);
 
+    private static final int SLOW_READER_CHUNK = 64 * 1024;
+    private static final long SLOW_READER_PAUSE_MS = 10;
+
     private static final int BIG = 32 * 1024 * 1024;
-    private static final int MEDIUM = 4 * 1024 * 1024;
     private static final int ONE_MIB = 1024 * 1024;
     private static final int SETTINGS_INITIAL_WINDOW_SIZE = 0x4;
     private static final int MAX_WINDOW = Integer.MAX_VALUE; // 2^31 - 1
@@ -78,6 +93,9 @@ class Http2WriteTimeoutTest {
     private static SSLContext clientContext;
 
     private Server server;
+
+    /** When the server took the last bytes of {@code /slow}, from {@link System#nanoTime()}. */
+    private volatile long slowBodyDrainedAt;
 
     @BeforeAll
     static void tls() throws Exception {
@@ -126,18 +144,19 @@ class Http2WriteTimeoutTest {
     }
 
     /**
-     * A reader that drains 64 KiB every 100 ms makes progress, so it is never cut, although the
-     * whole response takes longer than {@code writeTimeout}.
+     * A reader that drains 64 KiB every 10 ms makes progress, so it is never cut, although the
+     * server's writes, which wait on it, span longer than {@code writeTimeout}.
      */
     @Test
     void aSlowButProgressingReaderIsNotCut() throws Exception {
         startServer(null, SLOW_READER_WRITE_TIMEOUT);
-        // Default socket buffers: they fill well before 4 MiB, so the flushes do wait on this reader.
+        // Default socket buffers: they hold a few MiB of the 32 MiB, so the flushes do wait on this reader.
         try (var socket = new Socket()) {
             socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.port()), 5_000);
             socket.setSoTimeout(5_000);
             var h2 = H2TestConnection.over(socket);
-            requestWithOpenWindows(h2, "/medium");
+            long start = System.nanoTime();
+            requestWithOpenWindows(h2, "/slow");
 
             long received = 0;
             long sinceSleep = 0;
@@ -156,14 +175,21 @@ class Http2WriteTimeoutTest {
                 if (f.type() == TYPE_DATA) {
                     received += f.payload().length;
                     sinceSleep += f.payload().length;
-                    if (sinceSleep >= 64 * 1024) {
+                    if (sinceSleep >= SLOW_READER_CHUNK) {
                         sinceSleep = 0;
-                        Thread.sleep(100); // NOSONAR java:S2925 - a slow reader is the scenario
+                        Thread.sleep(SLOW_READER_PAUSE_MS); // NOSONAR java:S2925 - a slow reader is the scenario
                     }
                 }
                 ended = f.endStream();
             }
-            assertEquals(MEDIUM, received, "the whole body arrives, up to END_STREAM");
+            assertEquals(BIG, received, "the whole body arrives, up to END_STREAM");
+            // The server takes the last bytes of the body once all but its last flushes have gone out:
+            // its writes waited on this reader for longer than writeTimeout, so a bound on the whole
+            // response instead of on each write would have cut it.
+            Duration writing = Duration.ofNanos(slowBodyDrainedAt - start);
+            assertTrue(
+                    writing.compareTo(SLOW_READER_WRITE_TIMEOUT) > 0,
+                    "the server's writes must wait on the reader for longer than writeTimeout, they took " + writing);
         }
     }
 
@@ -221,16 +247,15 @@ class Http2WriteTimeoutTest {
 
     private void startServer(SSLContext tls, Duration writeTimeout) {
         byte[] big = new byte[BIG];
-        byte[] medium = new byte[MEDIUM];
         byte[] mib = new byte[ONE_MIB];
         var builder = Server.builder()
                 .port(0)
                 .writeTimeout(writeTimeout)
                 .idleTimeout(Duration.ofSeconds(30)) // keep the unrelated idle timeout out of the way
                 .handler(req -> switch (req.path()) {
-                    case "/big" -> octets(big);
-                    case "/medium" -> octets(medium);
-                    case "/mib" -> octets(mib);
+                    case "/big" -> octets(Body.of(big));
+                    case "/slow" -> octets(Body.of(new DrainClock(big), big.length));
+                    case "/mib" -> octets(Body.of(mib));
                     default -> Response.ok("small");
                 });
         if (tls != null) builder.tls(tls);
@@ -238,12 +263,44 @@ class Http2WriteTimeoutTest {
         server.start();
     }
 
-    private static Response octets(byte[] body) {
+    private static Response octets(Body body) {
         return Response.builder()
                 .status(StatusCode.OK)
                 .header("Content-Type", "application/octet-stream")
-                .body(Body.of(body))
+                .body(body)
                 .build();
+    }
+
+    /**
+     * A body the server reads as it sends it, which records in {@link #slowBodyDrainedAt} when the
+     * server took its last byte: the server reads a next chunk only once the previous flushes have
+     * gone out, so that time tells how long its writes waited on the reader.
+     */
+    private final class DrainClock extends InputStream {
+
+        private final byte[] bytes;
+        private int position;
+
+        DrainClock(byte[] bytes) {
+            this.bytes = bytes;
+        }
+
+        @Override
+        public int read() {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) < 0 ? -1 : one[0] & 0xFF;
+        }
+
+        @Override
+        public int read(byte[] target, int offset, int length) {
+            Objects.checkFromIndexSize(offset, length, target.length);
+            if (position == bytes.length) return -1;
+            int n = Math.min(length, bytes.length - position);
+            System.arraycopy(bytes, position, target, offset, n);
+            position += n;
+            if (position == bytes.length) slowBodyDrainedAt = System.nanoTime();
+            return n;
+        }
     }
 
     private Socket plainSocket() throws IOException {
