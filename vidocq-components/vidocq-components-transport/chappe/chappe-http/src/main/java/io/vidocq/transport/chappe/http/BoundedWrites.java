@@ -25,6 +25,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.WritableByteChannel;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Blocking channel writes bounded by a deadline — the Loom-friendly way.
@@ -45,6 +46,15 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * watchdog closes the channel at the deadline, which wakes the blocked write
  * with {@code AsynchronousCloseException} (surfaced as an {@link IOException}
  * to the caller, who treats it as a lost connection).</p>
+ *
+ * <p>Until the deadline, the watchdog probes the write (BUG-20270102-07): it
+ * unparks the writing thread every {@link ConnectionWatchdog#probeNanos}, a
+ * quarter of the timeout, at most a second. Once the send buffer is full,
+ * Linux wakes a blocked write only when about a third of that buffer is free
+ * again, so a client that reads steadily but slowly would leave it parked past
+ * the deadline although the socket takes bytes. On a virtual thread, the JDK's
+ * write tries again after any wake-up and returns with what the socket took; a
+ * socket that takes nothing parks it again, and the deadline still fires.</p>
  */
 public final class BoundedWrites {
 
@@ -71,30 +81,46 @@ public final class BoundedWrites {
      */
     public static int writeWithTimeout(
             WritableByteChannel channel, Closeable closeable, ByteBuffer buf, Duration timeout) throws IOException {
-        if (timeout == null || timeout.isZero() || timeout.isNegative()) {
+        long timeoutNanos = ConnectionWatchdog.nanos(timeout);
+        if (timeoutNanos == 0) {
             return channel.write(buf);
         }
         var got = new AtomicBoolean();
-        Thread watchdog = Thread.ofVirtual().name("chappe-write-watchdog").start(() -> {
-            try {
-                Thread.sleep(timeout);
-            } catch (InterruptedException _) {
-                Thread.currentThread().interrupt(); // keep the status, though this thread ends here
-                return; // write completed, watchdog disarmed
-            }
-            if (!got.get()) {
-                try {
-                    closeable.close();
-                } catch (IOException _) {
-                    // already closing
-                }
-            }
-        });
+        Thread writer = Thread.currentThread();
+        Thread watchdog = Thread.ofVirtual()
+                .name("chappe-write-watchdog")
+                .start(() -> guard(writer, got, closeable, timeoutNanos));
         try {
             return channel.write(buf);
         } finally {
             got.set(true);
             watchdog.interrupt();
+        }
+    }
+
+    /**
+     * Probes the write of {@code writer} every {@link ConnectionWatchdog#probeNanos} until it returns, and closes
+     * {@code closeable} when it has not returned within {@code timeoutNanos}.
+     */
+    private static void guard(Thread writer, AtomicBoolean got, Closeable closeable, long timeoutNanos) {
+        long deadline = System.nanoTime() + timeoutNanos;
+        long probe = ConnectionWatchdog.probeNanos(timeoutNanos);
+        try {
+            for (long left = timeoutNanos; left > 0; left = deadline - System.nanoTime()) {
+                Thread.sleep(Duration.ofNanos(Math.min(probe, left)));
+                if (got.get()) return;
+                LockSupport.unpark(writer); // the JDK tries the write again: see the class comment
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt(); // keep the status, though this thread ends here
+            return; // write completed, watchdog disarmed
+        }
+        if (!got.get()) {
+            try {
+                closeable.close();
+            } catch (IOException _) {
+                // already closing
+            }
         }
     }
 }

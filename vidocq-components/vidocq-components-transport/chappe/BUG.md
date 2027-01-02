@@ -5,6 +5,47 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20270102-07 — `writeTimeout` cut a client that read steadily but slowly: Linux wakes a blocked write only once a third of the send buffer is free
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-write-timeout-progress)
+- **Module**: `chappe-http` (`ConnectionWatchdog`, `BoundedWrites`); every write bounded by `writeTimeout` goes through
+  one of them: HTTP/1.1 (plaintext, TLS, `sendfile` of a file body), HTTP/2 and gRPC (`Http2FrameWriter`, the gRPC
+  client's included), WebSocket frames and upgraded connections (`TimedWriteChannel`), the TLS engine's own records.
+- **Symptom**: a client reading a large response steadily, but slower than about 1.4 MiB per `writeTimeout`, was cut
+  although it made progress: about 47 KiB/s at the default of 30 s. Found by the flaky
+  `Http2WriteTimeoutTest.aSlowButProgressingReaderIsNotCut` (PR #1642; test fixed in #1643): at 640 KiB/s one 16 KiB
+  write waited 2.2 s, over its bound of 2 s.
+- **Minimal repro**: `SlowReaderWriteTimeoutTest` (HTTP/1.1: a body in memory, a file, TLS) and
+  `Http2WriteTimeoutTest.aReaderSlowerThanTheKernelWakesAWriteIsNotCut`: a 6 MiB body read 64 KiB every 50 ms
+  (1.28 MiB/s) with `writeTimeout` 500 ms; each was cut once the kernel buffers filled, at about 4.2 MiB.
+  `WriteProbeTest` reproduces it without a socket.
+- **Cause**: once the send buffer is full, Linux wakes a blocked write (`EPOLLOUT`) only when free space reaches half of
+  what is queued, about a third of the buffer: 1.4 MiB on loopback, where the 64 KiB MTU sizes the buffer at 2 MiB
+  from the start (the buffer grows to `net.ipv4.tcp_wmem`, 4 MiB by default). The socket takes bytes long before, but
+  the write parked on it is not told; the deadline of the write fired first. Measured in a standalone program, 16 KiB
+  blocking writes to a reader of 64 KiB every 100 ms: longest write 2,271 ms; at 64 KiB/s, 22.0 s.
+- **Options measured**: writes split into 1 KiB calls change nothing (longest write 2,267 ms): the threshold is on the
+  buffer, not on the write. A cap on `SO_SNDBUF` lowers the threshold with the buffer (208 KiB, the default
+  `net.core.wmem_max`: 302 ms at 640 KiB/s), costs nothing on loopback (2,425–2,518 MiB/s against 2,444–2,499 MiB/s
+  with autotuning, 4 GiB flat out) but limits every connection to its buffer per round trip on a real link (416 KiB
+  in flight: about 4 MiB/s at 100 ms), and still cuts a reader slower than the buffer's third per timeout.
+- **Fix**: the write is probed while it waits. Every quarter of `writeTimeout`, at most every second
+  (`ConnectionWatchdog.probeNanos`), the watchdog unparks the writing thread; on a virtual thread the JDK parks the write
+  with `LockSupport` and tries it again after any wake-up, as a spurious one may come at any time, so the write returns
+  with what the socket took and the next write arms a new deadline. A socket that takes nothing parks it again, and
+  the deadline fires at `writeTimeout` as before: a client that stopped reading got no write back in 6 s of probes
+  every 100 ms. Measured: longest write 201 ms at 640 KiB/s (probe every 100 ms), 1.0 s at 64 KiB/s (every second);
+  the same on a `java.net.Socket` stream (gRPC client), 2,250 ms without, 202 ms with; loopback throughput with a reader
+  that keeps up unchanged (2,469–2,510 MiB/s), since the probe only runs while a write waits. Every figure of this
+  entry: BENCH-20270102-01 (`chappe-bench/tools/WriteWakeup.java`).
+- **Not fixed**: the client's own kernel lets bytes through in steps of its receive window, which the server cannot see
+  below: measured on loopback with an autotuned receive buffer, 128 KiB, so the longest write is 128 KiB divided by the
+  client's rate (4 s at 32 KiB/s, 16 s at 8 KiB/s, 31 s at 4 KiB/s). At the default of 30 s the slowest client never
+  cut reads about 4.4 KiB/s, where it was about 47 KiB/s. A write made from a platform thread is not probed: the JDK
+  polls the socket in the kernel there, and the wake-up does not reach it. The server runs every connection on a
+  virtual thread.
+
 ## BUG-20270102-06 — a static file was checked by its path, then reopened by its path: a file replaced by a link in between was served
 
 - **Date**: 2027-01-02

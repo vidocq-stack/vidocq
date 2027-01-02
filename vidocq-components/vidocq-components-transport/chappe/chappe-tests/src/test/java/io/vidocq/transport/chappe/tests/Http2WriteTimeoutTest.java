@@ -83,6 +83,12 @@ class Http2WriteTimeoutTest {
     private static final int SLOW_READER_CHUNK = 64 * 1024;
     private static final long SLOW_READER_PAUSE_MS = 10;
 
+    /** The bound of the test of a reader slower than the kernel wakes a blocked write. */
+    private static final Duration KERNEL_WAKE_WRITE_TIMEOUT = Duration.ofMillis(500);
+
+    private static final long KERNEL_WAKE_PAUSE_MS = 50;
+    private static final int SIX_MIB = 6 * 1024 * 1024;
+
     private static final int BIG = 32 * 1024 * 1024;
     private static final int ONE_MIB = 1024 * 1024;
     private static final int SETTINGS_INITIAL_WINDOW_SIZE = 0x4;
@@ -158,30 +164,7 @@ class Http2WriteTimeoutTest {
             long start = System.nanoTime();
             requestWithOpenWindows(h2, "/slow");
 
-            long received = 0;
-            long sinceSleep = 0;
-            boolean ended = false;
-            while (!ended) {
-                Frame f;
-                try {
-                    f = h2.read();
-                } catch (EOFException e) {
-                    throw new AssertionError("the slow reader was cut after " + received + " bytes", e);
-                }
-                if (f.type() == TYPE_GOAWAY || f.type() == TYPE_RST_STREAM) {
-                    fail("the slow reader was cut after " + received + " bytes (frame type " + f.type() + ")");
-                }
-                if (f.streamId() != 1) continue;
-                if (f.type() == TYPE_DATA) {
-                    received += f.payload().length;
-                    sinceSleep += f.payload().length;
-                    if (sinceSleep >= SLOW_READER_CHUNK) {
-                        sinceSleep = 0;
-                        Thread.sleep(SLOW_READER_PAUSE_MS); // NOSONAR java:S2925 - a slow reader is the scenario
-                    }
-                }
-                ended = f.endStream();
-            }
+            long received = readSlowly(h2, SLOW_READER_PAUSE_MS);
             assertEquals(BIG, received, "the whole body arrives, up to END_STREAM");
             // The server takes the last bytes of the body once all but its last flushes have gone out:
             // its writes waited on this reader for longer than writeTimeout, so a bound on the whole
@@ -190,6 +173,26 @@ class Http2WriteTimeoutTest {
             assertTrue(
                     writing.compareTo(SLOW_READER_WRITE_TIMEOUT) > 0,
                     "the server's writes must wait on the reader for longer than writeTimeout, they took " + writing);
+        }
+    }
+
+    /**
+     * A reader slower than the kernel wakes a blocked write is not cut (BUG-20270102-07). Once the send buffer is
+     * full, Linux wakes a blocked write only when about a third of it is free again, about 1.4 MiB on loopback: at
+     * 64 KiB every 50 ms (1.28 MiB/s) a flush waited about 1.1 s for this reader, over twice the 500 ms bound, and the
+     * connection was closed as soon as the buffers filled. The probe of the blocked write, every 125 ms here, brings
+     * that wait to about 175 ms. The body, 6 MiB, is larger than what the buffers hold.
+     */
+    @Test
+    void aReaderSlowerThanTheKernelWakesAWriteIsNotCut() throws Exception {
+        startServer(null, KERNEL_WAKE_WRITE_TIMEOUT);
+        try (var socket = new Socket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.port()), 5_000);
+            socket.setSoTimeout(5_000);
+            var h2 = H2TestConnection.over(socket);
+            requestWithOpenWindows(h2, "/six");
+
+            assertEquals(SIX_MIB, readSlowly(h2, KERNEL_WAKE_PAUSE_MS), "the whole body arrives, up to END_STREAM");
         }
     }
 
@@ -255,6 +258,7 @@ class Http2WriteTimeoutTest {
                 .handler(req -> switch (req.path()) {
                     case "/big" -> octets(Body.of(big));
                     case "/slow" -> octets(Body.of(new DrainClock(big), big.length));
+                    case "/six" -> octets(Body.of(new byte[SIX_MIB]));
                     case "/mib" -> octets(Body.of(mib));
                     default -> Response.ok("small");
                 });
@@ -301,6 +305,40 @@ class Http2WriteTimeoutTest {
             if (position == bytes.length) slowBodyDrainedAt = System.nanoTime();
             return n;
         }
+    }
+
+    /**
+     * Reads the frames of stream 1 to its END_STREAM, pausing {@code pauseMs} after each
+     * {@link #SLOW_READER_CHUNK} of DATA; fails when the server ends the connection or the stream first.
+     *
+     * @return the DATA bytes of stream 1
+     */
+    private static long readSlowly(H2TestConnection h2, long pauseMs) throws IOException, InterruptedException {
+        long received = 0;
+        long sinceSleep = 0;
+        boolean ended = false;
+        while (!ended) {
+            Frame f;
+            try {
+                f = h2.read();
+            } catch (EOFException e) {
+                throw new AssertionError("the slow reader was cut after " + received + " bytes", e);
+            }
+            if (f.type() == TYPE_GOAWAY || f.type() == TYPE_RST_STREAM) {
+                fail("the slow reader was cut after " + received + " bytes (frame type " + f.type() + ")");
+            }
+            if (f.streamId() != 1) continue;
+            if (f.type() == TYPE_DATA) {
+                received += f.payload().length;
+                sinceSleep += f.payload().length;
+                if (sinceSleep >= SLOW_READER_CHUNK) {
+                    sinceSleep = 0;
+                    Thread.sleep(pauseMs); // NOSONAR java:S2925 - a slow reader is the scenario
+                }
+            }
+            ended = f.endStream();
+        }
+        return received;
     }
 
     private Socket plainSocket() throws IOException {

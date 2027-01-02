@@ -66,7 +66,15 @@ import javax.net.ssl.SSLContext;
  *     instead.
  * @param writeTimeout bound on a single blocking {@code channel.write()} call — how
  *     long the socket may refuse to accept bytes we are trying to send before the
- *     connection is considered dead (default: 30s). This is <strong>not</strong> an
+ *     connection is considered dead (default: 30s). While a write waits, it is tried again every
+ *     quarter of the timeout, at most every second, so that it measures the client's progress and
+ *     not the kernel's wake-ups: Linux tells a write parked on a full socket that it may go on only
+ *     once about a third of the send buffer drained (1.4 MiB on loopback), which cut a client that
+ *     read steadily but slower than that per timeout. A write the socket takes a byte of within the
+ *     timeout, less one such period, goes on; a client that reads nothing is cut at the timeout. The
+ *     client's kernel itself lets bytes through in steps of its receive window (128 KiB measured on
+ *     Linux loopback), so a client is never cut while it reads one such step per timeout: about
+ *     4.4 KiB/s at 30s, where it needed about 47 KiB/s. This is <strong>not</strong> an
  *     inactivity/idle bound on the response: {@code write} is only invoked — and only
  *     timed — while there is data to send, so a streamed response (e.g. Server-Sent
  *     Events) with long idle gaps between events, and no bytes in flight, is never

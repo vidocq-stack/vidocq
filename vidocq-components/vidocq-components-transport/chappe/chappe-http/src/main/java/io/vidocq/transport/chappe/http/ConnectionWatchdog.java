@@ -56,6 +56,19 @@ import java.util.concurrent.locks.LockSupport;
  * <p>A wait that completes and the watchdog that fires race on the slot: exactly one of them
  * wins, so a wait that ends at the deadline either returns on an open connection or fails on a
  * closed one, never both.
+ *
+ * <p>A write is probed while it waits (BUG-20270102-07). Once the send buffer is full, Linux wakes
+ * a blocked write only when about a third of that buffer is free again, about 1.4 MiB on loopback:
+ * a client that reads steadily, but less than that within {@code writeTimeout}, would leave the
+ * write parked until its deadline although the socket takes bytes. Every {@link #probeNanos} (a
+ * quarter of the timeout, at most a second) the watchdog unparks the writing thread. On a virtual
+ * thread the JDK's write parks with {@code LockSupport} and tries again after any wake-up, as a
+ * spurious one may come at any time: it returns with what the socket took, and the caller's next
+ * write arms a new deadline. A socket that takes nothing, the peer having stopped reading, parks
+ * the write again, and the deadline is unchanged: it fires at {@code writeTimeout} as before. The
+ * probe only runs while a write waits, so a reader that keeps up costs nothing; on a platform
+ * thread the JDK polls the socket in the kernel, the wake-up does not reach it, and the write
+ * wakes as before.
  */
 final class ConnectionWatchdog {
 
@@ -65,9 +78,27 @@ final class ConnectionWatchdog {
      */
     static final class Deadline {
         private final long nanos;
+        /** The thread whose write this bounds, probed while it waits; {@code null} for a read. */
+        private final Thread writer;
+
+        private final long probeNanos;
+        /** When the write is probed next; read and written by the watchdog thread only, once armed. */
+        private long nextProbe;
 
         private Deadline(long nanos) {
+            this(nanos, null, 0, nanos);
+        }
+
+        private Deadline(long nanos, Thread writer, long probeNanos, long firstProbe) {
             this.nanos = nanos;
+            this.writer = writer;
+            this.probeNanos = probeNanos;
+            this.nextProbe = firstProbe;
+        }
+
+        /** The earlier of the deadline and, for a write, its next probe: when the watchdog must wake for it. */
+        private long wakeAt() {
+            return writer != null && nextProbe - nanos < 0 ? nextProbe : nanos;
         }
     }
 
@@ -104,6 +135,17 @@ final class ConnectionWatchdog {
         return (timeout.compareTo(MAX_TIMEOUT) > 0 ? MAX_TIMEOUT : timeout).toNanos();
     }
 
+    /** Longest period between two probes of a blocked write. */
+    static final long MAX_PROBE_NANOS = Duration.ofSeconds(1).toNanos();
+
+    /**
+     * How often a write blocked for {@code timeoutNanos} (positive) is probed: a quarter of the timeout, at most
+     * {@link #MAX_PROBE_NANOS}, at least a nanosecond.
+     */
+    static long probeNanos(long timeoutNanos) {
+        return Math.clamp(timeoutNanos / 4, 1, MAX_PROBE_NANOS);
+    }
+
     /**
      * Arms the read side for a wait that starts now, or returns {@code null} when the watchdog
      * already closed the connection from that side.
@@ -129,7 +171,8 @@ final class ConnectionWatchdog {
 
     /**
      * One blocking write bounded by {@code timeoutNanos}, none when it is {@code 0} or less: at the
-     * deadline the connection is closed, which wakes the write.
+     * deadline the connection is closed, which wakes the write. While it waits, the write is probed
+     * every {@link #probeNanos}: see the class comment.
      *
      * @return the number of bytes written
      * @throws IOException on I/O failure, including the close at the deadline, which the caller
@@ -137,7 +180,7 @@ final class ConnectionWatchdog {
      */
     int write(WritableByteChannel channel, ByteBuffer buffer, long timeoutNanos) throws IOException {
         if (timeoutNanos <= 0) return channel.write(buffer);
-        Deadline deadline = arm(write, timeoutNanos);
+        Deadline deadline = armWrite(timeoutNanos);
         if (deadline == null) throw new ClosedChannelException();
         int n;
         boolean returned = false;
@@ -166,7 +209,7 @@ final class ConnectionWatchdog {
     long transferTo(FileChannel source, long position, long count, WritableByteChannel target, long timeoutNanos)
             throws IOException {
         if (timeoutNanos <= 0) return source.transferTo(position, count, target);
-        Deadline deadline = arm(write, timeoutNanos);
+        Deadline deadline = armWrite(timeoutNanos);
         if (deadline == null) throw new ClosedChannelException();
         long n;
         boolean returned = false;
@@ -186,13 +229,25 @@ final class ConnectionWatchdog {
         return new IOException("Write timed out: the connection was closed by its watchdog");
     }
 
+    /** Arms the write side for a write of the current thread that starts now, probed while it waits. */
+    private Deadline armWrite(long timeoutNanos) {
+        long now = System.nanoTime();
+        long probe = probeNanos(timeoutNanos);
+        return arm(write, new Deadline(now + timeoutNanos, Thread.currentThread(), probe, now + probe));
+    }
+
     private Deadline arm(AtomicReference<Deadline> side, long timeoutNanos) {
-        var deadline = new Deadline(System.nanoTime() + timeoutNanos);
+        return arm(side, new Deadline(System.nanoTime() + timeoutNanos));
+    }
+
+    private Deadline arm(AtomicReference<Deadline> side, Deadline deadline) {
+        // Read before the deadline is published: from then on only the watchdog thread reads its next probe.
+        long wakeAt = deadline.wakeAt();
         if (!side.compareAndSet(null, deadline)) {
             if (side.get() == FIRED) return null;
             throw new IllegalStateException("A wait is already armed on this side of the connection");
         }
-        wake(deadline.nanos);
+        wake(wakeAt);
         return deadline;
     }
 
@@ -236,8 +291,9 @@ final class ConnectionWatchdog {
             parkWhileIdle();
             return true;
         }
-        long until = nearest(r, w);
         long now = System.nanoTime();
+        probe(w, now);
+        long until = nearest(r, w);
         if (until - now > 0) {
             sleepUntil(until, now);
             return true;
@@ -245,6 +301,17 @@ final class ConnectionWatchdog {
         // A deadline passed: fire the side whose wait is still armed, and close. When the wait
         // ended between the check and the compare-and-set, the next turn looks again.
         return !fire(r, w, now);
+    }
+
+    /**
+     * Probes a write whose next probe is due: wakes its thread, so that the JDK tries the write
+     * again, and plans the next probe. A write the socket takes nothing of parks again, its deadline
+     * unchanged.
+     */
+    private void probe(Deadline w, long now) {
+        if (w == null || w.writer == null || w.nextProbe - now > 0) return;
+        w.nextProbe = now + w.probeNanos;
+        if (write.get() == w) LockSupport.unpark(w.writer);
     }
 
     private void parkWhileIdle() {
@@ -255,11 +322,12 @@ final class ConnectionWatchdog {
         idle = false;
     }
 
-    /** The earlier of the armed deadlines, one of which at least is armed. */
+    /** The earlier of the armed deadlines and the next probe of a write, one wait at least being armed. */
     private static long nearest(Deadline r, Deadline w) {
-        if (r == null) return w.nanos;
+        if (r == null) return w.wakeAt();
         if (w == null) return r.nanos;
-        return w.nanos - r.nanos < 0 ? w.nanos : r.nanos;
+        long writeWake = w.wakeAt();
+        return writeWake - r.nanos < 0 ? writeWake : r.nanos;
     }
 
     private void sleepUntil(long until, long now) {
@@ -284,11 +352,11 @@ final class ConnectionWatchdog {
         return fired;
     }
 
-    /** Whether a side holds a deadline earlier than {@code until}. */
+    /** Whether a side holds a deadline, or a write its next probe, earlier than {@code until}. */
     private boolean armedBefore(long until) {
         Deadline r = read.get();
         Deadline w = write.get();
-        return (r != null && r != FIRED && r.nanos - until < 0) || (w != null && w != FIRED && w.nanos - until < 0);
+        return (r != null && r != FIRED && r.nanos - until < 0) || (w != null && w != FIRED && w.wakeAt() - until < 0);
     }
 
     /** Ends the watchdog, if any; the connection closes on its own. */

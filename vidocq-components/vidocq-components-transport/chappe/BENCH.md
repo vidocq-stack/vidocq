@@ -6,6 +6,92 @@ Every published figure (README, commit, post) must point to an entry here. Older
 
 ---
 
+## BENCH-20270102-01 — How long a write waits for a slow reader, and what a probe or a smaller send buffer costs
+
+- **Date**: 2027-01-02
+- **Commit**: the branch `fix/chappe-write-timeout-progress` (the tool, `chappe-bench/tools/WriteWakeup.java`, runs on the
+  JDK alone and measures the socket, not Chappe)
+- **JVM**: Temurin 25 (`openjdk version "25" 2025-09-16 LTS`, build 25+36-LTS)
+- **Hardware**: AMD Ryzen 7 5800H, 16 threads, 28 GiB, Linux 6.8.0-138 (Ubuntu), loopback (MTU 65536);
+  `net.ipv4.tcp_wmem = 4096 16384 4194304`, `net.ipv4.tcp_rmem = 4096 131072 6291456`, `net.core.wmem_max =
+  net.core.rmem_max = 212992`. A workstation in use, with two CI virtual machines running.
+- **Purpose**: BUG-20270102-07. A blocking write of a virtual thread parks until the kernel reports the socket
+  writable, which Linux does only once about a third of a full send buffer is free; measure that wait, the options
+  to shorten it, and their cost.
+- **Exact commands**, from the Chappe folder (`T=chappe-bench/tools/WriteWakeup.java`):
+  ```bash
+  java -Dmib=16 -Dnap=100 -Dprobe=0 $T write              # 16 KiB writes, reader 64 KiB / 100 ms (640 KiB/s)
+  java -Dmib=16 -Dnap=100 -Dprobe=0 -Dchunk=1024 $T write # the same in 1 KiB writes
+  java -Dmib=16 -Dnap=100 -Dprobe=100 $T write            # probe every 100 ms (also -Dprobe=20)
+  java -Dmib=16 -Dnap=100 -Dsnd=212992 $T write           # SO_SNDBUF capped at net.core.wmem_max
+  java -Dmib=6 -Dnap=1000 -Dprobe=0 $T write              # reader 64 KiB / s (also -Dprobe=1000, -Dprobe=250)
+  java -Dmib=4096 -Dnap=0 $T write                        # reader flat out (also -Dprobe=100, -Dsnd=212992, -Dsnd=65536), x 3
+  java -Drate=<2|4|8|16|32> -Dprobe=1000 -Dsecs=150 $T trickle   # the five in parallel
+  java $T stalled
+  java -Dprobe=0 $T stream; java -Dprobe=100 $T stream    # java.net.Socket output stream
+  ```
+
+### The longest write call, reader at 640 KiB/s, 16 MiB
+
+| Writes | Longest write call |
+|---|--:|
+| 16 KiB, no probe | 2,271 ms (2,211 ms on a second run) |
+| 1 KiB, no probe | 2,267 ms |
+| 16 KiB, probe every 100 ms | 201 ms |
+| 16 KiB, probe every 20 ms | 166 ms |
+| 16 KiB, `SO_SNDBUF` 212,992 (the kernel holds 416 KiB) | 302 ms |
+| `java.net.Socket` stream, 16 KiB, no probe / probe every 100 ms | 2,250 ms (2,271) / 202 ms (201) |
+
+Splitting the writes changes nothing: the kernel's threshold is on the buffer. The total time is the reader's
+(25.7 s for 16 MiB) in every row.
+
+### The longest write call, reader at 64 KiB/s, 6 MiB
+
+| Probe | Longest write call | Total |
+|---|--:|--:|
+| none | 22,008 ms | 96,081 ms |
+| every 1,000 ms | 1,000 ms | 96,077 ms |
+| every 250 ms | 1,755 ms | 96,073 ms |
+
+### A reader slower still, probe every second, 150 s: the client's receive-window step
+
+| Reader | Longest write call | Longest call × rate |
+|---|--:|--:|
+| 2 KiB/s | 62,033 ms | 124 KiB |
+| 4 KiB/s | 31,018 ms | 124 KiB |
+| 8 KiB/s | 16,009 ms | 128 KiB |
+| 16 KiB/s | 8,005 ms | 128 KiB |
+| 32 KiB/s | 4,002 ms | 128 KiB |
+
+With the probe the wait is what the client's kernel lets through, about 128 KiB at a time (its receive buffer left to
+autotuning). With a receive buffer set to 212,992 bytes before connecting, no call waited over 250 ms at 8 KiB/s
+(40 s, probe every 250 ms). Without the probe, at 8 KiB/s the write parked once the buffers filled and had not
+returned 45 s later.
+
+### A reader that stops: probes every 100 ms for 6 s
+
+No write returned after the first second of the stall; the last one returned 5.8 s before the end. The probe gives no
+false progress: the retried write finds no room and parks again.
+
+### Throughput with a reader that keeps up, 4 GiB flat out (MiB/s, three runs)
+
+| Send buffer | Probe | Runs |
+|---|---|---|
+| autotuned | none | 2,499.1 / 2,470.4 / 2,443.9 (2,463.0 on a fourth) |
+| autotuned | every 100 ms | 2,480.9 / 2,509.8 / 2,469.0 (2,471.9 on a fourth) |
+| 212,992 | none | 2,517.5 / 2,494.5 / 2,425.1 |
+| 65,536 | none | 2,446.8 / 2,356.7 / 2,412.2 |
+
+No write waits there, so the probe never runs. A smaller send buffer costs nothing on loopback, whose round trip is a
+few microseconds; on a real link a connection sends at most its buffer per round trip: 416 KiB is about 4 MiB/s at
+100 ms, whatever the link.
+
+### Delta
+
+First entry for this measurement. The choice made for BUG-20270102-07: the probe, with no cap on the send buffer.
+
+---
+
 ## BENCH-20261229-01 — The WebSocket frame codec, before and after it serves a client too
 
 - **Date**: 2026-12-29 (16:18 to 16:23)
