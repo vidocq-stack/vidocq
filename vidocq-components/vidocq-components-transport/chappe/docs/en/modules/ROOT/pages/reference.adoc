@@ -302,7 +302,9 @@ A single upload is therefore held to its stream window, 512 KiB, by default: 42 
 
 ===== Memory
 
-The windows are what an attacker, or a client that does not read, can make the server hold. The worst case for one connection is its connection window of unread body bytes, buffered in memory, and for a server it is that window times `maxConnections` (10,000 by default): 10 GiB with the defaults, where the previous 256 KiB made it 2.5 GiB. A stream window does not add to it: the connection window bounds all of a connection's streams together, and a stream window above it is refused. `maxConnectionsPerAddress` (1,000 by default) bounds what one host reaches of that. A client that reads as the body arrives holds almost nothing: the figure is for connections whose handlers do not read.
+The windows are what a client that does not read can make the server hold *unread*. The worst case of unread body bytes for one connection is its connection window, buffered in memory, and for a server it is that window times `maxConnections` (10,000 by default): 10 GiB with the defaults, where the previous 256 KiB made it 2.5 GiB. A stream window does not add to it: the connection window bounds all of a connection's streams together, and a stream window above it is refused. `maxConnectionsPerAddress` (1,000 by default) bounds what one host reaches of that. A client that reads as the body arrives holds almost nothing: the figure is for connections whose handlers do not read.
+
+The windows are *not* the worst case of memory of a server whose handlers read. A handler that reads a body gives its bytes back to the window, and keeps them as long as it likes: the window bounds nothing of what the handler holds after the read. What bounds it is `maxRequestSize` for each request, 10 MiB by default, and whatever the application adds. A handler that reads every body whole holds, at most, `maxRequestSize` times the requests in flight: 100 streams of an HTTP/2 connection at 10 MiB each is about 1 GiB for one connection, and the windows do not change it. Cassini reads a request entity whole, and counts what all its requests hold in a budget of its own, shared by address (xref:{page-component-version}@cassini::reference.adoc#request-entity-budget[Cassini, Limits on request bodies]).
 
 ===== Streams that do not read
 
@@ -324,7 +326,7 @@ A stream whose handler does not read its request body holds the window of what t
 
 | Very many connections, for the most part small requests
 | 262,140 / 65,535 (the previous defaults), or less with a lower `maxConnections`
-| The worst case of memory is the connection window times `maxConnections`: 262,140 times 10,000 is 2.5 GiB. A 64 KiB stream window is 26 Mbit/s at 20 ms, 5 Mbit/s at 100 ms.
+| The worst case of unread bytes is the connection window times `maxConnections`: 262,140 times 10,000 is 2.5 GiB. A 64 KiB stream window is 26 Mbit/s at 20 ms, 5 Mbit/s at 100 ms.
 
 | Trusted LAN or data-centre clients, a few connections
 | 4,194,304 / 2,097,152, or more for 10 Gbit/s and beyond

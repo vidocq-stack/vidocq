@@ -590,7 +590,7 @@ Five limits have a key [.tag-new]#NEW#, which applies to every listener, each on
 
 | `vidocq.http.http2-connection-window`
 | `1048576`
-| The HTTP/2 receive window of each connection, in bytes: the request body a client may send on all its streams together before the application reads it. An upload on one connection is limited to about this window per round trip, and the worst case of memory is this window times `vidocq.http.max-connections`. From `65535` to `2147483647`, and at least `vidocq.http.http2-stream-window`. `262140` is the default of the releases before it was configurable. xref:reference.adoc#http2-receive-windows[Details]
+| The HTTP/2 receive window of each connection, in bytes: the request body a client may send on all its streams together before the application reads it. An upload on one connection is limited to about this window per round trip, and the worst case of *unread* body bytes is this window times `vidocq.http.max-connections`; what a handler keeps after it read them is not bounded by it (`maxRequestSize` per request). From `65535` to `2147483647`, and at least `vidocq.http.http2-stream-window`. `262140` is the default of the releases before it was configurable. xref:reference.adoc#http2-receive-windows[Details]
 
 | `vidocq.http.http2-stream-window`
 | `524288`
@@ -842,7 +842,7 @@ server.start();
 
 | `http2ConnectionWindow(int)` [.tag-new]#NEW#
 | 1 MiB
-| Over HTTP/2, the request body a client may send on all the streams of a connection together before your handlers read it, in bytes, 65,535 to 2^31-1, at least `http2StreamWindow`. An upload is limited to about this window per round trip, and the worst case of memory is this window times `maxConnections`. xref:reference.adoc#http2-receive-windows[Details]
+| Over HTTP/2, the request body a client may send on all the streams of a connection together before your handlers read it, in bytes, 65,535 to 2^31-1, at least `http2StreamWindow`. An upload is limited to about this window per round trip, and the worst case of *unread* body bytes is this window times `maxConnections`; what a handler keeps after it read them is not bounded by it (`maxRequestSize` per request). xref:reference.adoc#http2-receive-windows[Details]
 
 | `http2StreamWindow(int)` [.tag-new]#NEW#
 | 512 KiB

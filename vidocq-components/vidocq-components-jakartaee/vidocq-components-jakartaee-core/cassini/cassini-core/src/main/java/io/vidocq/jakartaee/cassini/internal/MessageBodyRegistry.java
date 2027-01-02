@@ -31,7 +31,6 @@ import jakarta.ws.rs.ext.MessageBodyReader;
 import jakarta.ws.rs.ext.MessageBodyWriter;
 
 import java.io.BufferedReader;
-import java.io.ByteArrayOutputStream;
 import java.util.Comparator;
 import java.io.File;
 import java.io.FileInputStream;
@@ -360,9 +359,8 @@ public final class MessageBodyRegistry {
         @Override public boolean isReadable(Class<?> t, Type gt, Annotation[] a, MediaType mt) { return InputStream.class == t; }
         @Override public InputStream readFrom(Class<InputStream> t, Type gt, Annotation[] a, MediaType mt,
                                               MultivaluedMap<String, String> h, InputStream in) throws IOException {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            in.transferTo(bos);
-            return new java.io.ByteArrayInputStream(bos.toByteArray());
+            // The stream itself, as the method reads it: a copy held the whole body a second time, uncounted.
+            return in;
         }
     }
 

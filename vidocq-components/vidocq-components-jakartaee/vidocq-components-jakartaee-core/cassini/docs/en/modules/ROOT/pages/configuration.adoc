@@ -612,6 +612,10 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server. 
 | `10485760`
 | The bytes of one request body on a transport that does not bound it by itself (`cassini-jdk-http`, `cassini-servlet`). xref:reference.adoc#body-limits[Limits on request bodies]
 
+| `io.vidocq.cassini.requestEntityBudget` [.tag-new]#NEW#
+| `268435456`
+| The bytes of request entities all the requests of the server hold together, a quarter of them for one client address; `0` for no budget. xref:reference.adoc#request-entity-budget[Limits on request bodies]
+
 | `io.vidocq.cassini.sse.maxBufferedSize` [.tag-new]#NEW#
 | `1048576`
 | The bytes of the server-sent events one sink holds for a transport that cannot stream. xref:usage.adoc#sse-buffered[Server-sent events on a transport that cannot stream]

@@ -98,52 +98,6 @@ public final class CassiniReaderInterceptorContext implements ReaderInterceptorC
         return selectReader().readFrom(type, genericType, annotations, mediaType, headers, in);
     }
 
-    /** A stream that fails with a {@code 413} at the first byte past its bound. */
-    private static final class BoundedStream extends java.io.FilterInputStream {
-        private final long bound;
-        private long read;
-
-        BoundedStream(InputStream in, long bound) {
-            super(in);
-            this.bound = bound;
-        }
-
-        @Override
-        public int read() throws IOException {
-            int b = super.read();
-            if (b >= 0) count(1);
-            return b;
-        }
-
-        @Override
-        public int read(byte[] buffer, int offset, int length) throws IOException {
-            // At most one byte past the bound, so that a larger stream is told apart without being kept.
-            int n = super.read(buffer, offset, (int) Math.min(length, bound - read + 1));
-            if (n > 0) count(n);
-            return n;
-        }
-
-        @Override
-        public long skip(long n) throws IOException {
-            long skipped = super.skip(Math.min(n, bound - read + 1));
-            if (skipped > 0) count(skipped);
-            return skipped;
-        }
-
-        @Override
-        public boolean markSupported() {
-            return false;
-        }
-
-        private void count(long n) {
-            read += n;
-            if (read > bound) {
-                throw new jakarta.ws.rs.WebApplicationException("The request entity is larger than " + bound
-                        + " bytes (system property io.vidocq.cassini.maxEntitySize)", 413);
-            }
-        }
-    }
-
     /** §7.2: setType may have changed the target type; re-select
      *  an MBR compatible with the current parameters. The initial terminal
      *  may be null if no MBR was found during the initial scan — in that

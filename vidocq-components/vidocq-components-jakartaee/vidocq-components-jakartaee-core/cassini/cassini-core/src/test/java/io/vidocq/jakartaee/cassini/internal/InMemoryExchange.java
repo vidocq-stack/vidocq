@@ -237,8 +237,14 @@ public final class InMemoryExchange implements CassiniHttpExchange {
                 }
             };
         }
-        return body == null ? null : new ByteArrayInputStream(body);
+        if (body == null) return null;
+        InputStream stream = new ByteArrayInputStream(body);
+        handedOutBodies.add(stream);
+        return stream;
     }
+
+    /** Every stream {@link #requestBody()} handed out, to tell a stream of the transport from a copy of its bytes. */
+    final List<InputStream> handedOutBodies = new java.util.concurrent.CopyOnWriteArrayList<>();
     @Override public void setStatus(int code) { this.status = code; }
     @Override public Map<String, List<String>> responseHeaders() { return responseHeaders; }
     @Override public OutputStream responseBody() { return responseBody; }
@@ -267,7 +273,15 @@ public final class InMemoryExchange implements CassiniHttpExchange {
         handedOverHeaders = headers;
         responseHeaders.putAll(headers);
     }
-    @Override public SocketAddress remoteAddress() { return null; }
+    private SocketAddress remote;
+
+    /** The client address the request comes from, as a transport gives it; none by default. */
+    InMemoryExchange from(String address) {
+        this.remote = new java.net.InetSocketAddress(java.net.InetAddress.ofLiteral(address), 50_000);
+        return this;
+    }
+
+    @Override public SocketAddress remoteAddress() { return remote; }
     @Override public boolean isSecure() { return false; }
     private String scheme;
     private Principal principal;

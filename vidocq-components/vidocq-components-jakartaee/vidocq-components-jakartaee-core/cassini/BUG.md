@@ -2677,3 +2677,26 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   the method fails, then waits for the dispatch to end, at most `io.vidocq.cassini.chappe.streamEndTimeout` milliseconds
   (5000 by default), as Foy's hold does for the Servlet bridge. Past the bound it logs a `WARNING` and interrupts the
   connection's thread, which Chappe reads as a reason to close the connection instead of reusing it.
+
+## BUG-20270102-25 — Nothing counted the request entities Cassini holds across requests
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cassini-request-entity-budget)
+- **Severity**: medium (memory proportional to the requests in flight)
+- **Module**: `cassini-core`, `cassini-chappe`
+- **Symptom**: Cassini reads the entity of a request whole (`RequestBodies.readWhole`), whatever the type of the
+  parameter, and bounds each request (10 MiB, Chappe's `maxRequestSize` or `io.vidocq.cassini.maxEntitySize`). Nothing
+  counted the bytes across requests, and a read gives its bytes back to the transport's windows: 100 streams of one HTTP/2
+  connection at 10 MiB are about 1 GiB for one connection. An `InputStream` parameter was a copy of the whole body too.
+- **Minimal repro**: `RequestEntityBudgetDispatchTest` (`cassini-core`): requests that hold 100 bytes each under a budget
+  of 400 bytes, then one more; a body past the share of its address; a body read in chunks; the `InputStream` parameter.
+- **Cause**: the bound was per request, and the entity was always read whole.
+- **Fix**: `RequestEntityBudget`, the shape of Chappe's `GrpcServerInflateBudget`: 256 MiB for the server
+  (`io.vidocq.cassini.requestEntityBudget`, `0` for none), a quarter for one client address (IPv4 address or IPv6 /64).
+  Each request holds an `EntityLease` that reserves the room for each piece of the body before it keeps it and gives
+  everything back when the request ends (`RequestCompletion`); a read that does not fit fails with `503` and
+  `Retry-After` (the server) or `413` (the address), nothing waits. An `InputStream` entity parameter is the transport's
+  stream, unread, uncopied and uncounted, bounded by `BoundedStream` on a transport that does not bound the body.
+  `ChappeHttpExchange.remoteAddress()` gives the address of Chappe's request, which the share needs (it returned `null`).
+  The Chappe documentation gave the connection window times `maxConnections` as the worst case of memory: it is the worst
+  case of unread bytes, and the bytes a handler keeps after its read are not bounded by it.

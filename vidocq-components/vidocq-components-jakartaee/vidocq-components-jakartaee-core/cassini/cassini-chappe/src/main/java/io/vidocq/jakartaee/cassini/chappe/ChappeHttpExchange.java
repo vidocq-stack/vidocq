@@ -340,7 +340,7 @@ public final class ChappeHttpExchange implements CassiniHttpExchange {
         }
     }
 
-    @Override public SocketAddress remoteAddress() { return null; }
+    @Override public SocketAddress remoteAddress() { return request.remoteAddress(); }
 
     @Override public boolean isSecure() { return request.isSecure(); }
 

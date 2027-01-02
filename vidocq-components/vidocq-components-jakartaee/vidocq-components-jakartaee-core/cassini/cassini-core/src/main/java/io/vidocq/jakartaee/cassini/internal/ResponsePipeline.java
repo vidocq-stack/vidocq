@@ -252,15 +252,21 @@ final class ResponsePipeline {
         // If @FormParam already consumed the body, replay it from cache (exchange attribute, M2h).
         byte[] cached = (byte[]) request.getAttribute(FieldInjector.ATTR_BODY_CACHE);
         InputStream src;
+        // An InputStream parameter is the stream of the transport, which the method reads: nothing is copied or
+        // counted. What is read here is a copy held in memory, whose close() frees nothing: the stream is never
+        // closed before the method runs.
         if (cached != null) {
             src = new java.io.ByteArrayInputStream(cached);
+        } else if (type == InputStream.class) {
+            src = RequestBodies.stream(request);
         } else {
             byte[] all = RequestBodies.readWhole(request);
             request.setAttribute(FieldInjector.ATTR_BODY_CACHE, all);
             src = new java.io.ByteArrayInputStream(all);
         }
         var rInterceptors = rInterceptorsForChoice;
-        try (InputStream in = src) {
+        InputStream in = src;
+        try {
             if (rInterceptors.isEmpty()) {
                 // Not null: without reader interceptors, a missing reader threw above.
                 return java.util.Objects.requireNonNull(reader).readFrom(type, genericType, anns, ct, headers, in);
