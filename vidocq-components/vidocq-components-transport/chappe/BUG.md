@@ -44,6 +44,26 @@ cause hypothesis, and status.
   comma-separated string); the flag replaces the key, and an invalid CIDR stops the start naming the setting.
   **Behaviour change**: a deployment behind a proxy on a private address must now name the proxy to read the
   forwarded address and user in its log; docs and what's-new say so.
+## BUG-20270102-03 — the HTTP/2 request bodies a client left unread were bounded per connection, not per client or server
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/chappe-h2-unread-request-body)
+- **Module**: `chappe-http` (`Http2Connection`, `Http2Stream`, `Http2RequestBodyBudget`)
+- **Symptom**: a stream queues its request body until the handler reads it, and kept it until its response ended. A
+  client whose response is slow to read (windows opened a few bytes at a time) kept every unread body of its streams
+  for as long as the responses lasted, up to the 1 MiB connection window on each connection: with the connection
+  limit per address, about 1 GiB of heap for one address, and the connection limit of the server, about 10 GiB.
+- **Minimal repro**: `Http2RequestBodyBudgetConnectionTest.anUnreadBodyIsDroppedOnceTheHandlerReturnedItsResponseNotWhenTheResponseEnds`
+  (the budget still held 5,000 bytes while the response had not ended) and `aFramePastTheBudgetResetsItsStreamAndTheConnectionGoesOn`.
+- **Cause**: the unread body was given back in `finishStream`, after `sendResponse` returned, and only the connection
+  window bounded it; nothing bounded the connections of one address, or of the server, together.
+- **Fix**: `dispatchStream` drops the request body (`Http2Stream.dropRequestBody`) as soon as the handler returned a
+  response: the queued bytes go back to the connection window, the DATA that still arrives is dropped as it comes. The
+  bytes a stream queues and nobody reads are charged to `Http2RequestBodyBudget`, shared per server (256 MiB,
+  `io.vidocq.chappe.http2.requestBodyBudget`) and per client address (a quarter of it), as the gRPC inflate budget is;
+  a frame past it resets its stream with `ENHANCE_YOUR_CALM`. The 1 MiB connection window stays. **Behaviour change**:
+  a response body that reads the request body after the handler returned fails its read; an upload past the budget is
+  reset.
 ## BUG-20270101-61 — the router resolved a `..` after a segment of path parameters alone as a Servlet container does not
 
 - **Date**: 2027-01-01

@@ -74,6 +74,18 @@ public final class Http2Stream {
     private final AtomicInteger unreadBytes = new AtomicInteger();
     private final AtomicReference<IntConsumer> connectionCredit = new AtomicReference<>(_ -> {});
 
+    /**
+     * What {@link #offerData} returns for a frame that does not fit in the request body budget: nothing was queued,
+     * and the connection resets the stream.
+     */
+    static final int OVER_BUDGET = -1;
+
+    // The budget the queued and unread request body bytes are charged to, with the key of the client address: the
+    // bytes counted in unreadBytes are charged, and given back as they are read or released.
+    private record BodyBudget(Http2RequestBodyBudget budget, Object peer) {}
+
+    private final AtomicReference<BodyBudget> bodyBudget = new AtomicReference<>();
+
     // Held from a reset's cancellation to its RST_STREAM, and by a WINDOW_UPDATE write: none follows
     // the RST_STREAM (RFC 9113 §5.1)
     private final ReentrantLock resetLock = new ReentrantLock();
@@ -312,6 +324,26 @@ public final class Http2Stream {
     }
 
     /**
+     * Sets the budget the request body bytes this stream queues and nobody reads yet are charged to, with the key of
+     * the client address ({@code null} when it is unknown). Called by the connection before the stream receives any
+     * DATA; a stream without one charges nothing.
+     */
+    void bodyBudget(Http2RequestBodyBudget budget, Object peer) {
+        this.bodyBudget.set(new BodyBudget(budget, peer));
+    }
+
+    /** Charges {@code n} bytes to the budget; {@code false} when they do not fit. */
+    private boolean chargeBudget(int n) {
+        BodyBudget charged = bodyBudget.get();
+        return charged == null || charged.budget().tryCharge(charged.peer(), n);
+    }
+
+    private void giveBudget(int n) {
+        BodyBudget charged = bodyBudget.get();
+        if (charged != null && n > 0) charged.budget().give(charged.peer(), n);
+    }
+
+    /**
      * Records {@code n} request body bytes the application read: they leave the queue, so they give their room back to
      * the connection receive window, whatever the state of the stream, then to the stream window as
      * {@link #bodyBytesConsumed} does. Bytes already released with the stream are not given back twice.
@@ -328,7 +360,10 @@ public final class Http2Stream {
             int unread = unreadBytes.get();
             if (unread < 0) return 0;
             int taken = Math.min(n, unread);
-            if (unreadBytes.compareAndSet(unread, unread - taken)) return taken;
+            if (unreadBytes.compareAndSet(unread, unread - taken)) {
+                giveBudget(taken);
+                return taken;
+            }
         }
     }
 
@@ -347,7 +382,10 @@ public final class Http2Stream {
      */
     private void releaseUnreadBytes() {
         int unread = unreadBytes.getAndSet(RELEASED);
-        if (unread > 0) connectionCredit.get().accept(unread);
+        if (unread > 0) {
+            giveBudget(unread);
+            connectionCredit.get().accept(unread);
+        }
     }
 
     ReentrantLock resetLock() {
@@ -630,7 +668,8 @@ public final class Http2Stream {
      * reader up.
      *
      * @return the bytes queued that hold room of the connection receive window until the reader consumes them: the
-     *     caller gives the others back at once
+     *     caller gives the others back at once; {@link #OVER_BUDGET} when the bytes do not fit in the request body
+     *     budget, and nothing was queued
      */
     public int offerData(ByteBuffer data) {
         markActivity();
@@ -644,14 +683,16 @@ public final class Http2Stream {
             if (bodyTooLarge()) return 0;
             // A cancelled stream stays in the connection's map until its handler returns, and the peer may go on
             // sending: a handler that is not reading keeps the queue reachable, so nothing more is queued.
-            if (cancelled) {
+            if (cancelled || requestDropped) {
                 bodyDropped = true;
                 return 0;
             }
             // Bytes queued for a stream whose unread bytes were released (a cancelled one the connection still feeds,
             // a gRPC call past its deadline) hold no room of the connection window: the caller gives it back.
             int queued = data.remaining();
+            if (!chargeBudget(queued)) return OVER_BUDGET;
             int counted = addUnread(queued) ? queued : 0;
+            if (counted == 0) giveBudget(queued);
             boolean unread = buffersTaken < buffersQueued;
             if (unread) appendToTail(data);
             if (!data.hasRemaining()) return counted;
@@ -685,6 +726,26 @@ public final class Http2Stream {
         } finally {
             queueLock.unlock();
         }
+    }
+
+    /** Set once the handler returned its response: the request body is no longer wanted, and nothing more is queued. */
+    private volatile boolean requestDropped;
+
+    /**
+     * Drops the request body as soon as the handler returned its response, whether or not the response has ended:
+     * what was queued and unread is dropped, its room given back to the connection receive window and to the request
+     * body budget at once, and the DATA that still arrives is dropped as it comes. A reader of the body afterwards
+     * fails, as for a cancelled stream. The stream itself lives on, to send its response.
+     */
+    void dropRequestBody() {
+        queueLock.lock();
+        try {
+            requestDropped = true;
+            dropQueuedBody();
+        } finally {
+            queueLock.unlock();
+        }
+        releaseUnreadBytes();
     }
 
     /** Whether body bytes were dropped because the stream was cancelled: the body can no longer be read whole. */

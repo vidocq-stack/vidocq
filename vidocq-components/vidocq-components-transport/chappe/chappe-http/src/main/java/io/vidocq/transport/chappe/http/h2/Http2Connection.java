@@ -252,6 +252,10 @@ public final class Http2Connection {
     private final OrphanedHandlers orphanedHandlers;
     private final Object peer;
 
+    // What the streams of the process hold queued and unread of their request bodies: shared by every connection
+    // (BUG-20270102-03); a test gives a budget of its own.
+    private Http2RequestBodyBudget requestBodyBudget = Http2RequestBodyBudget.shared();
+
     // Guards the move of the running handlers to the ledger at the end of the connection against
     // a handler returning at the same time: each is charged and released once, or neither.
     private final ReentrantLock handlersLock = new ReentrantLock();
@@ -448,6 +452,12 @@ public final class Http2Connection {
         this.hpackEncoder = new HpackEncoder();
         this.windowWaitNanos = boundNanos(config.writeTimeout());
         this.boundedWrites = windowWaitNanos > 0;
+    }
+
+    /** Charges the request bodies this connection's streams queue to {@code budget}, before its first stream opens. */
+    // package-private for Http2RequestBodyBudgetTest
+    void requestBodyBudget(Http2RequestBodyBudget budget) {
+        this.requestBodyBudget = budget;
     }
 
     /** Runs a stream's task on a virtual thread of its own: the executor of a connection no server owns. */
@@ -787,6 +797,7 @@ public final class Http2Connection {
                 config.readTimeout(),
                 increment -> creditStreamWindow(streamId, increment));
         stream.connectionCredit(this::creditConnectionWindow);
+        stream.bodyBudget(requestBodyBudget, peer);
         stream.request().initConnectionInfo(connectionInfo);
         stream.request().initStreamId(streamId);
         // Its response ended: its handler's place is given back before the peer can see it, within a bound
@@ -1209,6 +1220,13 @@ public final class Http2Connection {
         // Copied by the stream, into the free room of its last unread buffer first (BUG-20261210-92); dropped if the
         // response rejected the body since the limit check above (BUG-20261210-94).
         int queued = dataLength > 0 ? stream.offerData(frame.data()) : 0;
+        if (queued == Http2Stream.OVER_BUDGET) {
+            // What the streams of the server, or of this client address, hold unread is past the request body budget:
+            // the stream is reset, and the bytes of the frame were queued nowhere.
+            resetStream(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
+            creditConnectionWindow(flowLength);
+            return;
+        }
         // Padding is flow-controlled but never read: give it back to the stream at once.
         stream.bodyBytesConsumed(flowLength - dataLength);
 
@@ -1664,6 +1682,10 @@ public final class Http2Connection {
                 }
                 response = takeoverRefusalOf(takeover, request);
             }
+
+            // A request body nobody read is dropped now that the handler answered, not once the response ended,
+            // which a slow reader makes wait: BUG-20270102-03.
+            if (hasBody) stream.dropRequestBody();
 
             // The request body went past maxRequestSize before the response started: 413 instead of the
             // handler's response, which is still released in the finally block (CHAPPE-025).
