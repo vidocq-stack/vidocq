@@ -152,6 +152,7 @@ final class Fakes {
         final Map<String, Object> servlets = new LinkedHashMap<>();
         final Map<String, List<String>> mappings = new LinkedHashMap<>();
         final List<String> asyncSupported = new ArrayList<>();
+        final Map<String, Map<String, String>> initParameters = new LinkedHashMap<>();
         final Map<String, Object> attributes = new LinkedHashMap<>();
 
         jakarta.servlet.ServletContext proxy() {
@@ -174,6 +175,11 @@ final class Fakes {
                                     yield null;
                                 }
                                 case "setLoadOnStartup" -> null;
+                                case "setInitParameter" -> {
+                                    initParameters.computeIfAbsent(name, k -> new LinkedHashMap<>())
+                                            .put((String) aa[0], (String) aa[1]);
+                                    yield true;
+                                }
                                 default -> throw new UnsupportedOperationException(mm.getName());
                             });
                 }

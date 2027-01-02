@@ -24,6 +24,7 @@ import jakarta.ws.rs.core.Application;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -61,6 +62,15 @@ class CassiniServletInitializerTest {
         assertEquals(List.of("/api/*"), ctx.mappings.get(Api.class.getName()));
         assertEquals(List.of("/v1/*"), ctx.mappings.get(Versioned.class.getName()));
         assertTrue(ctx.asyncSupported.contains(Api.class.getName()));
+    }
+
+    @Test
+    void theServletNamesItsApplicationAsJakartaRestDoes() {
+        // Jakarta REST 4.0 section 2.3.2: a container reads the init parameter to know a REST servlet (Foy reports the
+        // constraints of such a servlet that do not cover a path with a trailing slash).
+        Fakes.Ctx ctx = new Fakes.Ctx();
+        new CassiniServletInitializer().onStartup(Set.of(Api.class), ctx.proxy());
+        assertEquals(Map.of("jakarta.ws.rs.Application", Api.class.getName()), ctx.initParameters.get(Api.class.getName()));
     }
 
     @Test

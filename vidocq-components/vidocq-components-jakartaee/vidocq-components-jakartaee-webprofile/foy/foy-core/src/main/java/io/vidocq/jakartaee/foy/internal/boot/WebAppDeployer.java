@@ -39,6 +39,7 @@ import io.vidocq.jakartaee.foy.internal.gen.ContextComponentInstantiator;
 import io.vidocq.jakartaee.foy.internal.listener.ListenerRegistry;
 import io.vidocq.jakartaee.foy.internal.security.ConstraintTable;
 import io.vidocq.jakartaee.foy.internal.security.LoginOrigin;
+import io.vidocq.jakartaee.foy.internal.security.RestServletConstraints;
 import io.vidocq.jakartaee.foy.internal.security.SecuritySettings;
 import io.vidocq.jakartaee.foy.internal.security.WebSecurity;
 import io.vidocq.jakartaee.foy.internal.session.InMemorySessionStore;
@@ -374,6 +375,13 @@ public final class WebAppDeployer {
             for (String w : built.uncoveredMethodWarnings()) {
                 LOG.log(System.Logger.Level.WARNING, "{0}; these methods are not protected "
                         + "(<deny-uncovered-http-methods/> would deny them)", w);
+            }
+        }
+        for (ServletUnit s : servlets) {
+            if (RestServletConstraints.isRestServlet(s.name(), s.initParams())) {
+                for (String w : RestServletConstraints.trailingSlashWarnings(built.constrainedPatterns(), s.name(), s.patterns())) {
+                    LOG.log(System.Logger.Level.WARNING, "{0}", w);
+                }
             }
         }
         SecuritySettings settings = ctx.securitySettings();

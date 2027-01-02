@@ -37,6 +37,9 @@ import java.util.Set;
 @HandlesTypes(Application.class)
 public final class CassiniServletInitializer implements ServletContainerInitializer {
 
+    /** The init parameter that names the application of a REST servlet (Jakarta REST 4.0 section 2.3.2). */
+    static final String APPLICATION_PARAMETER = "jakarta.ws.rs.Application";
+
     @Override
     @SuppressWarnings("unchecked")
     public void onStartup(Set<Class<?>> classes, ServletContext context) {
@@ -53,6 +56,8 @@ public final class CassiniServletInitializer implements ServletContainerInitiali
                     context.addServlet(c.getName(), new CassiniServlet((Class<? extends Application>) c));
             servlet.setAsyncSupported(true);
             servlet.setLoadOnStartup(1);
+            // Jakarta REST 4.0 section 2.3.2: how a container knows a servlet serves a REST application.
+            servlet.setInitParameter(APPLICATION_PARAMETER, c.getName());
             servlet.addMapping(mapping(path.value()));
         }
     }

@@ -148,6 +148,11 @@ public final class ConstraintTable {
         return new Decision(Decision.Access.ROLES, roles, any, confidential);
     }
 
+    /** The url-patterns that carry a constraint, in the order they were added. */
+    public List<String> constrainedPatterns() {
+        return List.copyOf(byPattern.keySet());
+    }
+
     /** One line per constrained url-pattern that leaves methods uncovered (section 13.8.4), for a deploy-time WARNING. */
     public List<String> uncoveredMethodWarnings() {
         List<String> out = new ArrayList<>();

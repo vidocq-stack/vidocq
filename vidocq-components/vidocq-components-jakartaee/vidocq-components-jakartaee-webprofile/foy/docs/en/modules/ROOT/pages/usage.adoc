@@ -899,6 +899,9 @@ public class ReportServlet extends HttpServlet { ... }
 
 A descriptor constraint on exactly the same url-pattern wins over the annotation. `ServletRegistration.Dynamic.setServletSecurity` sets the same element programmatically, before the context is initialised.
 
+[#rest-servlet-trailing-slash]
+[.tag-new]#NEW# A constraint on an exact or an extension `url-pattern` does not cover the same path with a trailing slash (Servlet 6.1 section 12.2), while a Jakarta REST servlet matches it to the same resource (Jakarta REST 4.0 section 3.7.2). At deployment, Foy logs a `WARNING` for each such constraint that falls under the prefix or root mapping of a REST servlet, a servlet with the init parameter `jakarta.ws.rs.Application` or the name `jakarta.ws.rs.core.Application`: it names the pattern and the servlet. Use a prefix pattern (`/api/admin/*`) or `@RolesAllowed` on the resource. What is enforced does not change.
+
 [#disabled-servlet-security]
 [.tag-new]#NEW# A constraint covers URLs, whatever servlet answers them. The constraint of a servlet declared with `<enabled>false</enabled>` applies to its patterns, although the servlet is never served: the page engine serves the pages on its `*.jsp` pattern, and the default servlet the resources under its other patterns, under it. With a page engine, a constraint set on `getServletRegistration("jsp")` also covers the `jsp-property-group` patterns, which that servlet serves. When two servlets' constraints cover one pattern (the `jsp` registration and a disabled servlet on `*.jsp`, say), they must be the same, or the deployment fails: combined, the weaker would apply. A `security-constraint` of the descriptor on that pattern wins over both.
 

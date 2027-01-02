@@ -306,6 +306,12 @@ $ curl http://localhost:8080/shop/api/orders/coffee
 {"item":"coffee","price":12.50}
 ----
 
+[#servlet-trailing-slash]
+[WARNING]
+====
+*A constraint on an exact or an extension `url-pattern` does not cover the path with a trailing slash* [.tag-new]#NEW#. Jakarta REST matches `/api/admin/list/` to the resource of `/api/admin/list`; a Servlet container does not match it to a constraint on `/api/admin/list` or on `*.json`, so the servlet serves it without the constraint. Use a prefix pattern (`/api/admin/*`) or `@RolesAllowed` on the resource, which cover both. Under Vidocq, Foy logs a `WARNING` at deployment for each such constraint, naming it. `cassini-servlet` gives the servlet it registers the `jakarta.ws.rs.Application` init parameter, which is how a container knows a REST servlet.
+====
+
 Without injection in your resources, leave out `cassini-cdi`, Weld and `beans.xml`, and return the resource classes from `OrdersApplication.getClasses()`. How the servlet is registered, and how to give it another source of beans: xref:usage.adoc#running-as-a-servlet[Running as a Servlet].
 
 [#open-liberty]

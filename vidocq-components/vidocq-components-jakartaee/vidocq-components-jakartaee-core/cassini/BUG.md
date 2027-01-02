@@ -2595,3 +2595,27 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   server's address is not a loopback address. It names the missing deadlines and cap, and the two ways out:
   `cassini-chappe`, or the `sun.net.httpserver.*` system properties (`maxReqTime`, `maxRspTime`, `maxConnections`,
   `maxIdleConnections`). Nothing is set: a system property is global to the process.
+
+## BUG-20270102-21 — A security constraint on an exact or an extension pattern did not cover a REST path with a trailing slash
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cassini-constraint-trailing-slash)
+- **Severity**: medium (a constraint that looks complete leaves a path open)
+- **Module**: `cassini-servlet`, and Foy (`foy-core`) for the report
+- **Symptom**: a Jakarta REST application matches `/api/admin/list/` and `/api/admin/list` to the same resource
+  (Jakarta REST 4.0 section 3.7.2). A servlet container does not: a `<security-constraint>` on the exact pattern
+  `/api/admin/list`, or on the extension pattern `*.json`, does not match the path with a trailing slash, and the REST
+  servlet served it without the constraint. A prefix pattern (`/api/admin/*`) and `@RolesAllowed` cover both. Nothing
+  told the author of the constraint.
+- **Minimal repro**: `RestServletConstraintWarningTest` (Foy): an exact or an extension constraint under the mapping of
+  a REST servlet is reported at deployment, a prefix constraint and a servlet that is no REST servlet are not;
+  `RestServletConstraintsTest`; `CassiniServletInitializerTest.theServletNamesItsApplicationAsJakartaRestDoes`.
+- **Cause**: the Servlet matching rules and the Jakarta REST path rules differ on a trailing slash, and the deployment
+  did not compare the constraints with the mapping of the REST servlet.
+- **Fix**: Foy, which sees the constraints of the deployment, logs one `WARNING` per constraint pattern (exact or
+  extension) that falls under a prefix or root mapping of a REST servlet: it names the pattern, the servlet and its
+  mapping, says that the same path with a trailing slash is not covered, and advises a prefix pattern or
+  `@RolesAllowed`. A REST servlet is known by what Jakarta REST 4.0 section 2.3.2 gives it (the init parameter
+  `jakarta.ws.rs.Application`, the servlet name `jakarta.ws.rs.core.Application`), so Foy names no REST implementation;
+  `CassiniServletInitializer` sets that init parameter on the servlet it registers. The constraint itself is
+  unchanged: this is a report, not a change of what is enforced.
