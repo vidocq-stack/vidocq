@@ -2659,3 +2659,21 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   a socket, is refused. For an `sslContext` the caller gives, whose trust managers cannot be reached, the engine calls the
   verifier at `FINISHED` or before any application byte goes through (`wrap` consumed or `unwrap` produced some), failing
   closed. The engines of both drop the JDK's identification, because the verifier replaces it, and only there.
+
+## BUG-20270102-24 — A request pipelined behind a HEAD of an event stream was read while the resource method still ran
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cassini-chappe-stream-release)
+- **Severity**: medium (two requests of a connection under one request object)
+- **Module**: `cassini-chappe`
+- **Symptom**: on the Chappe transport over HTTP/1.1, a resource method that streams a response (an `SseEventSink`)
+  runs on a thread of its own after the response head went out. Chappe never reads the body of the answer to a `HEAD`,
+  so it released it at once and read the next request pipelined on the connection into the `Request` object the method
+  still reads.
+- **Minimal repro**: `StreamedResponseReleaseTest`: a `HEAD` of a stream whose method runs 800 ms, and a `GET` pipelined
+  behind it on the same connection: the `GET` was handled before the method ended.
+- **Cause**: the body Cassini handed Chappe for a streamed response had the default `release()`, which waits for nothing.
+- **Fix**: `DispatchBoundBody` wraps that body (HTTP/1.1 only): its `release()` closes the stream, so that the next write of
+  the method fails, then waits for the dispatch to end, at most `io.vidocq.cassini.chappe.streamEndTimeout` milliseconds
+  (5000 by default), as Foy's hold does for the Servlet bridge. Past the bound it logs a `WARNING` and interrupts the
+  connection's thread, which Chappe reads as a reason to close the connection instead of reusing it.

@@ -21,6 +21,7 @@ package io.vidocq.jakartaee.cassini.chappe;
 
 import io.vidocq.transport.chappe.api.Body;
 import io.vidocq.transport.chappe.api.Handler;
+import io.vidocq.transport.chappe.api.HttpVersion;
 import io.vidocq.transport.chappe.api.Request;
 import io.vidocq.transport.chappe.api.Response;
 import io.vidocq.transport.chappe.api.StatusCode;
@@ -60,6 +61,15 @@ public final class ChappeHttpAdapter implements Handler {
     private final Scoped scoped;
     /** Source of Chappe response builders — {@link Response#builder()} outside tests. */
     private final Supplier<Response.Builder> builders;
+    /**
+     * The longest the release of a streamed response waits for its resource method to end, in milliseconds: the system
+     * property {@value #STREAM_END_TIMEOUT}, else {@value #DEFAULT_STREAM_END_TIMEOUT_MS}.
+     */
+    private final long streamEndTimeoutMs;
+
+    /** The system property that bounds the wait for a streaming resource method after its response, in milliseconds. */
+    public static final String STREAM_END_TIMEOUT = "io.vidocq.cassini.chappe.streamEndTimeout";
+    private static final long DEFAULT_STREAM_END_TIMEOUT_MS = 5_000;
 
     public ChappeHttpAdapter(CassiniHttpAdapter engine) {
         this(engine, Scoped.IDENTITY);
@@ -72,10 +82,27 @@ public final class ChappeHttpAdapter implements Handler {
     /** Test seam: lets a test make the Chappe response build fail on any Chappe version. */
     @SuppressWarnings("ReferenceEquality") // no hook at all is the IDENTITY constant itself: identity
     ChappeHttpAdapter(CassiniHttpAdapter engine, Scoped scoped, Supplier<Response.Builder> builders) {
+        this(engine, scoped, builders, configuredStreamEndTimeoutMs());
+    }
+
+    /** Test seam: sets the bound of the wait for a streaming resource method. */
+    ChappeHttpAdapter(CassiniHttpAdapter engine, Scoped scoped, Supplier<Response.Builder> builders,
+                      long streamEndTimeoutMs) {
         this.engine = engine;
         this.scoped = scoped == null ? Scoped.IDENTITY : scoped;
         this.builders = builders;
+        this.streamEndTimeoutMs = streamEndTimeoutMs;
         this.inline = !engine.mayStream() && this.scoped != Scoped.IDENTITY;
+    }
+
+    /** The bound of the wait for a streaming resource method, in milliseconds. */
+    long streamEndTimeoutMs() {
+        return streamEndTimeoutMs;
+    }
+
+    private static long configuredStreamEndTimeoutMs() {
+        long configured = Long.getLong(STREAM_END_TIMEOUT, DEFAULT_STREAM_END_TIMEOUT_MS);
+        return configured > 0 ? configured : DEFAULT_STREAM_END_TIMEOUT_MS;
     }
 
     /** Whether requests are dispatched on the calling thread, see {@link #handle}. */
@@ -116,7 +143,7 @@ public final class ChappeHttpAdapter implements Handler {
         }
         CompletableFuture<Response> response = dispatchOnItsOwnThread(exchange);
         var streaming = exchange.streamingInfo();
-        if (streaming != null) return streamingResponse(exchange, streaming);
+        if (streaming != null) return streamingResponse(request, exchange, streaming, response);
         try {
             return response.get();
         } catch (ExecutionException ee) {
@@ -204,11 +231,17 @@ public final class ChappeHttpAdapter implements Handler {
 
     /** Streaming mode: headers/status snapshot taken at openForStreaming time (the dispatch may
      *  still be mutating the exchange concurrently). */
-    private Response streamingResponse(ChappeHttpExchange exchange, ChappeHttpExchange.StreamingInfo streaming) {
+    private Response streamingResponse(Request request, ChappeHttpExchange exchange,
+                                       ChappeHttpExchange.StreamingInfo streaming, CompletableFuture<?> dispatchEnded) {
         try {
             var b = builders.get().status(StatusCode.of(streaming.status()));
             copyHeaders(b, streaming.headers());
-            return b.body(Body.streaming(streaming.input())).build();
+            // HTTP/2 gives each stream a request of its own: the method reads it whenever it likes.
+            Body body = Body.streaming(streaming.input());
+            if (request.version() != HttpVersion.HTTP_2) {
+                body = new DispatchBoundBody(body, dispatchEnded, streamEndTimeoutMs);
+            }
+            return b.body(body).build();
         } catch (RuntimeException e) {
             // cassini#56: Chappe never received the pipe, so nobody would ever read
             // or close it and the thread writing the entity would block forever.

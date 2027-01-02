@@ -624,6 +624,10 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server. 
 | `1024`
 | The events that may wait for one subscriber of an `SseBroadcaster`; one more drops it. xref:usage.adoc#sse-broadcast[Broadcasting server-sent events]
 
+| `io.vidocq.cassini.chappe.streamEndTimeout` [.tag-new]#NEW#
+| `5000`
+| On the Chappe transport over HTTP/1.1, how long, in milliseconds, the end of a streamed response (server-sent events) waits for the resource method that writes it to end, before the connection is closed instead of reused. xref:usage.adoc#sse-chappe-release[The end of a streamed response]
+
 | `io.vidocq.cassini.sse.broadcastTimeout` [.tag-new]#NEW#
 | `30000`
 | How long, in milliseconds, one send to a subscriber of an `SseBroadcaster` may stay blocked before it is dropped, and how long a cascading `close()` waits for the events to be sent. xref:usage.adoc#sse-broadcast[Broadcasting server-sent events]
