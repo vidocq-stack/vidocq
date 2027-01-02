@@ -28,6 +28,7 @@ import javax.net.ssl.HostnameVerifier;
 import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
@@ -128,7 +129,7 @@ public final class CassiniClientBuilder extends ClientBuilder {
 
     @Override
     public Client build() {
-        CassiniClient client = new CassiniClient(configuration.copy(), tlsContext(), hostnameVerifier);
+        CassiniClient client = new CassiniClient(configuration.copy(), tlsContext(), hostnameVerifier, verifyingContext());
         // Auto-discovery of jakarta.ws.rs.core.Feature via ServiceLoader:
         // allows third-party modules (humboldt-rest, future OTel/auth/log filters) to
         // self-register without explicit caller intervention. MP Telemetry 2.1
@@ -147,6 +148,19 @@ public final class CassiniClientBuilder extends ClientBuilder {
      */
     private SSLContext tlsContext() {
         if (sslContext != null || (keyStore == null && trustStore == null)) return sslContext;
+        return fromStores(null);
+    }
+
+    /**
+     * With a hostname verifier and no context of the caller, the context the client builds itself (from the stores, or
+     * the JDK's default material): its trust managers call the verifier during the handshake. {@code null} otherwise:
+     * a context of the caller holds trust managers that cannot be reached.
+     */
+    private SSLContext verifyingContext() {
+        return hostnameVerifier == null || sslContext != null ? null : fromStores(hostnameVerifier);
+    }
+
+    private SSLContext fromStores(HostnameVerifier verifier) {
         try {
             KeyManager[] keys = null;
             if (keyStore != null) {
@@ -156,8 +170,10 @@ public final class CassiniClientBuilder extends ClientBuilder {
             }
             TrustManagerFactory trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             trust.init(trustStore);
+            TrustManager[] trustManagers = verifier == null ? trust.getTrustManagers()
+                    : HostnameVerifyingSslContext.verifying(trust.getTrustManagers(), verifier);
             SSLContext context = SSLContext.getInstance("TLSv1.3");
-            context.init(keys, trust.getTrustManagers(), null);
+            context.init(keys, trustManagers, null);
             return context;
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException("Cannot build the SSL context from the key and trust stores", e);

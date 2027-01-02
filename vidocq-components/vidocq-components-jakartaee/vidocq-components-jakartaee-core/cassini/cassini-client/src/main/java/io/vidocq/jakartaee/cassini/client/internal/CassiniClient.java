@@ -51,6 +51,17 @@ final class CassiniClient implements Client {
     CassiniClient(CassiniClientConfiguration configuration,
                   SSLContext sslContext,
                   HostnameVerifier hostnameVerifier) {
+        this(configuration, sslContext, hostnameVerifier, null);
+    }
+
+    /**
+     * @param verifyingContext the context the client built with trust managers that call {@code hostnameVerifier}
+     *                         during the handshake, or {@code null}
+     */
+    CassiniClient(CassiniClientConfiguration configuration,
+                  SSLContext sslContext,
+                  HostnameVerifier hostnameVerifier,
+                  SSLContext verifyingContext) {
         this.configuration = configuration;
         this.sslContext = sslContext;
         this.hostnameVerifier = hostnameVerifier;
@@ -63,7 +74,9 @@ final class CassiniClient implements Client {
         if (connectMs > 0) {
             builder.connectTimeout(Duration.ofMillis(connectMs));
         }
-        SSLContext httpSslContext = verifiedContext(sslContext, hostnameVerifier);
+        SSLContext httpSslContext = verifyingContext != null
+                ? HostnameVerifyingSslContext.wrap(verifyingContext, hostnameVerifier, false)
+                : verifiedContext(sslContext, hostnameVerifier);
         if (httpSslContext != null) builder.sslContext(httpSslContext);
         this.httpClient = builder.build();
     }

@@ -504,11 +504,13 @@ Behaviour change:: Up to 0.5.0, a client without these settings waited for ever.
 ====
 *Why it exists.* To call a server whose certificate does not carry the name you call it by, an internal address for instance.
 
-*What you observe.* Your verifier is called right after the TLS handshake, before any byte of the request: when it answers `false`, nothing is sent.
+*What you observe.* Your verifier is called during the TLS handshake, once the certificate chain is validated, and before any byte of the request [.tag-new]#NEW#: when it answers `false`, the handshake fails and nothing is sent. With a `trustStore`, a `keyStore` or the JDK's own trust material, the client calls it from a trust manager that wraps the ones it builds, so it runs whatever the TLS engine reports of the handshake; it sees the chain in `getPeerCertificates()`. With an `sslContext` you give, whose trust managers the client cannot wrap, the TLS engine calls it, at the end of the handshake or before the first byte of the request or of the response, whichever comes first; a connection that no verifier accepted carries no byte.
 
 *When to change it.* Rarely. Prefer a certificate with the right name, and `trustStore` for a private authority. A verifier that always answers `true` lets anyone with a certificate the client trusts pose as the server.
 
 *What it does not cover.* Whether the certificate is trusted: that is `trustStore`.
+
+Behaviour change:: Up to 0.5.0, the verifier was called only when the TLS engine reported the end of the handshake; an engine that never reported it let the connection carry bytes with no check of the host at all, the JDK's own check being off.
 ====
 
 [#maven-plugin]

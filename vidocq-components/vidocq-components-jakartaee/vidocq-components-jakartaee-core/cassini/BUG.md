@@ -2639,3 +2639,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `...callTimeout` (milliseconds, client or system property, `0` for no bound) set each alone, and the call timeout, the
   whole call, headers and body together, has no default. Behaviour change: a call that waits longer than a default now
   fails with a `ProcessingException` caused by an `HttpTimeoutException`; `0` keeps the old wait.
+
+## BUG-20270102-23 — The hostname verifier ran only when the TLS engine reported the end of the handshake
+
+- **Date**: 2027-01-02
+- **Status**: FIXED (fix/cassini-client-hostname-verifier-handshake)
+- **Severity**: medium (a connection with no check of the host at all)
+- **Module**: `cassini-client`
+- **Symptom**: with a `hostnameVerifier`, the client drops the JDK's own endpoint identification and called the verifier
+  from the wrapper of the TLS engine, when a `wrap` or an `unwrap` returned the handshake status `FINISHED`. An engine
+  that never reports that status in a result let the connection carry application bytes with no check of the host.
+- **Minimal repro**: `HostnameVerifierHandshakeTest` (`client.internal`): an engine that never reports `FINISHED` and
+  writes or reads application bytes; a trust manager check with an engine that rejects the host, has no host, or
+  comes without an engine; `TlsConfigurationTest`.
+- **Cause**: the check hung on one status of one result.
+- **Fix**: where the client builds the trust managers (a `trustStore`, a `keyStore`, or the JDK's default material), a
+  delegating `X509ExtendedTrustManager` calls the verifier in `checkServerTrusted` with the engine, during the handshake,
+  after the chain check, with a session that holds the validated chain; an unknown host, or a check without an engine or
+  a socket, is refused. For an `sslContext` the caller gives, whose trust managers cannot be reached, the engine calls the
+  verifier at `FINISHED` or before any application byte goes through (`wrap` consumed or `unwrap` produced some), failing
+  closed. The engines of both drop the JDK's identification, because the verifier replaces it, and only there.

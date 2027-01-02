@@ -93,6 +93,36 @@ class TlsConfigurationTest {
     }
 
     @Test
+    void the_verifier_is_called_during_the_handshake_with_the_chain_and_the_parameters_of_the_connection(@TempDir Path dir)
+            throws Exception {
+        List<String> seen = new ArrayList<>();
+        try (TlsTestServer server = new TlsTestServer(dir, false);
+             Client client = ClientBuilder.newBuilder().trustStore(server.keyStore())
+                     .hostnameVerifier((host, session) -> {
+                         try {
+                             seen.add(session.getPeerCertificates().length + " " + session.getPeerHost() + " "
+                                     + (session.getCipherSuite() != null) + " " + (session.getProtocol() != null));
+                         } catch (javax.net.ssl.SSLPeerUnverifiedException e) {
+                             seen.add(e.toString());
+                         }
+                         return true;
+                     }).build()) {
+            assertEquals("secure", get(client, server.urlByName()));
+            assertEquals(List.of("1 localhost true true"), seen);
+        }
+    }
+
+    @Test
+    void a_verifier_alone_still_rejects_on_the_default_trust_material(@TempDir Path dir) throws Exception {
+        try (TlsTestServer server = new TlsTestServer(dir, false);
+             Client client = ClientBuilder.newBuilder().hostnameVerifier((host, session) -> true).build()) {
+            // The self-signed certificate is not in the JDK's trust material: the chain check still runs.
+            assertFails(client, server.urlByName());
+            assertEquals(0, server.requests());
+        }
+    }
+
+    @Test
     void a_rejecting_hostname_verifier_fails_before_any_request_is_sent(@TempDir Path dir) throws Exception {
         try (TlsTestServer server = new TlsTestServer(dir, false);
              Client client = ClientBuilder.newBuilder().trustStore(server.keyStore())
