@@ -10,6 +10,10 @@ minimal repro, root cause hypothesis, status.
 
 - **Opened**: 2027-01-02
 - **Status**: FIXED (fix/cyrano-redirects-followed-by-cyrano)
+## BUG-20270102-43 — A client had no default wait for the headers or the body of an answer
+
+- **Opened**: 2027-01-02
+- **Status**: FIXED (fix/cyrano-default-timeouts)
 - **Module**: `cyrano-core`
 
 ### Symptom
@@ -43,8 +47,32 @@ body. Two client properties, `io.vidocq.cyrano.redirects.same-origin-only` and
 `io.vidocq.cyrano.redirects.refuse-private-addresses`, refuse a redirection to another origin, or to an address that is
 loopback, link-local, private or unspecified. `followRedirects` stays off by default. Behaviour changes: a chain longer
 than five fails the call (the `302` was returned before), and each hop starts the read timeout again (the whole chain
-shared one). The host of the second property is resolved for the check and again by the connection: a name whose
+shared one; `io.vidocq.cyrano.call-timeout`, BUG-20270102-43, bounds the whole chain). The host of the second property is resolved for the check and again by the connection: a name whose
 address changes between the two is not covered (documented).
+A client built without `readTimeout` set no bound on the wait for the response headers or on the silence of the body: a
+server that accepted the connection and said nothing held the call, and the request of the caller, for ever. There was
+no bound on the length of a whole call either, and no way to give the headers and the body different waits.
+
+### Minimal repro
+
+`CyranoTimeoutsEndToEndTest` (a server that sends no headers, a body that stops, a body that keeps coming past a call
+timeout) and `CyranoClientTimeoutsTest` (the waits, their defaults and settings, with a clock the test moves): red
+before the fix (the calls never returned).
+
+### Cause
+
+The only wait was `readTimeout`, off by default, one value for the headers and the body.
+
+### Fix
+
+Defaults of 30 s for the headers (counted from the sending of the request) and 60 s of silence in the body, except for
+an answer of `text/event-stream`. `readTimeout` keeps its meaning and replaces both defaults; the client properties (or
+system properties of the same name) `io.vidocq.cyrano.headers-timeout`, `io.vidocq.cyrano.body-idle-timeout` and
+`io.vidocq.cyrano.call-timeout` (milliseconds, `0` for none, a negative or non-numeric value ignored) set each alone;
+the call timeout, headers and body together from the sending, has no default, and the wait for the headers is the
+shorter of the headers timeout and the call timeout. A wait that runs out fails the call with an `HttpTimeoutException`
+(a `ProcessingException` for a synchronous call). The same semantics as the client of Cassini. Behaviour change: a call
+that waited longer than a default now fails; `readTimeout=0` or the properties at `0` keep the old wait.
 
 ## CYR-001 — Java Modules bypassed via manual copy of compile-scope JARs
 

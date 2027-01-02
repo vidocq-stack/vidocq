@@ -69,7 +69,7 @@ class ReadTimeoutTest {
 
     private static final Duration TIMEOUT = Duration.ofHours(1);
     /** Longer than any run: only a test that fails waits that long. */
-    private static final long NEVER_SECONDS = 30;
+    static final long NEVER_SECONDS = 30;
     private static final String HEADERS = "";
     private static final String END = "end";
 
@@ -283,7 +283,7 @@ class ReadTimeoutTest {
     }
 
     /** A time that passes when told to, and fires its alarms on the thread that tells it. */
-    private static final class ManualTimer implements WatchedExchange.Timer {
+    static final class ManualTimer implements WatchedExchange.Timer {
 
         private record Alarm(long due, Runnable task, CompletableFuture<Void> future) {
         }

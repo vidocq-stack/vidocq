@@ -112,8 +112,27 @@ java.lang.IllegalStateException: Cyrano CDI: no base URI resolved for 'com.acme.
 | How long to wait for the connection, in milliseconds. `0` waits for no limit: the operating system then gives up, often after a minute or two. [.tag-new]#NEW#: the default was no limit.
 
 | `<client>/mp-rest/readTimeout`
-| no limit
-| How long the server may stay silent, in milliseconds: before the headers of the answer, then between two pieces of its body [.tag-new]#NEW#. <<timeouts-explained,What does it not stop?>>
+| 30 seconds for the headers, 60 seconds of silence in the body [.tag-new]#NEW#
+| How long the server may stay silent, in milliseconds: before the headers of the answer, then between two pieces of its body. It replaces both defaults; `0` waits for no limit. <<timeouts-explained,What does it not stop?>>
+|===
+
+Three client properties set each wait alone. They are not MicroProfile Config keys: give them to the builder, `property("io.vidocq.cyrano.call-timeout", 20000)`, or to every client, injected ones included, from a `RestClientListener` (xref:usage.adoc#listeners[Builder and client listeners]); a system property of the same name, `-Dio.vidocq.cyrano.call-timeout=20000`, is the default of every client, and the property of a client wins over it. The value is a number of milliseconds, a number given as text included; `0` waits for no limit, and a negative or non-numeric value is ignored.
+
+[cols="4,2,5"]
+|===
+| Client property | Default | Description
+
+| `io.vidocq.cyrano.headers-timeout`
+| `readTimeout`, else 30 seconds [.tag-new]#NEW#
+| The longest wait for the headers of the answer, counted from the sending of the request.
+
+| `io.vidocq.cyrano.body-idle-timeout`
+| `readTimeout`, else 60 seconds [.tag-new]#NEW#
+| The longest silence between two pieces of the body. Not applied to an answer of `text/event-stream`, which stays silent between its events.
+
+| `io.vidocq.cyrano.call-timeout`
+| none [.tag-new]#NEW#
+| The longest a whole call takes, headers and body together, counted from the sending of the request. The wait for the headers is then the shorter of the two.
 |===
 
 [#timeouts-explained%collapsible]
@@ -147,9 +166,11 @@ prices/mp-rest/readTimeout=5000
 
 The value is a number of milliseconds, nothing else: `5s` fails with `invalid MP Config value for 'prices/mp-rest/readTimeout' = '5s'` when the client is created. `0` is no limit.
 
-[.tag-new]#NEW# *The body too.* A service that sends its headers, then stops in the middle of its body for longer than `readTimeout`, fails the call the same way, and the exchange is cancelled. On 0.5.0 `readTimeout` ended when the headers arrived, and such a service blocked its caller for ever. With `followRedirects`, each redirection starts the wait again, so a call may last up to six times `readTimeout` before its last answer arrives.
+[.tag-new]#NEW# *The body too.* A service that sends its headers, then stops in the middle of its body for longer than `readTimeout`, fails the call the same way, and the exchange is cancelled. On 0.5.0 `readTimeout` ended when the headers arrived, and such a service blocked its caller for ever. With `followRedirects`, each redirection starts the wait for the headers and the silence of the body again, so that a chain of six answers may last six times as long: only `io.vidocq.cyrano.call-timeout` bounds the whole chain, from the first request.
 
-*What it does not cover.* The length of the whole call: a download that keeps coming, a piece at a time, may last longer than `readTimeout`. An event stream (a method that returns a `Publisher`) is bounded until its headers only. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client. An event stream's size is bounded, event by event: <<size-limits>>.
+[.tag-new]#NEW# *Without any setting*, a call waits at most 30 seconds for the connection, 30 seconds for the headers and 60 seconds of silence in the body, where it waited for ever for the headers and the body. Past a wait, the call fails as above, with an `HttpTimeoutException` (`No response headers within 30000 ms`, `Nothing of the response body received for 60000 ms`, `The call did not end within 20000 ms`). Set `readTimeout=0`, or the properties to `0`, to keep the old wait.
+
+*What it does not cover.* The length of the whole call, unless you set `io.vidocq.cyrano.call-timeout`: a download that keeps coming, a piece at a time, may last longer than `readTimeout`. An event stream (a method that returns a `Publisher`) is bounded until its headers only, its call timeout too. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client. An event stream's size is bounded, event by event: <<size-limits>>.
 ====
 
 [#size-limits]

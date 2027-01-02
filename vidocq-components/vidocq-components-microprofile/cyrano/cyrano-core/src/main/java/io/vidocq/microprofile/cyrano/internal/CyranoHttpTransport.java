@@ -70,8 +70,7 @@ public class CyranoHttpTransport implements AutoCloseable {
     public static final String MAX_SSE_EVENT_CHARS_PROPERTY = SseEventParser.MAX_EVENT_CHARS_PROPERTY;
 
     private final HttpClient client;
-    /** {@code null}: none. */
-    private final Duration readTimeout;
+    private final CyranoTimeouts timeouts;
     private final WatchedExchange.Timer timer;
     private final long maxResponseBodyBytes;
     private final int maxSseEventChars;
@@ -83,6 +82,11 @@ public class CyranoHttpTransport implements AutoCloseable {
 
     /** How long a client waits for a connection when it is given no connect timeout: 30 seconds. */
     static final long DEFAULT_CONNECT_TIMEOUT_MS = 30_000L;
+
+    /** The waits of a call after the connection, for a test. */
+    CyranoTimeouts timeouts() {
+        return timeouts;
+    }
 
     /** The connect timeout of the transport, for a test; empty for no limit. */
     java.util.Optional<Duration> connectTimeout() {
@@ -127,25 +131,34 @@ public class CyranoHttpTransport implements AutoCloseable {
             }
         }
         this.client = builder.build();
-        this.readTimeout = configuration.getReadTimeoutMs() > 0
-                ? Duration.ofMillis(configuration.getReadTimeoutMs())
-                : null;
+        this.timeouts = CyranoTimeouts.of(configuration);
         this.timer = WatchedExchange.JVM_TIMER;
     }
 
     /** Test constructor — allows injecting a preconfigured client. */
     CyranoHttpTransport(HttpClient client) {
-        this(client, null, WatchedExchange.JVM_TIMER);
+        this(client, CyranoTimeouts.NONE, WatchedExchange.JVM_TIMER);
     }
 
-    /** Test constructor — a preconfigured client, a read timeout and what measures it. */
+    /** Test constructor — a preconfigured client, a read timeout and what measures it; {@code null}: none. */
     CyranoHttpTransport(HttpClient client, Duration readTimeout, WatchedExchange.Timer timer) {
+        this(client, readTimeout == null ? CyranoTimeouts.NONE : CyranoTimeouts.silence(readTimeout.toMillis()), timer);
+    }
+
+    /** Test constructor — a preconfigured client, the waits of the call and what measures them. */
+    CyranoHttpTransport(HttpClient client, CyranoTimeouts timeouts, WatchedExchange.Timer timer) {
+        this(client, timeouts, timer, CyranoRedirects.NONE);
+    }
+
+    /** Test constructor — the waits of the call, what measures them, and how the redirections are followed. */
+    CyranoHttpTransport(HttpClient client, CyranoTimeouts timeouts, WatchedExchange.Timer timer,
+                        CyranoRedirects redirects) {
         this.client = client;
-        this.readTimeout = readTimeout;
+        this.timeouts = timeouts;
         this.timer = timer;
         this.maxResponseBodyBytes = DEFAULT_MAX_RESPONSE_BODY_BYTES;
         this.maxSseEventChars = SseEventParser.DEFAULT_MAX_EVENT_CHARS;
-        this.redirects = CyranoRedirects.NONE;
+        this.redirects = redirects;
     }
 
     /** How the JDK client follows redirections, for a test: it never does. */
@@ -212,9 +225,12 @@ public class CyranoHttpTransport implements AutoCloseable {
 
     <T> HttpResponse<T> send(HttpRequest req, HttpResponse.BodyHandler<T> body, Set<String> propagated)
             throws IOException, InterruptedException {
+        // One start for the whole call: a redirection restarts the waits of a hop, not the call timeout.
+        long callStart = timer.nanoTime();
         HttpRequest sent = req;
         for (int followed = 0; ; followed++) {
-            HttpResponse<T> response = exchange(sent, redirects.follows() ? redirects.guard(sent, body) : body);
+            HttpResponse<T> response = exchange(sent, redirects.follows() ? redirects.guard(sent, body) : body,
+                    callStart);
             HttpRequest next = redirects.followUp(sent, response, followed, propagated);
             if (next == null) {
                 return response;
@@ -223,12 +239,12 @@ public class CyranoHttpTransport implements AutoCloseable {
         }
     }
 
-    private <T> HttpResponse<T> exchange(HttpRequest req, HttpResponse.BodyHandler<T> body)
+    private <T> HttpResponse<T> exchange(HttpRequest req, HttpResponse.BodyHandler<T> body, long callStart)
             throws IOException, InterruptedException {
-        if (readTimeout == null) {
+        if (!timeouts.bounded()) {
             return client.send(req, body);
         }
-        return new WatchedExchange<>(client, req, body, readTimeout, timer).await();
+        return new WatchedExchange<>(client, req, body, timeouts, timer, callStart).await();
     }
 
     /**
@@ -250,18 +266,20 @@ public class CyranoHttpTransport implements AutoCloseable {
 
     <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> body,
                                                      Set<String> propagated) {
+        long callStart = timer.nanoTime();
         if (!redirects.follows()) {
-            return exchangeAsync(req, body);
+            return exchangeAsync(req, body, callStart);
         }
-        Chain<T> chain = new Chain<>(body, propagated, client.executor().orElse(Runnable::run));
+        Chain<T> chain = new Chain<>(body, propagated, client.executor().orElse(Runnable::run), callStart);
         chain.hop(req, 0);
         return chain;
     }
 
-    private <T> CompletableFuture<HttpResponse<T>> exchangeAsync(HttpRequest req, HttpResponse.BodyHandler<T> body) {
-        return readTimeout == null
+    private <T> CompletableFuture<HttpResponse<T>> exchangeAsync(HttpRequest req, HttpResponse.BodyHandler<T> body,
+                                                                 long callStart) {
+        return !timeouts.bounded()
                 ? client.sendAsync(req, body)
-                : new WatchedExchange<>(client, req, body, readTimeout, timer).response();
+                : new WatchedExchange<>(client, req, body, timeouts, timer, callStart).response();
     }
 
     /**
@@ -273,18 +291,20 @@ public class CyranoHttpTransport implements AutoCloseable {
         private final HttpResponse.BodyHandler<T> body;
         private final Set<String> propagated;
         private final Executor executor;
+        private final long callStart;
         private volatile CompletableFuture<?> current;
 
-        Chain(HttpResponse.BodyHandler<T> body, Set<String> propagated, Executor executor) {
+        Chain(HttpResponse.BodyHandler<T> body, Set<String> propagated, Executor executor, long callStart) {
             this.body = body;
             this.propagated = propagated;
             this.executor = executor;
+            this.callStart = callStart;
         }
 
         // The stage whenCompleteAsync returns is not needed: this chain completes itself, and its failure goes to it.
         @SuppressWarnings("FutureReturnValueIgnored")
         void hop(HttpRequest sent, int followed) {
-            CompletableFuture<HttpResponse<T>> exchange = exchangeAsync(sent, redirects.guard(sent, body));
+            CompletableFuture<HttpResponse<T>> exchange = exchangeAsync(sent, redirects.guard(sent, body), callStart);
             current = exchange;
             exchange.whenCompleteAsync((response, failure) -> {
                 if (failure != null) {

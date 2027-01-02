@@ -26,7 +26,6 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodySubscriber;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
-import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
@@ -37,8 +36,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * An exchange bounded by the read timeout of its client: the longest silence of the server, first before the headers
- * of the response, then between two pieces of its body. A body that keeps coming may last longer.
+ * An exchange bounded by the waits of its client ({@link CyranoTimeouts}): the headers of the response, from the
+ * sending of the request; the silence between two pieces of its body, which a response of {@code text/event-stream}
+ * is not held to; and the whole call. A body that keeps coming may last longer than the first two.
  *
  * <p>Not {@link HttpRequest#timeout()}: it ends with the headers up to JDK 25, so that a body that stalls is waited for
  * without end, and covers the whole body from JDK 26 on, which ends a steady download.</p>
@@ -78,32 +78,54 @@ final class WatchedExchange<T> {
         }
     }
 
-    private final Duration readTimeout;
+    private static final long NANOS_PER_MILLI = 1_000_000L;
+    private static final String EVENT_STREAM = "text/event-stream";
+
+    /** When a wait runs out, and what is reported then. */
+    private record Due(long at, String message) {
+    }
+
+    private final CyranoTimeouts timeouts;
     private final Timer timer;
     private final CompletableFuture<HttpResponse<T>> response = new CompletableFuture<>();
     private final CompletableFuture<HttpResponse<T>> exchange;
+    /** When the request was sent: the wait for the headers counts from here. */
+    private final long sent;
+    /** When the call began, which a redirection does not change. */
+    private final long callStart;
     private volatile long lastSignOfLife;
+    private volatile boolean headersReceived;
+    /** False for an event stream, which stays silent between its events. */
+    private volatile boolean bodyIdleApplies = true;
     private final AtomicReference<Future<Void>> alarm = new AtomicReference<>();
 
     // What follows the exchange hands its result, and its failure, to the response.
     @SuppressWarnings("FutureReturnValueIgnored")
     WatchedExchange(HttpClient client, HttpRequest request, HttpResponse.BodyHandler<T> body,
-                    Duration readTimeout, Timer timer) {
-        this.readTimeout = readTimeout;
+                    CyranoTimeouts timeouts, Timer timer, long callStart) {
+        this.timeouts = timeouts;
         this.timer = timer;
-        this.lastSignOfLife = timer.nanoTime();
+        this.sent = timer.nanoTime();
+        this.callStart = callStart;
+        this.lastSignOfLife = sent;
         this.exchange = client.sendAsync(request, headers -> {
             lastSignOfLife = timer.nanoTime();
+            bodyIdleApplies = headers.headers().firstValue("Content-Type")
+                    .map(type -> !type.strip().regionMatches(true, 0, EVENT_STREAM, 0, EVENT_STREAM.length()))
+                    .orElse(true);
+            headersReceived = true;
+            // The wait that ends next is no longer the one of the headers.
+            setAlarm();
             return new WatchedBody(body.apply(headers));
         });
-        setAlarm(readTimeout.toNanos());
+        setAlarm();
         exchange.whenComplete((answer, failure) -> {
             if (failure == null) {
                 response.complete(answer);
             } else {
                 response.completeExceptionally(failure);
             }
-            alarm.get().cancel(false);
+            cancelAlarm();
         });
     }
 
@@ -124,21 +146,62 @@ final class WatchedExchange<T> {
         }
     }
 
-    private void setAlarm(long delayNanos) {
-        Future<Void> next = timer.schedule(this::checkSilence, delayNanos);
-        alarm.set(next);
+    /** The wait that runs out first, or {@code null} when none is bounded. */
+    private Due nextDue() {
+        return earlier(phaseDue(), timeouts.callMs(), callStart, "The call did not end within ");
+    }
+
+    /** The wait of the phase the exchange is in: the headers, or the silence of the body; {@code null} for none. */
+    private Due phaseDue() {
+        Due headers = earlier(null, timeouts.headersMs(), sent, "No response headers within ");
+        Due body = bodyIdleApplies
+                ? earlier(null, timeouts.bodyIdleMs(), lastSignOfLife, "Nothing of the response body received for ")
+                : null;
+        // The flags are set by the callbacks of the exchange, on other threads: read once each, here.
+        return headersReceived ? body : headers;
+    }
+
+    private static Due earlier(Due current, long ms, long from, String message) {
+        if (ms <= 0) {
+            return current;
+        }
+        long at = from + ms * NANOS_PER_MILLI;
+        return current == null || at - current.at() < 0 ? new Due(at, message + ms + " ms") : current;
+    }
+
+    private void cancelAlarm() {
+        Future<Void> previous = alarm.getAndSet(null);
+        if (previous != null) {
+            previous.cancel(false);
+        }
+    }
+
+    /** One alarm at a time, for the wait that ends next. */
+    private void setAlarm() {
+        Due due = nextDue();
+        if (due == null) {
+            cancelAlarm();
+            return;
+        }
+        Future<Void> next = timer.schedule(this::checkWaits, Math.max(0, due.at() - timer.nanoTime()));
+        Future<Void> previous = alarm.getAndSet(next);
+        if (previous != null) {
+            previous.cancel(false);
+        }
         if (response.isDone()) {
             next.cancel(false); // the exchange ended in between, and cancelled the previous one
         }
     }
 
-    /** One alarm at a time, set again for what is left of the silence: a piece of body only writes the time down. */
-    private void checkSilence() {
-        long left = readTimeout.toNanos() - (timer.nanoTime() - lastSignOfLife);
-        if (left > 0) {
-            setAlarm(left);
-        } else if (response.completeExceptionally(new HttpTimeoutException(
-                "nothing received for " + readTimeout.toMillis() + " ms"))) {
+    /** A piece of body only writes the time down: the alarm looks at what is left of the wait when it fires. */
+    private void checkWaits() {
+        Due due = nextDue();
+        if (due == null) {
+            return;
+        }
+        if (due.at() - timer.nanoTime() > 0) {
+            setAlarm();
+        } else if (response.completeExceptionally(new HttpTimeoutException(due.message()))) {
             exchange.cancel(true);
         }
     }
